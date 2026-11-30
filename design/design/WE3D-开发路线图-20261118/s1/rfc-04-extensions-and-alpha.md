@@ -12,7 +12,7 @@
 1. **扩展全集口径**：O2 本地快照 `extensions/2.0/Khronos/` **27 项 KHR** + `Archived/` **1 项**（`KHR_materials_pbrSpecularGlossiness`）。`KHR_materials_scatter` 本地 O2 快照无 README（O5 在线 model-index 有 Scatter 模型），按工作方案标注「在线来源、本地待更新」，不混入 27 项主集合。
 2. **材质类第一期**：14 项 `KHR_materials_*` + Archived 1 项 + scatter 标注，逐项给判定/理由/官方出处/阶段；第二期 13 项非材质扩展逐项占位并给补齐时点。
 3. **核心规范特性不是扩展**：cameras / morph / JOINTS·WEIGHTS / `extensionsRequired` 另表，归 RFC-01 §2.4 消费路径，不占批 A/B/C。
-4. **判定只决定取舍与顺序，不等于已实现**；实现仍按 S2/S3/S4 阶段目标推进。
+4. **判定只决定取舍与顺序，不等于已实现**；批 A/B 按 S2/S3 推进，**第二期与批 C 结构性扩展按 2026-11-30 调整后的 S4 补齐阶段收口**，能力补齐/S5 与原上层/S6 不重复承接扩展。
 
 ---
 
@@ -124,13 +124,13 @@ ExtensionValidator          // D1 新增：先做 asset 级校验
 | --- | --- | --- | --- | --- | --- |
 | `KHR_animation_pointer` | 推迟 | Ratified；JSON Pointer 动画目标；O2 README | 动画系统扩展槽（非材质） | `PotOfCoalsAnimationPointer`、`AnimationPointerUVs` | S4（与 interactivity 同批评估） |
 | `KHR_draco_mesh_compression` | 支持 | Ratified；项目已有 Worker 预解码 + 主线程回退；O2 README | `GltfDataAtTransform` / `dracoPredecode` | `Avocado` Draco 变体、`Box` Draco 变体 | 已支持；S2/S3 仅做 Worker 深化 |
-| `KHR_gaussian_splatting` | Unsupported | Ratified；新增 POINTS splat 核/颜色空间语义，非现有 mesh 路径；O2 README | 无消费点；D1 required → 拒载 | 无 O5 明确对应模型 | 不列入 S1–S4 承诺；新方向另立 RFC |
-| `KHR_interactivity` | 推迟 | 本地无 README；`Specification.adoc` 记 Ratified；根 `graphs` 必填 | 场景行为图扩展槽 | `PotOfCoalsAnimationPointer`（相邻能力） | S5（依赖 animation_pointer / 节点交互位） |
+| `KHR_gaussian_splatting` | Unsupported | Ratified；新增 POINTS splat 核/颜色空间语义，非现有 mesh 路径；O2 README | 无消费点；D1 required → 拒载 | 无 O5 明确对应模型 | 不列入 S1–S6 承诺；新方向另立 RFC |
+| `KHR_interactivity` | 推迟 | 本地无 README；`Specification.adoc` 记 Ratified；根 `graphs` 必填 | 场景行为图扩展槽 | `PotOfCoalsAnimationPointer`（相邻能力） | S4 收口（依赖 animation_pointer / 节点交互位） |
 | `KHR_lights_punctual` | 支持 | Ratified；批 A；三类光源字段可无损映射；O2 README | `SceneContextLoader` → C1 `st_light` | `LightsPunctualLamp`、`PointLightIntensityTest`、`DirectionalLight` | S2 前段 + C1 |
 | `KHR_mesh_quantization` | 推迟 | Ratified；整型顶点属性需扩展 accessor 路径，必须 required；O2 README | `accessorFormat` 扩展槽 | `Avocado` Quantized 变体 | S4 |
 | `KHR_meshopt_compression` | 支持 | Release Candidate；项目已有解码依赖；O2 README | `GltfDataAtTransform` / `extensionDependencies` | `BrainStem` Meshopt 变体、`MeshoptCubeTest` | 已支持；S4 Worker 化评估 |
-| `KHR_node_hoverability` | 推迟 | Ratified；节点 `hoverable` 布尔；O2 README | 场景节点交互槽 | 无 O5 明确对应模型 | S5（编辑器交互） |
-| `KHR_node_selectability` | 推迟 | Ratified；节点 `selectable` 布尔；O2 README | 场景节点交互槽 | 无 O5 明确对应模型 | S5（编辑器交互） |
+| `KHR_node_hoverability` | 推迟 | Ratified；节点 `hoverable` 布尔；O2 README | 场景节点交互槽 | 无 O5 明确对应模型 | S4 收口（编辑器交互归 S6 消费） |
+| `KHR_node_selectability` | 推迟 | Ratified；节点 `selectable` 布尔；O2 README | 场景节点交互槽 | 无 O5 明确对应模型 | S4 收口（编辑器交互归 S6 消费） |
 | `KHR_node_visibility` | 推迟 | Ratified；节点 `visible` 布尔（递归隐藏）；O2 README | 场景节点可见性槽 | `CubeVisibility`、`LightVisibility` | S4（简单但不在 S2 主批） |
 | `KHR_texture_basisu` | 支持 | Ratified；项目已有 KTX2/Basis 转码；O2 README | `textureTranscoders` / `gltfTextures` | `CarConcept` KTX-BasisU 变体 | 已支持；S4 运行时预滤波深化 |
 | `KHR_texture_transform` | 支持 | Ratified；批 A；O2 README | `TextureRef.transform`（RFC-01 §1.3） | `TextureTransformTest`、`TextureTransformMultiTest` | S2 前段 |
@@ -242,7 +242,7 @@ srcFactor = one       , dstFactor = one-minus-src-alpha   // alpha
 | 项 | 冻结内容 | 下游消费 |
 | --- | --- | --- |
 | D1 | 校验挂点、遍历层级、support 状态、诊断码 | S2 `ExtensionValidator`、D2 取舍表 |
-| D2 | O2 快照 27 + Archived 1 + scatter 标注；第一期/第二期逐项判定 | S2/S3/S4 实施排期、E3 基线 |
+| D2 | O2 快照 27 + Archived 1 + scatter 标注；第一期/第二期逐项判定 | S2/S3 主批 + S4 第二期补齐实施排期、E3 基线 |
 | D3 | 批 A 4 项 KHR schema 与互斥判据 | S2 前段实现、e2e 用例 |
 | D5 | alpha 三模式、over 混合因子、双面/绕序、renderMode 衔接 | S2 材质管线、B1 变体 key、B3 BRDF include |
 

@@ -9,7 +9,7 @@
 
 | # | 待决点 | RFC 建议（已落盘） | 影响面 | 用户拍板 |
 | --- | --- | --- | --- | --- |
-| P1 | 材质 schema 形态 | ✅ **已拍板（2026-11-30）**：A —— TS interface 为源、JSON 后置生成；**补充**：不采用人工双写，由 AI 提前维护 glTF 样本数据（S2 前就位，供后续生成器 / conformance 校验使用） | S5 编辑器反射工具链时点 | ✅ |
+| P1 | 材质 schema 形态 | ✅ **已拍板（2026-11-30）**：A —— TS interface 为源、JSON 后置生成；**补充**：不采用人工双写，由 AI 提前维护 glTF 样本数据（S2 前就位，供后续生成器 / conformance 校验使用） | S6 编辑器反射工具链时点 | ✅ |
 | P2 | 剔除方案选型 | ✅ **已拍板（2026-11-30）**：Clustered 3D grid + CPU BVH/GPU compute 混合；前向/延迟共用一份 light list（RFC-03 §C2） | S3-b pass 结构、1024 光源能力 | ✅ |
 | P3 | 变体组合上限与 fallback | ✅ **已拍板（2026-11-30）**：`K=16 / G=128 / H≤60` 三级阈值 + uniform 兜底（RFC-02 §B2） | S3 编译期特化、pipeline 抖动 | ✅ |
 | P4 | 新材质族 `materialKind` | ✅ **已拍板（2026-11-30）**：复用 1，扩展差异走 feature mask；3–7 预留非 PBR 族（RFC-03 §C4） | `deferRender` 分支、E3 基线 | ✅ |
