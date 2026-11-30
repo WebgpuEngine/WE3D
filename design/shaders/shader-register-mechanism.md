@@ -211,7 +211,7 @@ constructor() {
 
 ### 5.4 `formatShaderOfRenderMode()`（核心）
 
-按 `\r\n` 切分逐行处理，维护 `weStart` / `weStartRenderMode` 状态：
+按 `/\r?\n/` 切分逐行处理（LF/CRLF 双兼容，源码 `shaderRegister.ts:332-334`；2026-11-30 更新），维护 `weStart` / `weStartRenderMode` 状态：
 
 1. `#includeFile`：按当前状态决定是否输出。
 2. `#reflection`：此处不处理（反射在 `reflection()` 阶段单独做）。
@@ -295,7 +295,7 @@ WGSL_ShaderCode / WGSL_Include ─┘
 
 ## 8. 实现细节 / 注意事项
 
-1. `splitByLine()` 用 `code.split('\r\n')` 切行，WGSL 源文件需保证 CRLF 行尾（`\n` 单换行会整段视为一行，导致 `#` 指令无法逐行识别）。
+1. `splitByLine()` 现用 `code.split(/\r?\n/)`（`shaderRegister.ts:332-334`，2026-11-05 提交 `95a75d3` 由 `code.split('\r\n')` 修复），LF/CRLF 均可正确逐行识别；输出统一 `join('\n')`（LF 归一）。仓库 `.gitattributes` 已 `* text=auto eol=lf`（提交 `940d142`），WGSL 源文件按 LF 即可，无需强制 CRLF。
 2. `#includeFile` 的路径两侧需带引号（`"` 或 `'`），解析时会去除。
 3. `#reflection location` / `#reflection attributes` 找不到时只打印日志不抛错（静默返回原代码），便于非反射路径复用。
 4. `#replace` 注入发生在编译前；若用户未提供，占位符行会被替换为空串（即删除占位符）。
