@@ -59,7 +59,7 @@ Phase 4 是迁移完成后的**增强阶段**，不再做等价性替换。范�
 | P2-1 | `meshopt.decoder` provider | R10:499 / 通用机制 | 否（新能力） | **是**（`meshoptimizer` + 压缩样本） | P2 |
 | P2-2 | KTX2 / `KHR_texture_basisu` 转码 | §七:559 / R6 | 否（新能力） | **是**（transcoder + KTX2 样本） | P2 |
 | P3-1 | Draco Worker 化 | §七:558 / R3 | 否 | 是（worker 脚本） | P3（需 spike） |
-| P3-2 | `@gltf-transform/functions` + `writeBinary` 导出 | §4.10 / §4.10.1 | 否 | 是 | P3（暂不升格，见 §4.10.1 决策备注） |
+| P3-2 | `@gltf-transform/functions` + `writeBinary` 导出 | §4.10 / §4.10.1 | 否 | 是 | P3（A 维持离线定位；B 归 S3、C-② 归 S4 后、C-③/④ 归 S6，见 §4.10.1 备注） |
 | P4-1 | D1–D8 缺陷修复 | R9 / 决策 4 | 部分是 | 否 | P4（另立项） |
 
 > 两套「D 编号」不要混用：缺陷 D1–D8 来自 `03-gltf模块深度分析.md:330-477`；Gate 0 对比维度 D1–D8 来自 `design/gltf/gltfTransform/gltf-transform-migration.md:245-256`，同名不同义。
@@ -182,7 +182,7 @@ Phase 4 是迁移完成后的**增强阶段**，不再做等价性替换。范�
    - **TODO（暂缓设计）**：在「glTF 可作为**完整 glTF 查看器**」之后再设计「**整场景导出**」需求；目前仅单资产 glb 导出，需扩展为整场景序列化。
 3. **we3d 自有格式**：尚无设计，**待编辑器完成后再设计**；届时参考 `p3-2-gltf-bol-plan.md` 中 B/C 的预留思路（静态块整块一次性上传 + 动态块 BOL 聚合更新，减少写 GPUBuffer 次数）。
 
-> 暂缓的 B/C 方案保留于 `p3-2-gltf-bol-plan.md` 作为未来参考，状态标记为「⏸ 暂缓」。
+> B/C 方案保留于 `p3-2-gltf-bol-plan.md`。**2026-11-30 补充**：A 仍维持「暂不升格、不进运行时 lib」；B/C 已按新版 S0–S6 路线图获得阶段归属（B→S3、C-②→S4 后、C-③/④→S6），不再「暂缓」，详见 `p3-2-gltf-bol-plan.md` §六/§九与方向文档 §五 8.7、§六 S3 行。
 
 ### 4.11 P4-1 · D1–D8 缺陷修复（另立项）
 
@@ -293,7 +293,7 @@ P4-1 D1–D8（需先解除口径，另立任务）
 | 1 | 范围与排序 | **P0-1 / P0-2 已解决**；**P0-3 维持不改**；**其他全部小步推进，因存在不确定因素，每次都需严格测试** | §三优先级表保留，执行改为「一项一小步、每步独立门禁」；P0-1 / P0-2 / P0-3 移出执行序列；P0-3「维持」即确认 Phase 3 偏差（契约测试 + e2e 基线）为最终形态 |
 | 2 | P1-2 normalized 是否立项 | **立项** | §4.5 进入执行序列；会改渲染，必须单独 `test:baseline` + `ci`，新增 `points_normalized.html` |
 | 3 | 通用机制演进 | **E1**：并列新增 `textureTranscoders.ts`，`extensionDependencies.ts` 保持不动 | §五 E2 作废；P2-2 按 E1 落地，并在 `design/gltf/gltfTransform/gltf-extension-dependency.md` 补「非 IO 依赖能力如何接入」一节 |
-| 4 | P3-2 定位 | **暂不升格（2026-11-09）**：维持原定位——`@gltf-transform/functions` 为构建期离线流水线、不进运行时 lib；B（gltf 适配 BOL）/ C（编辑器双格式打包）暂缓。`writeBinary` 方向为将来对外、现阶段仅工具链；整场景导出与 we3d 自有格式待后续（见 §4.10.1 TODO） | §4.10 / §4.10.1；暂缓方案见 `p3-2-gltf-bol-plan.md`（⏸ 状态） |
+| 4 | P3-2 定位 | **暂不升格（2026-11-09，A 部分保留）**：`@gltf-transform/functions` 为构建期离线流水线、不进运行时 lib；`writeBinary` 将来对外、现阶段仅工具链。**2026-11-30 补充**：B（gltf 适配 BOL）归 **S3**、C-② 归 **S4 之后**、C-③/C-④ 归 **S6**，不再暂缓 | §4.10 / §4.10.1；阶段归属见 `p3-2-gltf-bol-plan.md` §六/§九与方向文档 §六 |
 | 5 | P3-1 Worker 路线 | **A（已实施）**：整包预解码 Worker 化，替换原路线 C 决策（2026-11-09 方案修订，见 §10.12） | §4.9 执行路线 A；B 不采纳、C 已作废、D 保留为备选说明；不改渲染、不需要基线 |
 | 6 | P0-3 golden 快照 | **维持**（不补） | 与决策 1 一致，`tests/fixtures/gltf-parity/` 不再生成 |
 | 7 | D1–D8「不 commit」口径 | **解除**（用户原文「接触」，按语境取「解除」） | **§一「明确不在本阶段」中 D1–D8 一条作废**；P4-1 进入执行序列，仍须单独立项、逐项 commit、改渲染项单独基线 |
