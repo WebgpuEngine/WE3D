@@ -77,6 +77,14 @@ import include_brdf_d_WGSL from '../shaders/function/brdf/brdf_d.wgsl?raw';
 import include_brdf_g_WGSL from '../shaders/function/brdf/brdf_g.wgsl?raw';
 import include_brdf_metal_dielectric_WGSL from '../shaders/function/brdf/brdf_metal_dielectric.wgsl?raw';
 import include_brdf_ibl_WGSL from '../shaders/function/brdf/brdf_ibl.wgsl?raw';
+// S2-D1/D2/D3：批 B 扩展 lobe 纯函数（7 项，ior 折入 specular）。
+import include_lobe_specular_WGSL from '../shaders/function/brdf/lobe_specular.wgsl?raw';
+import include_lobe_clearcoat_WGSL from '../shaders/function/brdf/lobe_clearcoat.wgsl?raw';
+import include_lobe_sheen_WGSL from '../shaders/function/brdf/lobe_sheen.wgsl?raw';
+import include_lobe_iridescence_WGSL from '../shaders/function/brdf/lobe_iridescence.wgsl?raw';
+import include_lobe_anisotropy_WGSL from '../shaders/function/brdf/lobe_anisotropy.wgsl?raw';
+import include_lobe_transmission_WGSL from '../shaders/function/brdf/lobe_transmission.wgsl?raw';
+import include_lobe_volume_WGSL from '../shaders/function/brdf/lobe_volume.wgsl?raw';
 import gltfPBRMaterialWGSL from '../shaders/material/gltfPBR/gltfPBR.fs.wgsl?raw';
 //////////////////////////////////////////////////////////////////////////////////
 //pp
@@ -146,6 +154,14 @@ export const WGSL_Include: Record<string, string> = {
     'function/brdf/brdf_g.wgsl': include_brdf_g_WGSL,
     'function/brdf/brdf_metal_dielectric.wgsl': include_brdf_metal_dielectric_WGSL,
     'function/brdf/brdf_ibl.wgsl': include_brdf_ibl_WGSL,
+
+    'function/brdf/lobe_specular.wgsl': include_lobe_specular_WGSL,
+    'function/brdf/lobe_clearcoat.wgsl': include_lobe_clearcoat_WGSL,
+    'function/brdf/lobe_sheen.wgsl': include_lobe_sheen_WGSL,
+    'function/brdf/lobe_iridescence.wgsl': include_lobe_iridescence_WGSL,
+    'function/brdf/lobe_anisotropy.wgsl': include_lobe_anisotropy_WGSL,
+    'function/brdf/lobe_transmission.wgsl': include_lobe_transmission_WGSL,
+    'function/brdf/lobe_volume.wgsl': include_lobe_volume_WGSL,
 
     'math/baseconst.wgsl': include_mathConst_wgsl,
     'math/TBN.wgsl': include_mathTBN_wgsl,

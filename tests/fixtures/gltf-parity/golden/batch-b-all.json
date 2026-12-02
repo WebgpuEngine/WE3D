@@ -1,0 +1,25 @@
+{
+  "shadingModel": "pbr",
+  "featureIds": [
+    "ext.anisotropy",
+    "ext.clearcoat",
+    "ext.ior",
+    "ext.iridescence",
+    "ext.sheen",
+    "ext.specular",
+    "ext.transmission",
+    "ext.volume"
+  ],
+  "featureMask": "0x0000000007F80000",
+  "extensionKeys": [
+    "KHR_materials_anisotropy",
+    "KHR_materials_clearcoat",
+    "KHR_materials_ior",
+    "KHR_materials_iridescence",
+    "KHR_materials_sheen",
+    "KHR_materials_specular",
+    "KHR_materials_transmission",
+    "KHR_materials_volume"
+  ],
+  "diagnostics": []
+}

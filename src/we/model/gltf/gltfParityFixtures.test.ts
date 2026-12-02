@@ -65,4 +65,44 @@ describe('A4 · 0-C 样本 / golden 数据契约（tests/fixtures/gltf-parity）
             );
         }
     });
+
+    it('batch-b-all：批 B 8 项 feature 位与规范化块与 golden 一致', () => {
+        const { gltf, golden } = loadCase('batch-b-all');
+        const result = parseFixture(gltf);
+        expect(result.description.shadingModel).toBe(golden.shadingModel);
+        expect(result.features.featureIds).toEqual(golden.featureIds);
+        expect(result.features.featureMask).toBe(golden.featureMask);
+        expect(Object.keys(result.description.extensions).sort()).toEqual(golden.extensionKeys);
+        expect(result.diagnostics.map((item) => item.code)).toEqual(golden.diagnostics ?? []);
+        const ext = result.description.extensions;
+        expect(ext['KHR_materials_specular']).toMatchObject({
+            specularFactor: 0.75,
+            specularColorFactor: [0.9, 0.8, 0.7],
+        });
+        expect(ext['KHR_materials_ior']).toMatchObject({ ior: 1.7, compatibilityMode: false });
+        expect(ext['KHR_materials_clearcoat']).toMatchObject({
+            clearcoatFactor: 0.6,
+            clearcoatRoughnessFactor: 0.15,
+        });
+        expect(ext['KHR_materials_sheen']).toMatchObject({
+            sheenColorFactor: [0.2, 0.3, 0.4],
+            sheenRoughnessFactor: 0.35,
+        });
+        expect(ext['KHR_materials_iridescence']).toMatchObject({
+            iridescenceFactor: 0.5,
+            iridescenceIor: 1.4,
+            iridescenceThicknessMinimum: 120,
+            iridescenceThicknessMaximum: 480,
+        });
+        expect(ext['KHR_materials_anisotropy']).toMatchObject({
+            anisotropyStrength: 0.8,
+            anisotropyRotation: 0.3,
+        });
+        expect(ext['KHR_materials_transmission']).toMatchObject({ transmissionFactor: 0.65 });
+        expect(ext['KHR_materials_volume']).toMatchObject({
+            thicknessFactor: 1.2,
+            attenuationDistance: 2.5,
+            attenuationColor: [0.5, 0.6, 0.7],
+        });
+    });
 });

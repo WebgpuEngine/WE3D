@@ -6,7 +6,7 @@ import { GltfPBRMaterial } from './GltfPBRMaterial';
 
 function makeMaterial(description: I_NormalizedMaterialDescription) {
     const material = Object.create(GltfPBRMaterial.prototype) as GltfPBRMaterial;
-    const buffer = new ArrayBuffer(80);
+    const buffer = new ArrayBuffer(224);
     material.inputValues = { description };
     material.bindGroupNumber = 2;
     material.uniformPointer = {} as GltfPBRMaterial['uniformPointer'];
@@ -22,6 +22,15 @@ function makeMaterial(description: I_NormalizedMaterialDescription) {
         alphaMode: new Uint32Array(buffer, 56, 1),
         shadingModel: new Uint32Array(buffer, 60, 1),
         doubleSided: new Uint32Array(buffer, 64, 1),
+        specularIor: new Float32Array(buffer, 80, 4),
+        specularColor: new Float32Array(buffer, 96, 4),
+        clearcoat: new Float32Array(buffer, 112, 4),
+        sheen: new Float32Array(buffer, 128, 4),
+        iridescence: new Float32Array(buffer, 144, 4),
+        anisotropy: new Float32Array(buffer, 160, 4),
+        transmission: new Float32Array(buffer, 176, 4),
+        volume: new Float32Array(buffer, 192, 4),
+        volumeColor: new Float32Array(buffer, 208, 4),
     };
     return { material, buffer };
 }
@@ -64,5 +73,86 @@ describe('S2-B3 · GltfPBRMaterial 规范化描述 → group(2) uniform', () => 
         expect(code).toContain('@group(2) @binding(0) var<uniform> u_common_base');
         expect(code).toContain('@group(2) @binding(1) var<uniform> u_gltfPbr_uniform');
         expect(code).not.toContain('texture_2d');
+    });
+
+    it('S2-D1/D2/D3：批 B 8 项参数按 224 B 布局写入（float 槽）', () => {
+        const description = createDefaultGltfMaterialDescription();
+        description.extensions['KHR_materials_specular'] = {
+            specularFactor: 0.7,
+            specularColorFactor: [0.8, 0.6, 0.4],
+        };
+        description.extensions['KHR_materials_ior'] = { ior: 0, compatibilityMode: true };
+        description.extensions['KHR_materials_clearcoat'] = {
+            clearcoatFactor: 0.5,
+            clearcoatRoughnessFactor: 0.2,
+        };
+        description.extensions['KHR_materials_sheen'] = {
+            sheenColorFactor: [0.1, 0.2, 0.3],
+            sheenRoughnessFactor: 0.4,
+        };
+        description.extensions['KHR_materials_iridescence'] = {
+            iridescenceFactor: 0.6,
+            iridescenceIor: 1.4,
+            iridescenceThicknessMinimum: 120,
+            iridescenceThicknessMaximum: 480,
+        };
+        description.extensions['KHR_materials_anisotropy'] = {
+            anisotropyStrength: 0.8,
+            anisotropyRotation: 0.25,
+        };
+        description.extensions['KHR_materials_transmission'] = { transmissionFactor: 0.9 };
+        description.extensions['KHR_materials_volume'] = {
+            thicknessFactor: 1.5,
+            attenuationDistance: 3,
+            attenuationColor: [0.4, 0.5, 0.6],
+        };
+        const { material, buffer } = makeMaterial(description);
+
+        material.writeUniformBuffer();
+
+        const f = new Float32Array(buffer);
+        const slot = (byteOffset: number) => byteOffset / 4;
+        // specularIor @80 / specularColor @96
+        expect(f[slot(80)]).toBeCloseTo(0.7, 6);
+        expect(f[slot(84)]).toBeCloseTo(0, 6);
+        expect(f[slot(88)]).toBeCloseTo(1, 6);
+        expect(f[slot(96)]).toBeCloseTo(0.8, 6);
+        expect(f[slot(100)]).toBeCloseTo(0.6, 6);
+        expect(f[slot(104)]).toBeCloseTo(0.4, 6);
+        // clearcoat @112 / sheen @128
+        expect(f[slot(112)]).toBeCloseTo(0.5, 6);
+        expect(f[slot(116)]).toBeCloseTo(0.2, 6);
+        expect(f[slot(128)]).toBeCloseTo(0.1, 6);
+        expect(f[slot(132)]).toBeCloseTo(0.2, 6);
+        expect(f[slot(136)]).toBeCloseTo(0.3, 6);
+        expect(f[slot(140)]).toBeCloseTo(0.4, 6);
+        // iridescence @144 / anisotropy @160
+        expect(f[slot(144)]).toBeCloseTo(0.6, 6);
+        expect(f[slot(148)]).toBeCloseTo(1.4, 6);
+        expect(f[slot(152)]).toBeCloseTo(120, 6);
+        expect(f[slot(156)]).toBeCloseTo(480, 6);
+        expect(f[slot(160)]).toBeCloseTo(0.8, 6);
+        expect(f[slot(164)]).toBeCloseTo(0.25, 6);
+        // transmission @176 / volume @192 / volumeColor @208
+        expect(f[slot(176)]).toBeCloseTo(0.9, 6);
+        expect(f[slot(192)]).toBeCloseTo(1.5, 6);
+        expect(f[slot(196)]).toBeCloseTo(3, 6);
+        expect(f[slot(208)]).toBeCloseTo(0.4, 6);
+        expect(f[slot(212)]).toBeCloseTo(0.5, 6);
+        expect(f[slot(216)]).toBeCloseTo(0.6, 6);
+    });
+
+    it('无扩展时 9 个 vec4 槽使用 RFC 默认值，不改变核心 MR 语义', () => {
+        const { material, buffer } = makeMaterial(createDefaultGltfMaterialDescription());
+        material.writeUniformBuffer();
+        const f = new Float32Array(buffer);
+        expect(f[20]).toBeCloseTo(1, 6); // specularFactor
+        expect(f[21]).toBeCloseTo(1.5, 6); // ior
+        expect(f[22]).toBeCloseTo(0, 6); // compatibilityMode
+        expect(f[24]).toBeCloseTo(1, 6); // specularColor.r
+        expect(f[30]).toBeCloseTo(1, 6); // clearcoat.normalScale
+        expect(f[44]).toBeCloseTo(0, 6); // transmission.factor
+        expect(f[48]).toBeCloseTo(0, 6); // volume.thickness
+        expect(f[52]).toBeCloseTo(1, 6); // volumeColor.r
     });
 });

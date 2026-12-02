@@ -160,6 +160,33 @@ describe('ShaderRegister shader 合成', () => {
             expect(code).toContain('geometrySmithHeightCorrelated');
         });
 
+        it('S2-D1/D2/D3：7 个 lobe 纯函数已注册并在展开后可见', () => {
+            const lobes = [
+                'lobe_specular',
+                'lobe_clearcoat',
+                'lobe_sheen',
+                'lobe_iridescence',
+                'lobe_anisotropy',
+                'lobe_transmission',
+                'lobe_volume',
+            ];
+            for (const lobe of lobes) {
+                expect(WGSL_Include[`function/brdf/${lobe}.wgsl`]).toBeDefined();
+            }
+            const code = sr.getAliasShaderName('material.gltfPbr.forward');
+            expect(code).toContain('fn gltfPbrSpecularF0');
+            expect(code).toContain('fn gltfPbrIorToF0');
+            expect(code).toContain('fn gltfPbrClearcoatBRDF');
+            expect(code).toContain('fn gltfPbrSheenBRDF');
+            expect(code).toContain('fn gltfPbrApplyIridescence');
+            expect(code).toContain('fn gltfPbrAnisotropicD');
+            expect(code).toContain('fn gltfPbrTransmissionFactor');
+            expect(code).toContain('fn gltfPbrVolumeAttenuation');
+            expect(code).toContain('fn gltfPbrHasFeature');
+            expect(code).toContain('volumeColor');
+            expect(code).toContain('specularIor');
+        });
+
         it('两个 G 在 roughness=0.5 / NdotV=NdotL=0.5 时数值不同（有意偏离，不以 legacy 为验收）', () => {
             const ndotv = 0.5;
             const ndowl = 0.5;

@@ -50,19 +50,22 @@ git clone --depth 1 https://github.com/KhronosGroup/glTF-Sample-Renderer.git "$r
 
 # clone 3：官方 viewer（O4）
 git clone --depth 1 https://github.com/KhronosGroup/glTF-Sample-Viewer.git "$root/glTF-Sample-Viewer"
-
-# clone 4：官方示例资产（O5，仓库较大）
-git clone --depth 1 --filter=blob:none --sparse https://github.com/KhronosGroup/glTF-Sample-Assets.git "$root/glTF-Sample-Assets"
 ```
 
-**clone 4 的稀疏检出建议**（避免拉全部模型资产）：
+**O5（glTF-Sample-Assets）改为按需单模型下载（2026-12-02）**：全量 clone（即便 `--depth 1 --filter=blob:none --sparse`）实测过慢，**禁止预先 clone 整库**；仅在 E1/E3 真正需要某个参考模型时才下载该模型。按 GitHub raw 直取单个模型目录的文件：
 
 ```powershell
-cd "$root/glTF-Sample-Assets"
-git sparse-checkout set Models
-# 若仍过大，可进一步只设需要的模型目录，例如：
-# git sparse-checkout set Models/GlassHurricaneCandleHolder Models/BoomBox
+$assetRoot = "public/models/gltf/base/extensions"
+$model = "CompareSpecular"                 # 按需要替换：CompareIor / ClearCoatTest / CompareSheen / ...
+$dest = "$assetRoot/$model"
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+$base = "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/$model/glTF-Binary"
+# 该模型 glTF-Binary 变体通常只含 <model>.glb（及可能的 LICENSE）；按实际文件清单取用
+curl.exe -L -o "$dest/$model.glb" "$base/$model.glb"
+curl.exe -L -o "$dest/LICENSE"   "$base/LICENSE"
 ```
+
+> 若某模型没有 `glTF-Binary` 变体或单模型 > 2 MB，按 S2 0-B 改用轻量变体或自造等价最小样本，并在 `s2/asset-manifest.md` 登记替代理由。数据契约测试（0-C/A4）不依赖官方资产，无需下载即可先行。
 
 **规范发布版 HTML / PDF**（按需，web 获取即可；本地留存才用 curl）：
 
@@ -74,7 +77,7 @@ curl.exe -L -o "$root/spec-published/glTF-2.0.pdf"  "https://registry.khronos.or
 **说明**
 
 1. **固定版本（仅本地镜像时）**：若 clone，完成后记录 `git -C <path> rev-parse HEAD` 到 `manifest.json`，便于追溯；不 clone 则无需 manifest。
-2. **最小够用**：O5 用 `--depth 1 --filter=blob:none --sparse` 只检出 `Models/`；需要更多模型时再 `git sparse-checkout add`。
+2. **O5 按需取用**：禁止预先整库 clone（过慢）；需要某模型时按上方 `curl` 命令直取单模型文件，并登记到 `s2/asset-manifest.md`。
 3. **两条获取路径等价**：本地镜像与正常 web 获取都是有效的官方来源渠道，S1 不强制其中一种；按网络条件与查阅频率自行选择。
 
 ---
