@@ -1,7 +1,7 @@
-// gltfPBR.fs.wgsl · S2-B2 新材质主 FS / S2-D1-D3 批 B lobe 集成
+// gltfPBR.fs.wgsl · S2-B2 新材质主 FS / S2-D1-D3 批 B lobe 集成 / S2-C1 纹理链
 // 只做「取参数 → 调 BRDF → 输出」；无 if(kind) 逐像素链、无材质 group 声明（由材质类动态注入）。
 // BRDF 数学来自 function/brdf/*.wgsl；G 选 Appendix B.2 高度相关版（新材质 oracle）。
-// 批 B 扩展按 feature 位门控：未启用时数值路径与核心 MR 完全一致，既有基线零漂移。
+// 批 B 扩展按 feature 位门控；纹理按 core.*Texture 位与 uv*.w(enabled) 门控，未启用时数值路径与核心 MR 一致。
 #includeFile "graphic/bindgroup3/bindgroup.wgsl"
 #includeFile "graphic/ibl/ibl_fn.wgsl"
 #includeFile "system/structOfCamera.wgsl"
@@ -26,9 +26,10 @@
 #includeFile "function/brdf/lobe_transmission.wgsl"
 #includeFile "function/brdf/lobe_volume.wgsl"
 
-// 与 GltfPBRMaterial.writeUniformBuffer() 一一对应，共 224 B。
-// core 80 B 保持不变；批 B 扩展从 80 B 起，9×vec4f。
-// group(2) binding0 = u_common_base（注入），binding1 = u_gltfPbr_uniform（注入）。
+// 与 GltfPBRMaterial.writeUniformBuffer() 一一对应，共 384 B。
+// core 80 B（批次 2/3 冻结）+ 批 B 9×vec4f（批次 4）+ 纹理链 10×vec4f（S2-C1）。
+// group(2) binding0 = u_common_base（注入），binding1 = u_gltfPbr_uniform（注入），
+// binding2..11 = 5 组 texture/sampler（baseColor / metallicRoughness / normal / occlusion / emissive）。
 struct st_gltfPbr_Uniform {
     // === core MR（80 B，批次 2/3 布局冻结） ===
     baseColorFactor : vec4f,   // rgb=线性 baseColor，a=alpha
@@ -52,9 +53,28 @@ struct st_gltfPbr_Uniform {
     transmission : vec4f,      // x=factor
     volume : vec4f,            // x=thicknessFactor, y=attenuationDistance(0=+∞)
     volumeColor : vec4f,       // rgb=attenuationColor
+
+    // === 纹理链（160 B）：每纹理 2×vec4f ===
+    // uvX = [offset.x, offset.y, scale.x, scale.y]
+    // uvXExtra = [cos(rotation), sin(rotation), texCoord, scale/strength(保留)]
+    uvBaseColor : vec4f,
+    uvBaseColorExtra : vec4f,
+    uvMetallicRoughness : vec4f,
+    uvMetallicRoughnessExtra : vec4f,
+    uvNormal : vec4f,
+    uvNormalExtra : vec4f,
+    uvOcclusion : vec4f,
+    uvOcclusionExtra : vec4f,
+    uvEmissive : vec4f,
+    uvEmissiveExtra : vec4f,
 };
 
-// RFC-01 §3.2 冻结位表：全部 8 项在 low 32 位。
+// RFC-01 §3.2 冻结位表：core 0–4 纹理 + 批 B 8 项在 low 32 位。
+const V_BIT_BASE_COLOR_TEXTURE : u32 = 0u;
+const V_BIT_MR_TEXTURE : u32 = 1u;
+const V_BIT_NORMAL_TEXTURE : u32 = 2u;
+const V_BIT_OCCLUSION_TEXTURE : u32 = 3u;
+const V_BIT_EMISSIVE_TEXTURE : u32 = 4u;
 const V_BIT_ANISOTROPY : u32 = 19u;
 const V_BIT_CLEARCOAT : u32 = 20u;
 const V_BIT_SHEEN : u32 = 21u;
@@ -71,6 +91,22 @@ fn gltfPbrHasFeature(bit : u32) -> bool {
     return (u_gltfPbr_uniform.featureMaskHigh & (1u << (bit - 32u))) != 0u;
 }
 
+// KHR_texture_transform T·R·S：u'=sx·cos·u−sy·sin·v+tx，v'=sx·sin·u+sy·cos·v+ty。
+fn gltfPbrTransformUv(uvIn : vec2f, uvParams : vec4f, uvExtra : vec4f) -> vec2f {
+    let c = uvExtra.x;
+    let s = uvExtra.y;
+    let sx = uvParams.z;
+    let sy = uvParams.w;
+    return vec2f(
+        sx * c * uvIn.x - sy * s * uvIn.y + uvParams.x,
+        sx * s * uvIn.x + sy * c * uvIn.y + uvParams.y);
+}
+
+fn gltfPbrSelectUv(uv0 : vec2f, uv1 : vec2f, texCoord : f32) -> vec2f {
+    if (texCoord >= 0.5) { return uv1; }
+    return uv0;
+}
+
 // 无顶点 tangent 属性时，用几何法线构造稳定的正交基（anisotropy 的 S2 近似）。
 fn gltfPbrFallbackTBN(normal : vec3f) -> mat3x3f {
     let up = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(normal.y) > 0.9);
@@ -82,6 +118,7 @@ fn gltfPbrFallbackTBN(normal : vec3f) -> mat3x3f {
 fn gltfPbrLight(
     worldPosition : vec3f,
     normal : vec3f,
+    vertexTangent : vec4f,
     albedo : vec3f,
     metallic : f32,
     roughness : f32,
@@ -108,9 +145,17 @@ fn gltfPbrLight(
     }
 
     // anisotropy 启用时构造 TBN 与 α_t/α_b；未启用走核心 isotropic D。
+    // S2-C5：优先用顶点 TANGENT（xyz 非零），缺席回退几何 TBN。
     var tbn = gltfPbrFallbackTBN(normal);
     var anisoAlphas = vec2f(0.0, 0.0);
     if (gltfPbrHasFeature(V_BIT_ANISOTROPY)) {
+        let vertexT = normalize(vertexTangent.xyz - normal * dot(normal, vertexTangent.xyz));
+        if (length(vertexT) > 0.5) {
+            tbn = mat3x3f(
+                normalize(vertexT),
+                normalize(cross(normal, vertexT)) * (select(1.0, -1.0, vertexTangent.w < 0.0)),
+                normal);
+        }
         let dir = gltfPbrRotateAnisotropyDirection(vec2f(1.0, 0.0), pbr.anisotropy.y);
         let t = normalize(tbn[0] * dir.x + tbn[1] * dir.y);
         tbn = mat3x3f(t, normalize(cross(normal, t)), normal);
@@ -216,19 +261,63 @@ fn gltfPbrLight(
     init_system_fs();
 
     let pbr = u_gltfPbr_uniform;
-    albedo = pbr.baseColorFactor.rgb;
-    emissiveRGB = pbr.emissiveFactor.rgb;
-    emissiveIntensity = vec3f(pbr.emissiveFactor.a);
+    // uv / uv1 / normal / metallic / roughness / ao / emissiveRGB / albedo / materialColor
+    // 已由 commonGBufferValue.wgsl 声明，此处只赋值，避免重复声明。
+
+    // S2-C1 纹理链：baseColor rgb sRGB 已由纹理格式解码；alpha 为线性；与 factor 相乘。
+    materialColor = pbr.baseColorFactor;
+    if (gltfPbrHasFeature(V_BIT_BASE_COLOR_TEXTURE)) {
+        let uvT = gltfPbrTransformUv(
+            gltfPbrSelectUv(uv, uv1, pbr.uvBaseColorExtra.z),
+            pbr.uvBaseColor, pbr.uvBaseColorExtra);
+        materialColor = materialColor * textureSample(u_texture_baseColor, u_sampler_baseColor, uvT);
+    }
+
     metallic = pbr.mrAlpha.x;
     roughness = max(pbr.mrAlpha.y, 0.0001);
+    if (gltfPbrHasFeature(V_BIT_MR_TEXTURE)) {
+        let uvT = gltfPbrTransformUv(
+            gltfPbrSelectUv(uv, uv1, pbr.uvMetallicRoughnessExtra.z),
+            pbr.uvMetallicRoughness, pbr.uvMetallicRoughnessExtra);
+        let mr = textureSample(u_texture_metallicRoughness, u_sampler_metallicRoughness, uvT);
+        metallic = metallic * mr.b;
+        roughness = max(roughness * mr.g, 0.0001);
+    }
+
     ao = pbr.mrAlpha.z;
-    materialColor = pbr.baseColorFactor;
-    normal = normalize(normal);
+    if (gltfPbrHasFeature(V_BIT_OCCLUSION_TEXTURE)) {
+        let uvT = gltfPbrTransformUv(
+            gltfPbrSelectUv(uv, uv1, pbr.uvOcclusionExtra.z),
+            pbr.uvOcclusion, pbr.uvOcclusionExtra);
+        let occlusionTex = textureSample(u_texture_occlusion, u_sampler_occlusion, uvT);
+        ao = 1.0 + pbr.uvOcclusionExtra.w * (occlusionTex.r - 1.0);
+    }
+
+    emissiveRGB = pbr.emissiveFactor.rgb;
+    if (gltfPbrHasFeature(V_BIT_EMISSIVE_TEXTURE)) {
+        let uvT = gltfPbrTransformUv(
+            gltfPbrSelectUv(uv, uv1, pbr.uvEmissiveExtra.z),
+            pbr.uvEmissive, pbr.uvEmissiveExtra);
+        emissiveRGB = emissiveRGB * textureSample(u_texture_emissive, u_sampler_emissive, uvT).rgb;
+    }
+
+    normal = normalize(fsInput.normal);
+    if (gltfPbrHasFeature(V_BIT_NORMAL_TEXTURE)) {
+        let uvT = gltfPbrTransformUv(
+            gltfPbrSelectUv(uv, uv1, pbr.uvNormalExtra.z),
+            pbr.uvNormal, pbr.uvNormalExtra);
+        let mapNormal = textureSample(u_texture_normal, u_sampler_normal, uvT).rgb * 2.0 - vec3f(1.0);
+        let scale = pbr.uvNormalExtra.w;
+        let tbn = getTBN_ForNormalMap(normal, fsInput.worldPosition, uv);
+        normal = normalize(tbn * normalize(vec3f(mapNormal.xy * scale, mapNormal.z)));
+    }
     // RFC-04 D5：双面材质背面法线必须在光照前取反；单面材质不受影响。
     if (pbr.doubleSided == 1u && !frontFacing) {
         normal = -normal;
     }
 
+    albedo = materialColor.rgb;
+    emissiveIntensity = vec3f(pbr.emissiveFactor.a);
     acceptShadow = 1;
     shadowKind = 0;
     acceptlight = 1;
@@ -255,7 +344,7 @@ fn gltfPbrLight(
     #renderMode forward Msaa blend
         if (pbr.shadingModel == 0u) {
             materialColor = gltfPbrLight(
-                worldPosition, normal, albedo, metallic, roughness, ao,
+                fsInput.worldPosition, normal, fsInput.tangent, albedo, metallic, roughness, ao,
                 materialColor, emissiveRGB, emissiveIntensity);
         } else {
             materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);

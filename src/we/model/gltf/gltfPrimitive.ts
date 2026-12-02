@@ -260,9 +260,19 @@ export async function getVerticesArrayOfPrimitive(
     if (primitive.targets)
         for (const k in primitive.targets) {
             const index = Number(k) + 1;
-            const oneAttribute = primitive.targets[k]['POSITION'];
+            const target = primitive.targets[k];
+            const oneAttribute = target['POSITION'];
             const accessor = await scope.DataLoader.getAccessorForArray(oneAttribute);
             verticesOfDataOfEntity['position_' + index] = accessor;
+            // S2-C5 · morph NORMAL/TANGENT delta：与 POSITION 同序同下标，按 VEC3 消费（不改 w）。
+            for (const [key, name] of [
+                ['NORMAL', 'normal'],
+                ['TANGENT', 'tangent'],
+            ] as const) {
+                if (target[key] === undefined) continue;
+                const delta = await scope.DataLoader.getAccessorForArray(target[key]);
+                if (delta) verticesOfDataOfEntity[name + '_' + index] = delta;
+            }
         }
     return verticesOfDataOfEntity;
 }

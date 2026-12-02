@@ -6,7 +6,7 @@ import { GltfPBRMaterial } from './GltfPBRMaterial';
 
 function makeMaterial(description: I_NormalizedMaterialDescription) {
     const material = Object.create(GltfPBRMaterial.prototype) as GltfPBRMaterial;
-    const buffer = new ArrayBuffer(224);
+    const buffer = new ArrayBuffer(384);
     material.inputValues = { description };
     material.bindGroupNumber = 2;
     material.uniformPointer = {} as GltfPBRMaterial['uniformPointer'];
@@ -31,6 +31,16 @@ function makeMaterial(description: I_NormalizedMaterialDescription) {
         transmission: new Float32Array(buffer, 176, 4),
         volume: new Float32Array(buffer, 192, 4),
         volumeColor: new Float32Array(buffer, 208, 4),
+        uvBaseColor: new Float32Array(buffer, 224, 4),
+        uvBaseColorExtra: new Float32Array(buffer, 240, 4),
+        uvMetallicRoughness: new Float32Array(buffer, 256, 4),
+        uvMetallicRoughnessExtra: new Float32Array(buffer, 272, 4),
+        uvNormal: new Float32Array(buffer, 288, 4),
+        uvNormalExtra: new Float32Array(buffer, 304, 4),
+        uvOcclusion: new Float32Array(buffer, 320, 4),
+        uvOcclusionExtra: new Float32Array(buffer, 336, 4),
+        uvEmissive: new Float32Array(buffer, 352, 4),
+        uvEmissiveExtra: new Float32Array(buffer, 368, 4),
     };
     return { material, buffer };
 }
@@ -67,12 +77,46 @@ describe('S2-B3 · GltfPBRMaterial 规范化描述 → group(2) uniform', () => 
         expect(u32[15]).toBe(0); // pbr
     });
 
-    it('group(2) 只声明 common + gltfPbr uniform，不写 @group 以外的纹理槽', () => {
+    it('S2-C1：group(2) 声明 common + gltfPbr uniform + 5 组 texture/sampler（binding2..11）', () => {
         const { material } = makeMaterial(createDefaultGltfMaterialDescription());
         const code = material.getGroupAndBindingString(E_materialTypeForBindGroup.opacityForward);
         expect(code).toContain('@group(2) @binding(0) var<uniform> u_common_base');
         expect(code).toContain('@group(2) @binding(1) var<uniform> u_gltfPbr_uniform');
-        expect(code).not.toContain('texture_2d');
+        for (const slot of ['baseColor', 'metallicRoughness', 'normal', 'occlusion', 'emissive']) {
+            expect(code).toContain(`var u_texture_${slot} : texture_2d<f32>`);
+            expect(code).toContain(`var u_sampler_${slot} : sampler`);
+        }
+    });
+
+    it('S2-C1：KHR_texture_transform 的 T·R·S 参数与 texCoord 写入 uv 槽', () => {
+        const description = createDefaultGltfMaterialDescription();
+        const transform = {
+            offset: [0.25, 0.5] as [number, number],
+            rotation: Math.PI / 2,
+            scale: [2, 3] as [number, number],
+            texCoordOverride: 1,
+        };
+        description.pbrMetallicRoughness.baseColorTexture = {
+            index: 0,
+            texCoord: 0,
+            channels: 'rgb-srgb+a-linear',
+            colorSpace: 'mixed:srgb-rgb,linear-a',
+            sampler: { wrapS: null, wrapT: null, magFilter: null, minFilter: null },
+            transform,
+            sourceStatus: 'ok',
+        };
+        description.featureMask = '0x0000000000000241'; // core.baseColorTexture + texCoord1Plus + textureTransform
+        const { material, buffer } = makeMaterial(description);
+        material.writeUniformBuffer();
+        const f = new Float32Array(buffer);
+        expect(f[56]).toBeCloseTo(0.25, 6); // uvBaseColor.offset.x @224
+        expect(f[57]).toBeCloseTo(0.5, 6); // uvBaseColor.offset.y
+        expect(f[58]).toBeCloseTo(2, 6); // scale.x
+        expect(f[59]).toBeCloseTo(3, 6); // scale.y
+        expect(f[60]).toBeCloseTo(Math.cos(Math.PI / 2), 6); // uvExtra.cos @240
+        expect(f[61]).toBeCloseTo(Math.sin(Math.PI / 2), 6); // uvExtra.sin
+        expect(f[62]).toBeCloseTo(1, 6); // texCoordOverride
+        expect(f[63]).toBeCloseTo(1, 6); // semanticValue=1
     });
 
     it('S2-D1/D2/D3：批 B 8 项参数按 224 B 布局写入（float 槽）', () => {

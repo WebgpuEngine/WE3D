@@ -13,5 +13,7 @@ struct st_vertex_output {
             //并输出fragment shader中。
     @location(4) @interpolate(flat) entityID : u32,
     @location(5) cubeVecUV : vec3f,
+    // S2-C5 · glTF TANGENT（VEC4，w=bitangent 符号）；缺席资产为 vec4f(0)，FS 回退几何 TBN。
+    @location(6) tangent : vec4f,
 };
 //end :part.st_vertexOutput.vs.wgsl

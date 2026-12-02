@@ -382,13 +382,45 @@ export class ShaderRegister {
     reflectionMorphTarget(vsCode: string, refName: string[], _locations: string[]): string {
         if (vsCode.includes('#reflection morphTarget')) {
             const positions: string[] = [];
+            const normals: string[] = [];
+            const tangents: string[] = [];
             for (let i = 0; i < refName.length; i++) {
                 if (refName[i].indexOf('position_') != -1) {
                     positions.push('attributes.' + refName[i]);
                 }
+                // S2-C5：morph NORMAL/TANGENT delta 用 VEC3 消费；TANGENT delta 不改 w。
+                if (refName[i].indexOf('normal_') != -1) normals.push('attributes.' + refName[i]);
+                if (refName[i].indexOf('tangent_') != -1) tangents.push('attributes.' + refName[i]);
             }
             const positionsString: string = positions.join(',');
             const varPositions: string = `\n var positions :array<vec3f,${positions.length}>=array(${positionsString}); \n`;
+            // 只有资产真的带 normal_/tangent_ delta 时才生成对应代码；缺席时与既有 shader 完全一致。
+            const morphNormalCode =
+                normals.length > 0
+                    ? `\n var normals :array<vec3f,${normals.length}>=array(${normals.join(',')}); \n`
+                    : '';
+            const morphTangentCode =
+                tangents.length > 0
+                    ? `\n var tangents :array<vec3f,${tangents.length}>=array(${tangents.join(',')}); \n`
+                    : '';
+            let applyNormal = '';
+            let applyTangent = '';
+            if (normals.length > 0) {
+                applyNormal = `
+    var normal_morph_target :vec3f = attributes.normal;
+    for(var i=0 ;i < count;i++) {
+        normal_morph_target += normals[i] * morph_matrix[attributes.instanceIndex * u_entity_base.morpht_target_count+ u32(i)];
+    }
+    vsOutput.normal = normalize(vec4f(transpose( world_matrix[attributes.instanceIndex*2+1]) * vec4f(normal_morph_target, 0)).xyz);`;
+            }
+            if (tangents.length > 0) {
+                applyTangent = `
+    var tangent_morph_target :vec3f = attributes.tangent.xyz;
+    for(var i=0 ;i < count;i++) {
+        tangent_morph_target += tangents[i] * morph_matrix[attributes.instanceIndex * u_entity_base.morpht_target_count+ u32(i)];
+    }
+    vsOutput.tangent = vec4f(normalize(vec4f(world_matrix[attributes.instanceIndex*2] * vec4f(tangent_morph_target, 0)).xyz), attributes.tangent.w);`;
+            }
             const morphTargetCode: string = ` 
   if(u_entity_base.animation_kind == 2||u_entity_base.animation_kind == 3||u_entity_base.animation_kind == 6||u_entity_base.animation_kind == 7) {
     let count = i32(u_entity_base.morpht_target_count);
@@ -398,10 +430,13 @@ export class ShaderRegister {
     }
     worldPosition = vec4f(world_matrix[attributes.instanceIndex] * vec4f(position_morph_target, 1.0));
     vsOutput.worldPosition = worldPosition.xyz / worldPosition.w;
-    vsOutput.position = VP *  vec4f(worldPosition.xyz, 1.0);
+    vsOutput.position = VP *  vec4f(worldPosition.xyz, 1.0);${applyNormal}${applyTangent}
    }                
         `;
-            vsCode = vsCode.replace('#reflection morphTarget', varPositions + morphTargetCode);
+            vsCode = vsCode.replace(
+                '#reflection morphTarget',
+                varPositions + morphNormalCode + morphTangentCode + morphTargetCode,
+            );
         }
         return vsCode;
     }

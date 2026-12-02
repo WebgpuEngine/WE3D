@@ -39,7 +39,7 @@ export async function initMaterials(scope: GLTFModel) {
         for (const i in materials) {
             const perMaterialData = materials[i];
             if (scope.materialMode === 'gltfPbr') {
-                // S2-B4/D5：显式 gltfPbr 路径只走唯一语义消费点，不读裸 glTF 字段。
+                // S2-B4/D5/C1：显式 gltfPbr 路径只走唯一语义消费点，纹理按 description 的 TextureRef 加载。
                 const materialIndex = Number(i);
                 const primitive = scope.DataLoader.getMeshes()
                     ?.flatMap((mesh) => mesh.primitives ?? [])
@@ -49,9 +49,32 @@ export async function initMaterials(scope: GLTFModel) {
                     materialIndex,
                     primitive: { attributes: primitive?.attributes ?? {} },
                 });
+                const description = result.description;
+                const loadTexture = async (
+                    ref: { index: number } | null,
+                    format: GPUTextureFormat,
+                ): Promise<Texture | undefined> => {
+                    if (!ref) return undefined;
+                    return (await scope.getRes(T_ModelResKind.texture, ref.index, {
+                        format,
+                    })) as Texture;
+                };
+                const textures = {
+                    baseColor: await loadTexture(
+                        description.pbrMetallicRoughness.baseColorTexture,
+                        'rgba8unorm-srgb',
+                    ),
+                    metallicRoughness: await loadTexture(
+                        description.pbrMetallicRoughness.metallicRoughnessTexture,
+                        'rgba8unorm',
+                    ),
+                    normal: await loadTexture(description.normalTexture, 'rgba8unorm'),
+                    occlusion: await loadTexture(description.occlusionTexture, 'rgba8unorm'),
+                    emissive: await loadTexture(description.emissiveTexture, 'rgba8unorm-srgb'),
+                };
                 scope.modelRes.material.set(
                     materialIndex,
-                    new GltfPBRMaterial({ description: result.description }),
+                    new GltfPBRMaterial({ description, textures }),
                 );
                 continue;
             }

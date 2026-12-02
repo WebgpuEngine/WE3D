@@ -18,4 +18,6 @@
     vsOutput.uv = uv;
     vsOutput.normal = normalize(vec4f(transpose( world_matrix[attributes.instanceIndex*2+1]) * vec4f(normal, 0)).xyz);
     vsOutput.color = color;
+    // S2-C5 · glTF TANGENT：缺席资产为零向量，既有 shader 行为不变。
+    vsOutput.tangent = tangent;
     //end : entity/mesh/code_entity_output.vs.vs.wgsl 

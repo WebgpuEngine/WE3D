@@ -3,8 +3,9 @@
  *
  * 只消费 GltfMaterialParser 产出的规范化描述，不回读 glTF JSON、不解码图片、不创建 GPU 纹理；
  * group(2) 沿用引擎动态注入约定：binding0 = common uniform，binding1 = gltfPbr uniform。
- * 纹理绑定按 feature mask 确定性分配：本批核心 MR 无纹理位，分配 0 项；纹理扩展随 C/D 批接入。
- * S2-D1/D2/D3：uniform 扩展为 224 B，承载批 B 8 项 lobe 参数（ior 折入 specular 块）。
+ * S2-C1（纹理链）：binding2..11 固定 5 组 texture/sampler（baseColor / metallicRoughness /
+ * normal / occlusion / emissive），缺席槽用默认纹理+采样器占位，按 feature 位门控消费。
+ * S2-D1/D2/D3：uniform 224 B 承载批 B 8 项 lobe 参数（ior 折入 specular 块）；纹理链再扩到 384 B。
  */
 import { E_MaterialType, E_materialTypeForBindGroup, IV_BaseMaterial } from '../base';
 import { BaseMaterial } from '../baseMaterial';
@@ -14,12 +15,30 @@ import type { T_uniformEntries } from '../../command/base';
 import { E_lifeState } from '../../base/coreDefine';
 import { E_shaderRegisterAlianName } from '../../SHR/include';
 import { Clock } from '../../scene/clock';
-import type { I_NormalizedMaterialDescription } from '../../../model/gltf/gltfMaterialTypes';
+import { Texture } from '../../texture/texture';
+import type {
+    I_GltfTextureRef,
+    I_GltfTextureTransform,
+    I_NormalizedMaterialDescription,
+} from '../../../model/gltf/gltfMaterialTypes';
 
-/** 新材质输入值：规范化描述 + 通用材质参数。 */
+/** 新材质输入值：规范化描述 + 通用材质参数 + 已加载的 GPU 纹理（按槽位）。 */
 export interface IV_GltfPBRMaterial extends IV_BaseMaterial {
     description: I_NormalizedMaterialDescription;
+    textures?: Partial<Record<T_GltfPbrTextureSlot, Texture>>;
 }
+
+/** 5 个核心纹理槽，顺序即 binding 顺序（binding 2..11 的 texture/sampler 对）。 */
+export type T_GltfPbrTextureSlot =
+    'baseColor' | 'metallicRoughness' | 'normal' | 'occlusion' | 'emissive';
+
+const V_GLTF_PBR_TEXTURE_SLOTS: readonly T_GltfPbrTextureSlot[] = [
+    'baseColor',
+    'metallicRoughness',
+    'normal',
+    'occlusion',
+    'emissive',
+];
 
 type T_GltfPbrUniformViews = {
     baseColorFactor: Float32Array;
@@ -40,6 +59,17 @@ type T_GltfPbrUniformViews = {
     transmission: Float32Array; // [factor, 0, 0, 0]
     volume: Float32Array; // [thickness, attenuationDistance, 0, 0]
     volumeColor: Float32Array; // [r, g, b, 0]
+    // S2-C1：每纹理 2×vec4f = [offset.xy, scale.xy] + [cos, sin, texCoord, scale/strength]
+    uvBaseColor: Float32Array;
+    uvBaseColorExtra: Float32Array;
+    uvMetallicRoughness: Float32Array;
+    uvMetallicRoughnessExtra: Float32Array;
+    uvNormal: Float32Array;
+    uvNormalExtra: Float32Array;
+    uvOcclusion: Float32Array;
+    uvOcclusionExtra: Float32Array;
+    uvEmissive: Float32Array;
+    uvEmissiveExtra: Float32Array;
 };
 
 const V_ALPHA_MODE_CODE = { OPAQUE: 0, MASK: 1, BLEND: 2 } as const;
@@ -58,13 +88,42 @@ const V_GLTF_STRAIGHT_ALPHA_BLEND: GPUBlendState = {
     },
 };
 
+/** glTF 2.0 KHR_texture_transform 矩阵 T·R·S：u'=sx·cos·u−sy·sin·v+tx，v'=sx·sin·u+sy·cos·v+ty。 */
+function writeUvTransformViews(
+    transformView: Float32Array,
+    extraView: Float32Array,
+    ref: I_GltfTextureRef | null,
+    semanticValue: number,
+): void {
+    const transform: I_GltfTextureTransform | null = ref?.transform ?? null;
+    transformView[0] = transform?.offset[0] ?? 0;
+    transformView[1] = transform?.offset[1] ?? 0;
+    transformView[2] = transform?.scale[0] ?? 1;
+    transformView[3] = transform?.scale[1] ?? 1;
+    const rotation = transform?.rotation ?? 0;
+    extraView[0] = Math.cos(rotation);
+    extraView[1] = Math.sin(rotation);
+    extraView[2] = transform?.texCoordOverride ?? ref?.texCoord ?? 0;
+    // w 保留该槽语义参数：normal.scale / occlusion.strength，其余为 1。
+    extraView[3] = semanticValue;
+}
+
 /** glTF PBR v2 材质（materialKind=1，feature 差异走 mask，不新增 kind）。 */
 export class GltfPBRMaterial extends BaseMaterial {
     declare inputValues: IV_GltfPBRMaterial;
 
-    /** 与 st_gltfPbr_Uniform 一一对应：core 80 B + 9×vec4f 扩展 = 224 B，16 B 对齐。 */
-    uniformGPUBufferSize = 224;
+    /** 与 st_gltfPbr_Uniform 一一对应：core 80 B + 批 B 9×vec4f 144 B + 纹理链 10×vec4f 160 B = 384 B。 */
+    uniformGPUBufferSize = 384;
     uniformArrayBufferViews!: T_GltfPbrUniformViews;
+
+    /** 5 个纹理槽：缺席槽用默认纹理 + 默认采样器占位，保证 binding 布局稳定。 */
+    private _textureSlots: Record<T_GltfPbrTextureSlot, Texture | undefined> = {
+        baseColor: undefined,
+        metallicRoughness: undefined,
+        normal: undefined,
+        occlusion: undefined,
+        emissive: undefined,
+    };
 
     constructor(input: IV_GltfPBRMaterial) {
         // RFC-04 D5：alphaMode 必须驱动 pipeline 选择；BaseMaterial 的 transparentMode 由规范化描述决定。
@@ -92,6 +151,9 @@ export class GltfPBRMaterial extends BaseMaterial {
             opacityMSAAInfo: E_shaderRegisterAlianName['material.gltfPbr.MsaaInfo'],
             TT: E_shaderRegisterAlianName['material.gltfPbr.blend'],
         };
+        for (const slot of V_GLTF_PBR_TEXTURE_SLOTS) {
+            this._textureSlots[slot] = input.textures?.[slot];
+        }
     }
 
     _writeUniformCommon(): void {}
@@ -125,12 +187,31 @@ export class GltfPBRMaterial extends BaseMaterial {
             transmission: new Float32Array(cpuBuffer, offset + 176, 4),
             volume: new Float32Array(cpuBuffer, offset + 192, 4),
             volumeColor: new Float32Array(cpuBuffer, offset + 208, 4),
+            uvBaseColor: new Float32Array(cpuBuffer, offset + 224, 4),
+            uvBaseColorExtra: new Float32Array(cpuBuffer, offset + 240, 4),
+            uvMetallicRoughness: new Float32Array(cpuBuffer, offset + 256, 4),
+            uvMetallicRoughnessExtra: new Float32Array(cpuBuffer, offset + 272, 4),
+            uvNormal: new Float32Array(cpuBuffer, offset + 288, 4),
+            uvNormalExtra: new Float32Array(cpuBuffer, offset + 304, 4),
+            uvOcclusion: new Float32Array(cpuBuffer, offset + 320, 4),
+            uvOcclusionExtra: new Float32Array(cpuBuffer, offset + 336, 4),
+            uvEmissive: new Float32Array(cpuBuffer, offset + 352, 4),
+            uvEmissiveExtra: new Float32Array(cpuBuffer, offset + 368, 4),
         };
     }
 
     async readyForGPU(): Promise<void> {
         this.createUniformPointer();
         this.writeUniformCommon();
+        // S2-C1：直接构造的纹理需显式 init + readyForGPU 才有 GPUTexture；
+        // glTF 加载路径的纹理已由 getRes 初始化（getReady()===finished）。
+        for (const slot of V_GLTF_PBR_TEXTURE_SLOTS) {
+            const texture = this._textureSlots[slot];
+            if (texture && texture.getReady() !== E_lifeState.finished) {
+                await texture.init(this.scene);
+                await texture.readyForGPU();
+            }
+        }
         this.writeUniformBuffer();
         this._state = E_lifeState.finished;
     }
@@ -228,6 +309,34 @@ export class GltfPBRMaterial extends BaseMaterial {
         const attenuationColor = volumeBlock?.attenuationColor ?? [1, 1, 1];
         views.volumeColor.set([attenuationColor[0], attenuationColor[1], attenuationColor[2], 0]);
 
+        // S2-C1：5 纹理槽的 UV 变换 + texCoord + 语义参数（normal.scale / occlusion.strength）。
+        // 纹理启用由 featureMask 的 core.baseColorTexture..emissiveTexture 位决定。
+        writeUvTransformViews(views.uvBaseColor, views.uvBaseColorExtra, pbr.baseColorTexture, 1);
+        writeUvTransformViews(
+            views.uvMetallicRoughness,
+            views.uvMetallicRoughnessExtra,
+            pbr.metallicRoughnessTexture,
+            1,
+        );
+        writeUvTransformViews(
+            views.uvNormal,
+            views.uvNormalExtra,
+            description.normalTexture,
+            description.normalTexture?.scale ?? 1,
+        );
+        writeUvTransformViews(
+            views.uvOcclusion,
+            views.uvOcclusionExtra,
+            description.occlusionTexture,
+            description.occlusionTexture?.strength ?? 1,
+        );
+        writeUvTransformViews(
+            views.uvEmissive,
+            views.uvEmissiveExtra,
+            description.emissiveTexture,
+            1,
+        );
+
         this.scene.pointers.updatePointerWriteTime(this.uniformPointer);
     }
 
@@ -237,10 +346,30 @@ export class GltfPBRMaterial extends BaseMaterial {
         return [];
     }
 
+    /** 取槽位对应 GPU Texture，缺席返回默认 2D 纹理。 */
+    private _textureOf(slot: T_GltfPbrTextureSlot): Texture {
+        return this._textureSlots[slot] ?? this.defaultTexture2D;
+    }
+
+    /** 取槽位对应 sampler，缺席返回默认采样器与 bindingType。 */
+    private _samplerOf(slot: T_GltfPbrTextureSlot): {
+        sampler: GPUSampler;
+        type: GPUSamplerBindingType;
+    } {
+        const texture = this._textureSlots[slot];
+        if (texture?.sampler) {
+            return {
+                sampler: texture.sampler,
+                type: texture.samplerLayout.type ?? this.defaultSamplerBindingType,
+            };
+        }
+        return { sampler: this.defaultSampler, type: this.defaultSamplerBindingType };
+    }
+
     getEntriesOfBindGroupLayout(
         _materialType: E_materialTypeForBindGroup,
     ): GPUBindGroupLayoutEntry[] {
-        return [
+        const entries: GPUBindGroupLayoutEntry[] = [
             {
                 binding: 0,
                 visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
@@ -252,23 +381,52 @@ export class GltfPBRMaterial extends BaseMaterial {
                 buffer: { type: 'uniform' },
             },
         ];
+        let binding = 2;
+        for (const slot of V_GLTF_PBR_TEXTURE_SLOTS) {
+            entries.push({
+                binding: binding++,
+                visibility: GPUShaderStage.FRAGMENT,
+                texture: this._textureOf(slot).defaultTextureLayout(),
+            });
+            entries.push({
+                binding: binding++,
+                visibility: GPUShaderStage.FRAGMENT,
+                sampler: { type: this._samplerOf(slot).type },
+            });
+        }
+        return entries;
     }
 
     getEntriesOfBindGroup(
         _materialType: E_materialTypeForBindGroup,
         _uuid?: string,
     ): T_uniformEntries[] {
-        return [
+        const entries: T_uniformEntries[] = [
             { binding: 0, resource: this.uniformPointerCommon.gpuBufferView },
             { binding: 1, resource: this.uniformPointer.gpuBufferView },
         ];
+        let binding = 2;
+        for (const slot of V_GLTF_PBR_TEXTURE_SLOTS) {
+            entries.push({
+                binding: binding++,
+                resource: this._textureOf(slot).texture.createView(),
+            });
+            entries.push({ binding: binding++, resource: this._samplerOf(slot).sampler });
+        }
+        return entries;
     }
 
     getGroupAndBindingString(_materialType: E_materialTypeForBindGroup): string {
-        return `
+        let code = `
  @group(${this.bindGroupNumber}) @binding(0) var<uniform> u_common_base : st_material_base_info;
  @group(${this.bindGroupNumber}) @binding(1) var<uniform> u_gltfPbr_uniform : st_gltfPbr_Uniform;
 `;
+        let binding = 2;
+        for (const slot of V_GLTF_PBR_TEXTURE_SLOTS) {
+            code += ` @group(${this.bindGroupNumber}) @binding(${binding++}) var u_texture_${slot} : texture_2d<f32>;\n`;
+            code += ` @group(${this.bindGroupNumber}) @binding(${binding++}) var u_sampler_${slot} : sampler;\n`;
+        }
+        return code;
     }
 
     setTO(): void {}

@@ -565,6 +565,12 @@ export const WGSL_reflection_attributes: Record<string, string[]> = {
         ' let position = attributes.position; \n ',
     ],
     normal: [' let normal= vec3f(0.0,0.0,0.0); \n ', ' let normal = attributes.normal; \n '],
+    // S2-C5 · KHR_materials_anisotropy：顶点 TANGENT（glTF VEC4 → float32x4）。
+    // 缺席时给零向量，FS 用 xyz 长度判定回退到几何 TBN，既有资产零漂移。
+    tangent: [
+        ' let tangent = vec4f(0.0,0.0,0.0,0.0); \n ',
+        ' let tangent = attributes.tangent; \n ',
+    ],
     // glTF COLOR_0 允许 VEC3 / VEC4；用 .xyz swizzle 统一成 st_vertex_output.color 的 vec3f
     color: [' let color= vec3f(1.0,1.0,1.0); \n ', ' let color = attributes.color.xyz; \n '],
     uv: [' var uv= vec4f(0.0,0.0,0.0,0.0); \n ', ' var uv =vec4f(attributes.uv,0.0,0.0); \n '],

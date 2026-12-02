@@ -26,6 +26,9 @@ function resolveLowKeyVertexFormat(lowKey: string): {
         case 'joints':
         case 'weights':
             return { arrayStride: 4 * 4, format: 'float32x4' };
+        // S2-C5 · glTF TANGENT 是 VEC4（w 为 bitangent 符号），与 joints/weights 同 stride。
+        case 'tangent':
+            return { arrayStride: 4 * 4, format: 'float32x4' };
         default:
             return { arrayStride: 4 * 3, format: 'float32x3' };
     }
