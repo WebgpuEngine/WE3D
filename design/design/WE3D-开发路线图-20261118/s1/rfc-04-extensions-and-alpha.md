@@ -208,6 +208,7 @@ srcFactor = one       , dstFactor = one-minus-src-alpha   // alpha
 - 依据：glTF `baseColorTexture` 的 RGB **不得预乘 alpha**（O1 §3.9.2），故新材质 FS 输出直 alpha 颜色；legacy PBR 当前使用 `one` 源因子（预乘假设）属冻结边界，不在本册改动（`baseMaterial.ts:874–887`）。若后续引入显式预乘路径，必须新增独立 feature 位与诊断，不得隐式切换。
 - `transmission` 是光学透明，**不复用** `BLEND` 表达；`alphaMode` 仍只描述 alpha coverage（O2 `KHR_materials_transmission`）。
 - **实现选择边界（2026-11-30 补充）**：O1 §3.9.4 的 Real-Time Rasterizers 实现注记明确 `BLEND`「排序与深度写入由实现自定、无完美快速解」，故 **A-Buffer / OIT 是合规的 BLEND 实现**，不构成与本册契约的冲突；本册冻结的是「WE3D 当前选择排序 over」这一实现决策。后续若引入 A-Buffer，须以显式 feature 位 / scene 开关切换，不得隐式替换排序 over；演进路径见 `../abuffer-oit-plan.md` §1.1。
+- **修订记录（2026-12-02 复核补记）**：本段于提交 `0fa5958`（2026-11-30 18:14，晚于冻结提交 `4a94b4a` 17:22）加入，属**冻结后修订**；仅澄清 O1 §3.9.4 的实现选择自由度，未改动 D5 已冻结的三模式 / over 因子 / 直 alpha / doubleSided 契约、P1–P9 或 15 项拍板。按 `f2-review-record.md` §4 第 3 条补登记。
 
 ## 5.2 正反面与法线
 

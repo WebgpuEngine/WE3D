@@ -12,7 +12,7 @@
 - `rfc-04-extensions-and-alpha.md` —— S1-D：D1 扩展校验 / D2 官方全集取舍表 / D3 批 A schema / D5 alpha·双面管线契约。
 - `rfc-05-contract-api-baseline.md` —— S1-E：E1 bindgroup / E2 公共 API / E3 基线策略 / E4 legacy 冻结边界。
 - `f2-review-record.md` —— S1-F2 评审记录（P1–P9 + 6 项追加共 15 项，2026-11-30 全部拍板收敛；§2.1 补录 4 项遗留实施项）。
-- `s1-verification-report.md` —— S1 设计验证报告（7 条退出条件逐条核对、跨 RFC 一致性、源码引用抽查、6 类勘误记录）。
+- `s1-verification-report.md` —— S1 设计验证报告（7 条退出条件逐条核对、跨 RFC 一致性、源码引用抽查、7 项勘误／4 类记录；含 2026-12-02 复核补记 §7）。
 
 **用户拍板约束**：D1 —— 既有 PBR 到 **S1 才冻结为 legacy**（目前仅 bugfix，S1 交付「冻结边界」定稿）；D2 —— 默认材质切换按建议执行（批 A 完成 + 像素对齐后，S2 执行）；D3 —— 不预设性能对照口径；D4 —— 官方 GLSL 以原理参考为主。
 **前置**：S0 退出条件全部满足（已满足，2026-11-27）。

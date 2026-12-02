@@ -111,6 +111,7 @@
 | `design/gbuffer/gbuffer-design.md` | GBuffer 4 attachments、`materialKind` 位域 | RFC-03 §C4 沿用 3 bit 编码，无冲突 |
 | `design/shaders/shader-register-mechanism.md` | `#` 指令处理、`splitByLine()` | ✅ 该文档 §5.4/§8 旧表述（要求 CRLF）已于 2026-11-30 更新为 `/\r?\n/` 双兼容，与源码一致（RFC-02 §B4 勘误） |
 | `design/shaders/wgsl-authoring-guide.md` | group0/1/2/3 与手动 layout、§6 discard、§11 全屏 pass | RFC-05 §E1、RFC-04 §D5 一致 |
+| 方向文档 §五 8.11 / §八「透明渲染」/ §六「独立渲染特性序列」（A-Buffer 条目） | A-Buffer 为独立立项的 BLEND 合成后端，不改 D5 冻结的 over 排序契约；RFC-04 §5.1 已补「实现选择边界」并在 F2 §4 完成冻结后修订登记 | ✅ 与 S1 冻结项无冲突（2026-12-02 复核） |
 
 ### 6.3 内部矛盾处理
 

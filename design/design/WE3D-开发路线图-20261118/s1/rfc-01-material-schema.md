@@ -508,7 +508,7 @@ flowchart LR
 - 现有 `ShaderRegister.formatShaderOfRenderMode()` 仅展开 `#renderMode`，不支持 feature bit；A3 冻结的 mask 是 B1/B4 实现**编译期特化**的权威输入，不在本册改 SHR。
 - **行尾（勘误 2026-11-30）**：`splitByLine()` 实际为 `code.split(/\r?\n/)`（`shaderRegister.ts:332-334`），LF/CRLF 双兼容；`.gitattributes` 已统一 LF。`shader-register-mechanism.md` §5.4/§8 旧写 `code.split('\r\n')` 且要求 CRLF（方向文档 §8.8 提示属实），该文档已于 2026-11-30 一并更新；结论以 RFC-02 §B4 为准：**运行时不依赖 CRLF**。
 - feature 特化应在 `#weStart` / `#renderMode` 展开前后形成确定性阶段：同一 mask 必须产出同一份 WGSL 文本；不得依赖对象创建顺序或 Map 插入顺序。
-- `materialKind=1` 是 legacy 冻结值；新材质族靠 `variant key` 分支，不新增 `materialKind`（P4 / C4 待拍板）。
+- `materialKind=1` 是 legacy 冻结值；新材质族靠 `variant key` 分支，不新增 `materialKind`（P4 / C4 已于 2026-11-30 拍板「复用 1」，见 `f2-review-record.md` §1）。
 
 ## 3.5 A3 验收映射
 

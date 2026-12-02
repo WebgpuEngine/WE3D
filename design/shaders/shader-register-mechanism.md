@@ -33,7 +33,7 @@ WE3D 的着色器不是直接提交 WGSL 字符串，而是经过「注册 + 预
 
 ## 3. `#` 指令总览
 
-`#` 必须顶格（处理时先 `trimStart()` 判断前缀）。
+`#` 指令**允许前导缩进**：处理时先 `trimStart()` 再判断前缀（源码 `shaderRegister.ts:140`），§4.5 示例中的缩进写法有效。（2026-12-02 勘误：旧表述「必须顶格」与源码及本文示例不符。）
 
 | 指令 | 作用 | 处理位置 |
 | --- | --- | --- |
@@ -91,7 +91,7 @@ reflection(vsCode, refName, locations) {
 }
 ```
 
-调用位置：`DrawCommandGenerator.ts`（约 1594 行，`NDC !== true` 时）：
+调用位置：`DrawCommandGenerator.ts:508-515`（`NDC !== true` 时；NDC 模式直接用原始 VS code，不反射）：
 
 ```ts
 shadercode = this.scene.shaderRegister.reflection(
@@ -103,7 +103,7 @@ shadercode = this.scene.shaderRegister.reflection(
 
 #### 4.3.1 `#reflection location`
 
-将 `st_location` 中的 `#reflection location` 替换为 DCG 生成的 `@location(...)` 声明列表（`locations.join('\n')`）。找不到仅打印日志不抛错。
+将 `st_location` 中的 `#reflection location` 替换为 DCG 生成的 `@location(...)` 声明列表（`locations.join('\n')`）。**找不到时抛错**（`src/we/core/SHR/shaderRegister.ts:354-361`，`throw new Error("'#reflection location' not found")`）。（2026-12-02 勘误：旧表述「仅打印日志不抛错」与源码不符。）
 
 ```wgsl
 struct st_location {
@@ -297,9 +297,9 @@ WGSL_ShaderCode / WGSL_Include ─┘
 
 1. `splitByLine()` 现用 `code.split(/\r?\n/)`（`shaderRegister.ts:332-334`，2026-11-05 提交 `95a75d3` 由 `code.split('\r\n')` 修复），LF/CRLF 均可正确逐行识别；输出统一 `join('\n')`（LF 归一）。仓库 `.gitattributes` 已 `* text=auto eol=lf`（提交 `940d142`），WGSL 源文件按 LF 即可，无需强制 CRLF。
 2. `#includeFile` 的路径两侧需带引号（`"` 或 `'`），解析时会去除。
-3. `#reflection location` / `#reflection attributes` 找不到时只打印日志不抛错（静默返回原代码），便于非反射路径复用。
-4. `#replace` 注入发生在编译前；若用户未提供，占位符行会被替换为空串（即删除占位符）。
-5. 别名有三处需手动保持一致：`E_shaderRegisterAlianName`、`WGSL_AliasShaderCode`、`ShaderRegister._aliasShaderCode`；`getShaderName()` 用于兜底校验。
+3. `#reflection location` / `#reflection attributes` **找不到时抛错**（`shaderRegister.ts:354-361` / `:364-380`）；只有 `#reflection morphTarget`（`:382-407`）找不到时静默返回原代码。该反射阶段由 DCG 在 VS 路径调用，缺失指令属于契约错误。（2026-12-02 勘误：旧表述「只打印日志不抛错」与源码不符。）
+4. `#replace` 注入发生在编译前；若用户未提供，占位符行会被**整行替换为空串**（保留空行，不是删除该行；源码 `shaderRegister.ts:263-290`）。（2026-12-02 勘误）
+5. 别名**两处**需手动保持一致（同 §6.1）：`E_shaderRegisterAlianName`、`WGSL_AliasShaderCode`；`ShaderRegister._aliasShaderCode` 由后者在 `initShaderCodeAlias()` 中自动生成，无需手动同步，`getShaderName()` 提供运行时兜底校验。（2026-12-02 勘误：旧表述「三处需手动保持一致」与 §6.1 及源码不符。）
 6. `#tag` 仅存在于 FS 路径；`renderMode` 存在时 `#tag gbuffers[_output]` 按 renderMode 选择，否则走通用 `getTag()`。
 7. `#renderMode` 匹配是「包含」关系：`#renderMode forward Msaa blend` 在 `Msaa` 模式下同样命中。
 8. `_replace` / `_override` / `_reflection` 目前为预留 Map，`WGSL_Replace` 中仅有测试占位项。
