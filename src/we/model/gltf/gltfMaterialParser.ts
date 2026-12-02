@@ -139,7 +139,7 @@ export class GltfMaterialParser {
             );
         }
 
-        this.parsePrimitiveContext(input, description, featureIds);
+        this.parsePrimitiveContext(input, description, featureIds, report);
         this.applyAlphaFeatures(description, featureIds, report);
         if (featureIds.has('ext.unlit')) description.shadingModel = 'unlit';
         this.applyUnlitClearing(description, featureIds, report);
@@ -455,6 +455,13 @@ export class GltfMaterialParser {
         input: IV_GltfMaterialParseInput,
         description: I_NormalizedMaterialDescription,
         featureIds: Set<string>,
+        report: (
+            code: E_GltfDiagnosticCode,
+            severity: E_GltfDiagnosticSeverity,
+            message: string,
+            fallback: string,
+            path?: string,
+        ) => void,
     ): void {
         const { primitive } = input;
         const color0 = primitive.attributes['COLOR_0'];
@@ -481,6 +488,21 @@ export class GltfMaterialParser {
                 primitive.attributes[`WEIGHTS${key.slice(6)}`] !== undefined,
         );
         if (joints1Plus) featureIds.add('geo.skinJoints1Plus');
+
+        // O1 §3.7.2.1：JOINTS_n 必须与 WEIGHTS_n 成对出现，缺配对不得静默忽略。
+        for (const key of Object.keys(primitive.attributes)) {
+            if (!/^JOINTS_\d+$/.test(key)) continue;
+            const weightsKey = `WEIGHTS${key.slice(6)}`;
+            if (primitive.attributes[weightsKey] === undefined) {
+                report(
+                    E_GltfDiagnosticCode.E_SCHEMA_INVALID,
+                    E_GltfDiagnosticSeverity.warn,
+                    `${key} 缺少配对的 ${weightsKey}，该组 skin 不置位`,
+                    'ignore-joint-set',
+                    `primitive.attributes.${key}`,
+                );
+            }
+        }
 
         if (input.node?.camera !== undefined && input.node.camera !== null) {
             featureIds.add('scene.camera');
@@ -531,6 +553,7 @@ export class GltfMaterialParser {
             'core.alphaBlend',
             'core.doubleSided',
             'core.texCoord1Plus',
+            'ext.textureTransform',
             'ext.unlit',
             'blend.overOperator',
         ]);

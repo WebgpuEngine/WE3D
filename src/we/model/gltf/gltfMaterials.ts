@@ -5,6 +5,8 @@ import { VertexColorMaterial } from '../../core/material/standard/vertexColorMat
 import { E_TextureChannel } from '../../core/texture/base';
 import { Texture } from '../../core/texture/texture';
 import { I_TextureForPBR, IV_PBRMaterial, PBRMaterial } from '../../core/material/PBR/PBRMaterial';
+import { GltfPBRMaterial } from '../../core/material/gltfPbr/GltfPBRMaterial';
+import { parseGltfMaterial } from './gltfMaterialParser';
 import type { GLTFModel } from './gltf';
 
 /**
@@ -36,6 +38,23 @@ export async function initMaterials(scope: GLTFModel) {
     if (materials)
         for (const i in materials) {
             const perMaterialData = materials[i];
+            if (scope.materialMode === 'gltfPbr') {
+                // S2-B4/D5：显式 gltfPbr 路径只走唯一语义消费点，不读裸 glTF 字段。
+                const materialIndex = Number(i);
+                const primitive = scope.DataLoader.getMeshes()
+                    ?.flatMap((mesh) => mesh.primitives ?? [])
+                    .find((item) => item.material === materialIndex);
+                const result = parseGltfMaterial({
+                    gltf: scope.DataLoader.gltfJSON(),
+                    materialIndex,
+                    primitive: { attributes: primitive?.attributes ?? {} },
+                });
+                scope.modelRes.material.set(
+                    materialIndex,
+                    new GltfPBRMaterial({ description: result.description }),
+                );
+                continue;
+            }
             const normalTextureData = perMaterialData.normalTexture;
             let normalForPbr: I_TextureForPBR | undefined = undefined;
             if (normalTextureData != undefined) {

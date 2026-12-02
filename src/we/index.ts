@@ -256,6 +256,11 @@ export {
     createDefaultGltfMaterialDescription,
 } from './model/gltf/gltfMaterialParser';
 export { GltfParseError } from './model/gltf/gltfParseError';
+export { loadGltfPunctualLights, rotateByQuaternion } from './model/gltf/sceneContextLoader';
+export type {
+    I_GltfPunctualLightDescriptor,
+    T_GltfPunctualLightType,
+} from './model/gltf/sceneContextLoader';
 export {
     createS2ExtensionHandlers,
     createS2ExtensionStatusSet,

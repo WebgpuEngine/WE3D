@@ -28,20 +28,49 @@ type T_GltfPbrUniformViews = {
     featureMaskHigh: Uint32Array;
     alphaMode: Uint32Array;
     shadingModel: Uint32Array;
+    doubleSided: Uint32Array;
 };
 
 const V_ALPHA_MODE_CODE = { OPAQUE: 0, MASK: 1, BLEND: 2 } as const;
+
+/** RFC-04 D5：直 alpha over 合成因子；legacy BaseMaterial 的预乘口径为冻结值，不在此复用。 */
+const V_GLTF_STRAIGHT_ALPHA_BLEND: GPUBlendState = {
+    color: {
+        operation: 'add',
+        srcFactor: 'src-alpha',
+        dstFactor: 'one-minus-src-alpha',
+    },
+    alpha: {
+        operation: 'add',
+        srcFactor: 'one',
+        dstFactor: 'one-minus-src-alpha',
+    },
+};
 
 /** glTF PBR v2 材质（materialKind=1，feature 差异走 mask，不新增 kind）。 */
 export class GltfPBRMaterial extends BaseMaterial {
     declare inputValues: IV_GltfPBRMaterial;
 
-    /** 与 st_gltfPbr_Uniform 一一对应：3×vec4f + 4×u32 = 64 B。 */
-    uniformGPUBufferSize = 64;
+    /** 与 st_gltfPbr_Uniform 一一对应：3×vec4f + 5×u32，按 16 B 对齐为 80 B。 */
+    uniformGPUBufferSize = 80;
     uniformArrayBufferViews!: T_GltfPbrUniformViews;
 
     constructor(input: IV_GltfPBRMaterial) {
-        super(input);
+        // RFC-04 D5：alphaMode 必须驱动 pipeline 选择；BaseMaterial 的 transparentMode 由规范化描述决定。
+        const transparentMode =
+            input.description.alphaMode === 'MASK'
+                ? 'alphaTest'
+                : input.description.alphaMode === 'BLEND'
+                  ? 'blend'
+                  : 'opaque';
+        super({
+            ...input,
+            transparentMode,
+            alphaTransparent: {
+                alphaCutOff: input.description.alphaCutoff,
+                blendParams: input.alphaTransparent?.blendParams,
+            },
+        });
         this.inputValues = input;
         this.kind = E_MaterialType.PBR;
         this.DoubleSided = input.description.doubleSided || input.doubleSided || false;
@@ -75,6 +104,7 @@ export class GltfPBRMaterial extends BaseMaterial {
             featureMaskHigh: new Uint32Array(cpuBuffer, offset + 52, 1),
             alphaMode: new Uint32Array(cpuBuffer, offset + 56, 1),
             shadingModel: new Uint32Array(cpuBuffer, offset + 60, 1),
+            doubleSided: new Uint32Array(cpuBuffer, offset + 64, 1),
         };
     }
 
@@ -107,8 +137,15 @@ export class GltfPBRMaterial extends BaseMaterial {
         views.featureMaskHigh[0] = Number((mask >> 32n) & 0xffffffffn) >>> 0;
         views.alphaMode[0] = V_ALPHA_MODE_CODE[description.alphaMode];
         views.shadingModel[0] = description.shadingModel === 'unlit' ? 1 : 0;
+        views.doubleSided[0] = description.doubleSided ? 1 : 0;
 
         this.scene.pointers.updatePointerWriteTime(this.uniformPointer);
+    }
+
+    /** RFC-04 D5：仅新材质使用直 alpha over，legacy BaseMaterial 保持预乘口径。 */
+    override getBlend(): GPUBlendState[] {
+        if (this._transparentMode.alphaOfTransparent) return [V_GLTF_STRAIGHT_ALPHA_BLEND];
+        return [];
     }
 
     getEntriesOfBindGroupLayout(

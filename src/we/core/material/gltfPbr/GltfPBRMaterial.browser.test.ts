@@ -6,7 +6,7 @@ import { GltfPBRMaterial } from './GltfPBRMaterial';
 
 function makeMaterial(description: I_NormalizedMaterialDescription) {
     const material = Object.create(GltfPBRMaterial.prototype) as GltfPBRMaterial;
-    const buffer = new ArrayBuffer(64);
+    const buffer = new ArrayBuffer(80);
     material.inputValues = { description };
     material.bindGroupNumber = 2;
     material.uniformPointer = {} as GltfPBRMaterial['uniformPointer'];
@@ -21,6 +21,7 @@ function makeMaterial(description: I_NormalizedMaterialDescription) {
         featureMaskHigh: new Uint32Array(buffer, 52, 1),
         alphaMode: new Uint32Array(buffer, 56, 1),
         shadingModel: new Uint32Array(buffer, 60, 1),
+        doubleSided: new Uint32Array(buffer, 64, 1),
     };
     return { material, buffer };
 }

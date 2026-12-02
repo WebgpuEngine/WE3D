@@ -28,6 +28,7 @@ struct st_gltfPbr_Uniform {
     featureMaskHigh : u32,
     alphaMode : u32,           // 0=OPAQUE, 1=MASK, 2=BLEND
     shadingModel : u32,        // 0=pbr, 1=unlit
+    doubleSided : u32,         // 双面时背面法线在光照前取反
 };
 
 fn gltfPbrLight(
@@ -109,7 +110,7 @@ fn gltfPbrLight(
 
 #replace user_shader_function_code
 
-@fragment fn fs(fsInput : st_vertex_output) -> ST_GBuffer {
+@fragment fn fs(fsInput : st_vertex_output, @builtin(front_facing) frontFacing : bool) -> ST_GBuffer {
 #includeFile "gbuffers/commonGBufferValue.wgsl"
     init_system_fs();
 
@@ -122,15 +123,21 @@ fn gltfPbrLight(
     ao = pbr.mrAlpha.z;
     materialColor = pbr.baseColorFactor;
     normal = normalize(normal);
+    // RFC-04 D5：双面材质背面法线必须在光照前取反；单面材质不受影响。
+    if (pbr.doubleSided == 1u && !frontFacing) {
+        normal = -normal;
+    }
 
     acceptShadow = 1;
     shadowKind = 0;
     acceptlight = 1;
-    materialKind = 1; // 新材质族复用 legacy PBR kind（P4 拍板）
+    // RFC-03 C4：unlit 在 defer 路径写 materialKind=0，全屏光照阶段直接输出颜色。
+    materialKind = select(1u, 0u, pbr.shadingModel == 1u);
     defer_4xU8InF16 = encodeLightAndShadowFromU8x4ToU8bit(acceptShadow, shadowKind, acceptlight, materialKind);
     RMAO = vec3f(roughness, metallic, ao);
 
-    if (pbr.alphaMode == 1u && materialColor.a <= pbr.mrAlpha.w) {
+    // RFC-04 D5：alpha >= cutoff 保留（legacy 的 <= 属冻结边界，不在新材质复用）。
+    if (pbr.alphaMode == 1u && materialColor.a < pbr.mrAlpha.w) {
         discard;
     }
 
@@ -153,7 +160,10 @@ fn gltfPbrLight(
             materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);
         }
     #renderMode defer
-        // GBuffer 阶段不做光照，materialColor 保留 baseColor。
+        // GBuffer 阶段不做光照；unlit 直接写最终颜色，deferRender 按 materialKind=0 早退。
+        if (pbr.shadingModel == 1u) {
+            materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);
+        }
     #renderMode MsaaInfo
         // 无 color 输出。
 #weEnd

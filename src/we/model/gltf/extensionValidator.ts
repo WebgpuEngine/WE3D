@@ -79,6 +79,7 @@ export interface IV_ExtensionValidator {
 const V_SUPPORTED_EXTENSIONS: readonly string[] = [
     'KHR_draco_mesh_compression',
     'EXT_meshopt_compression',
+    'KHR_mesh_quantization', // glTF-Transform 已在 I/O 层解码，资产 required 声明可通过。
     'KHR_texture_basisu',
     'EXT_texture_webp',
     'KHR_texture_transform',
@@ -106,7 +107,6 @@ const V_DEFERRED_EXTENSIONS: readonly string[] = [
     'KHR_animation_pointer',
     'KHR_gaussian_splatting',
     'KHR_interactivity',
-    'KHR_mesh_quantization',
     'KHR_node_hoverability',
     'KHR_node_selectability',
     'KHR_node_visibility',

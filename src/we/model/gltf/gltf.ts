@@ -27,6 +27,16 @@ import { BaseTexture } from '../../core/texture/baseTexture';
 import { ModelDataLoader } from '../../core/model/ModelDataLoader';
 import { GltfDataAtTransform } from './gltfTransformLoaders';
 import type { T_ExtensionDependencyProviders } from './extensionDependencies';
+import { validateGltfExtensions } from './extensionValidator';
+import { GltfParseError } from './gltfParseError';
+import { loadGltfPunctualLights } from './sceneContextLoader';
+import { E_lightType } from '../../core/light/baseLight';
+import { DirectionalLight, type IV_DirectionalLight } from '../../core/light/DirectionalLight';
+import { PointLight, type IV_PointLight } from '../../core/light/pointLight';
+import { SpotLight, type IV_SpotLight } from '../../core/light/SpotLight';
+import { PerspectiveCamera } from '../../core/camera/perspectiveCamera';
+import { OrthographicCamera } from '../../core/camera/orthographicCamera';
+import { rotateByQuaternion } from './sceneContextLoader';
 import { AnimationGroup } from '../../core/animation/animationGroup';
 import {
     E_AnimationTargetType,
@@ -98,6 +108,11 @@ export async function createGLTFModel(
         dependencyOverrides,
     );
     await DataLoader.init();
+    // S2-C1/C2：资产级扩展校验先于任何材质语义消费；required 拒载优先于视觉 fallback。
+    const extensionValidation = validateGltfExtensions(DataLoader.gltfJSON());
+    if (!extensionValidation.accepted) {
+        throw new GltfParseError(extensionValidation.diagnostics);
+    }
     callBack?.beforeGltfInit?.(gltf, DataLoader);
     await gltf.initData(DataLoader);
     callBack?.afterGltfInit?.(gltf);
@@ -108,6 +123,8 @@ export class GLTFModel extends BaseModel {
     DataLoader!: ModelDataLoader;
     url: string;
     dataTypeOfAttribute: 'BOL' | 'inModel' = 'inModel';
+    /** S2-B4/D5：材质路径开关；批次 3 仍默认 legacy，待 C1 纹理链与 C5 morph/skin 验收后翻转。 */
+    materialMode: 'gltfPbr' | 'legacy';
 
     /** gltf当前场景索引 */
     currentScene: number = 0;
@@ -147,6 +164,7 @@ export class GLTFModel extends BaseModel {
         super(input);
         // this.gltfType = input.type;
         this.url = input.url;
+        this.materialMode = input.materialMode ?? 'legacy';
         if (input.name) {
             this._name = input.name;
         }
@@ -175,6 +193,22 @@ export class GLTFModel extends BaseModel {
         );
         await this.initAnimationsForInstance(nodeOfScene);
         await this.initSkinsForInstance(nodeOfScene);
+        // S2-C4：punctual lights 作为场景级语义实例化，不改 lightsManager 与 shadow 绑定。
+        for (const descriptor of loadGltfPunctualLights(this.DataLoader.gltfJSON())) {
+            const options = {
+                ...descriptor.options,
+                intensity: descriptor.options.intensity ?? 1,
+                position: (descriptor.options.position ?? [0, 0, 0]) as [number, number, number],
+            };
+            const light =
+                descriptor.type === E_lightType.direction
+                    ? new DirectionalLight(options as IV_DirectionalLight)
+                    : descriptor.type === E_lightType.point
+                      ? new PointLight(options as IV_PointLight)
+                      : new SpotLight(options as IV_SpotLight);
+            await this.scene.add(light);
+        }
+        await this.initCamerasForInstance(nodeOfScene);
         if (this.debug === false) {
             this.instanceNodes.delete(nodeOfScene); //必须，否则map的资源不会被GC（在instance注销的情况）。debug模式时开启
         }
@@ -443,7 +477,53 @@ export class GLTFModel extends BaseModel {
         }
         nodeOfScene.AnimationGroup = animationGroups;
     }
-    initCamerasForInstance() {}
+    /** S2-C5：glTF cameras + node.camera → 引擎相机（O1 §3.10）。 */
+    async initCamerasForInstance(_nodeOfScene: NodeObject): Promise<void> {
+        const gltf = this.DataLoader.gltfJSON();
+        const cameras = gltf.cameras ?? [];
+        const nodes = gltf.nodes ?? [];
+        for (let nodeIndex = 0; nodeIndex < nodes.length; nodeIndex += 1) {
+            const node = nodes[nodeIndex];
+            if (typeof node.camera !== 'number' || !cameras[node.camera]) continue;
+            const cameraDef = cameras[node.camera] as unknown as Record<string, unknown>;
+            const translation = Array.isArray(node.translation) ? node.translation : [0, 0, 0];
+            const position: [number, number, number] = [
+                Number(translation[0]) || 0,
+                Number(translation[1]) || 0,
+                Number(translation[2]) || 0,
+            ];
+            const rotation = Array.isArray(node.rotation) ? node.rotation : [0, 0, 0, 1];
+            const forward = rotateByQuaternion([0, 0, -1], rotation);
+            const lookAt: [number, number, number] = [
+                position[0] + forward[0],
+                position[1] + forward[1],
+                position[2] + forward[2],
+            ];
+            const near = Number(cameraDef['znear'] ?? 0.01);
+            const far = Number(cameraDef['zfar'] ?? 100);
+            const camera =
+                cameraDef['type'] === 'orthographic'
+                    ? new OrthographicCamera({
+                          position,
+                          lookAt,
+                          near,
+                          far,
+                          left: -(Number(cameraDef['xmag']) || 1),
+                          right: Number(cameraDef['xmag']) || 1,
+                          top: Number(cameraDef['ymag']) || 1,
+                          bottom: -(Number(cameraDef['ymag']) || 1),
+                      })
+                    : new PerspectiveCamera({
+                          position,
+                          lookAt,
+                          near,
+                          far,
+                          fov: Number(cameraDef['yfov']) || Math.PI / 3,
+                          aspect: Number(cameraDef['aspectRatio']) || this.scene.aspect || 1,
+                      });
+            await this.scene.add(camera);
+        }
+    }
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////
     // 继承BaseModel的方法
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////
