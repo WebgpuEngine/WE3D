@@ -28,6 +28,8 @@ struct st_camera_invertvp_position {
 #includeFile "system/system.wgsl"
 #includeFile "function/encodeAndDecode.wgsl"
 #includeFile "shadowmap/fn_pcss.wgsl"
+// S2-B1/Q6：PBRfunction 注册值已含同一份 function/brdf/*.wgsl 纯函数，消除内联二义；
+// 全屏光照继续调用 GeometrySmith（legacy Schlick-GGX G），保证 90 张基线零漂移。
 #includeFile "material/PBR/PBRfunction.wgsl"
 #includeFile "material/phong/phongfunction.wgsl"
 #includeFile "math/baseconst.wgsl"

@@ -1,0 +1,152 @@
+/**
+ * GltfPBRMaterial（S2-B3）：glTF PBR v2 新材质族骨架。
+ *
+ * 只消费 GltfMaterialParser 产出的规范化描述，不回读 glTF JSON、不解码图片、不创建 GPU 纹理；
+ * group(2) 沿用引擎动态注入约定：binding0 = common uniform，binding1 = gltfPbr uniform。
+ * 纹理绑定按 feature mask 确定性分配：本批核心 MR 无纹理位，分配 0 项；纹理扩展随 C/D 批接入。
+ */
+import { E_MaterialType, E_materialTypeForBindGroup, IV_BaseMaterial } from '../base';
+import { BaseMaterial } from '../baseMaterial';
+import { E_BOLBufferType } from '../../bufferBlock/base';
+import type { I_pointerCreateParams } from '../../bufferBlock/pointer';
+import type { T_uniformEntries } from '../../command/base';
+import { E_lifeState } from '../../base/coreDefine';
+import { E_shaderRegisterAlianName } from '../../SHR/include';
+import { Clock } from '../../scene/clock';
+import type { I_NormalizedMaterialDescription } from '../../../model/gltf/gltfMaterialTypes';
+
+/** 新材质输入值：规范化描述 + 通用材质参数。 */
+export interface IV_GltfPBRMaterial extends IV_BaseMaterial {
+    description: I_NormalizedMaterialDescription;
+}
+
+type T_GltfPbrUniformViews = {
+    baseColorFactor: Float32Array;
+    emissiveFactor: Float32Array;
+    mrAlpha: Float32Array;
+    featureMaskLow: Uint32Array;
+    featureMaskHigh: Uint32Array;
+    alphaMode: Uint32Array;
+    shadingModel: Uint32Array;
+};
+
+const V_ALPHA_MODE_CODE = { OPAQUE: 0, MASK: 1, BLEND: 2 } as const;
+
+/** glTF PBR v2 材质（materialKind=1，feature 差异走 mask，不新增 kind）。 */
+export class GltfPBRMaterial extends BaseMaterial {
+    declare inputValues: IV_GltfPBRMaterial;
+
+    /** 与 st_gltfPbr_Uniform 一一对应：3×vec4f + 4×u32 = 64 B。 */
+    uniformGPUBufferSize = 64;
+    uniformArrayBufferViews!: T_GltfPbrUniformViews;
+
+    constructor(input: IV_GltfPBRMaterial) {
+        super(input);
+        this.inputValues = input;
+        this.kind = E_MaterialType.PBR;
+        this.DoubleSided = input.description.doubleSided || input.doubleSided || false;
+        this.shtOfMaterialType = {
+            opacityForward: E_shaderRegisterAlianName['material.gltfPbr.forward'],
+            opacityDefer: E_shaderRegisterAlianName['material.gltfPbr.defer'],
+            opacityMSAA: E_shaderRegisterAlianName['material.gltfPbr.Msaa'],
+            opacityMSAAInfo: E_shaderRegisterAlianName['material.gltfPbr.MsaaInfo'],
+            TT: E_shaderRegisterAlianName['material.gltfPbr.blend'],
+        };
+    }
+
+    _writeUniformCommon(): void {}
+
+    createUniformPointer(): void {
+        if (this.uniformPointer !== undefined) return;
+        const pointerParams: I_pointerCreateParams = {
+            name: `uniform gltfPbr material: ${this.UUID}`,
+            byteSize: this.getPointerByteSize(this.uniformGPUBufferSize),
+            type: E_BOLBufferType.uniform,
+            viewType: 'f32',
+        };
+        this.uniformPointer = this.scene.pointers.createPointer(pointerParams);
+        const offset = this.uniformPointer.offset;
+        const cpuBuffer = this.uniformPointer.cpuBuffer;
+        this.uniformArrayBufferViews = {
+            baseColorFactor: new Float32Array(cpuBuffer, offset + 0, 4),
+            emissiveFactor: new Float32Array(cpuBuffer, offset + 16, 4),
+            mrAlpha: new Float32Array(cpuBuffer, offset + 32, 4),
+            featureMaskLow: new Uint32Array(cpuBuffer, offset + 48, 1),
+            featureMaskHigh: new Uint32Array(cpuBuffer, offset + 52, 1),
+            alphaMode: new Uint32Array(cpuBuffer, offset + 56, 1),
+            shadingModel: new Uint32Array(cpuBuffer, offset + 60, 1),
+        };
+    }
+
+    async readyForGPU(): Promise<void> {
+        this.createUniformPointer();
+        this.writeUniformCommon();
+        this.writeUniformBuffer();
+        this._state = E_lifeState.finished;
+    }
+
+    /** 规范化描述 → group(2) uniform，全程不回读 glTF JSON。 */
+    writeUniformBuffer(): void {
+        const description = this.inputValues.description;
+        const pbr = description.pbrMetallicRoughness;
+        const strengthBlock = description.extensions['KHR_materials_emissive_strength'] as
+            { emissiveStrength?: number } | undefined;
+        const views = this.uniformArrayBufferViews;
+
+        views.baseColorFactor.set(pbr.baseColorFactor);
+        views.emissiveFactor[0] = description.emissiveFactor[0];
+        views.emissiveFactor[1] = description.emissiveFactor[1];
+        views.emissiveFactor[2] = description.emissiveFactor[2];
+        views.emissiveFactor[3] = strengthBlock?.emissiveStrength ?? 1;
+        views.mrAlpha[0] = pbr.metallicFactor;
+        views.mrAlpha[1] = pbr.roughnessFactor;
+        views.mrAlpha[2] = description.occlusionTexture?.strength ?? 1;
+        views.mrAlpha[3] = description.alphaCutoff;
+        const mask = BigInt(description.featureMask);
+        views.featureMaskLow[0] = Number(mask & 0xffffffffn) >>> 0;
+        views.featureMaskHigh[0] = Number((mask >> 32n) & 0xffffffffn) >>> 0;
+        views.alphaMode[0] = V_ALPHA_MODE_CODE[description.alphaMode];
+        views.shadingModel[0] = description.shadingModel === 'unlit' ? 1 : 0;
+
+        this.scene.pointers.updatePointerWriteTime(this.uniformPointer);
+    }
+
+    getEntriesOfBindGroupLayout(
+        _materialType: E_materialTypeForBindGroup,
+    ): GPUBindGroupLayoutEntry[] {
+        return [
+            {
+                binding: 0,
+                visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+                buffer: { type: 'uniform' },
+            },
+            {
+                binding: 1,
+                visibility: GPUShaderStage.FRAGMENT,
+                buffer: { type: 'uniform' },
+            },
+        ];
+    }
+
+    getEntriesOfBindGroup(
+        _materialType: E_materialTypeForBindGroup,
+        _uuid?: string,
+    ): T_uniformEntries[] {
+        return [
+            { binding: 0, resource: this.uniformPointerCommon.gpuBufferView },
+            { binding: 1, resource: this.uniformPointer.gpuBufferView },
+        ];
+    }
+
+    getGroupAndBindingString(_materialType: E_materialTypeForBindGroup): string {
+        return `
+ @group(${this.bindGroupNumber}) @binding(0) var<uniform> u_common_base : st_material_base_info;
+ @group(${this.bindGroupNumber}) @binding(1) var<uniform> u_gltfPbr_uniform : st_gltfPbr_Uniform;
+`;
+    }
+
+    setTO(): void {}
+    setAlphaOfTT(): void {}
+    updateSelf(_clock: Clock): void {}
+    _destroy(): void {}
+}

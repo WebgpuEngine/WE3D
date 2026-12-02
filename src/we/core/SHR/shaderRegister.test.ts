@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ShaderRegister } from './shaderRegister';
+import { WGSL_Include } from './include';
 
 describe('ShaderRegister shader 合成', () => {
     let sr: ShaderRegister;
@@ -127,6 +128,53 @@ describe('ShaderRegister shader 合成', () => {
         });
         it('不存在的名字抛错', () => {
             expect(() => sr.getShaderName('not.exist')).toThrow();
+        });
+    });
+
+    describe('S2-B1/B2 · 共享 BRDF 与新 glTF PBR 别名', () => {
+        it('material.gltfPbr 5 个 renderMode 别名全部生成', () => {
+            for (const mode of ['forward', 'defer', 'Msaa', 'MsaaInfo', 'blend']) {
+                expect(sr._aliasShaderCode.has(`material.gltfPbr.${mode}`)).toBe(true);
+            }
+            const name = sr.getShaderName('material.gltfPbr') as Record<string, string | undefined>;
+            expect(name.forward).toBe('material.gltfPbr.forward');
+            expect(name.blend).toBe('material.gltfPbr.blend');
+        });
+
+        it('legacy PBR 注册值含两份 G：legacy GeometrySmith + Appendix B.2 高度相关版', () => {
+            const code = WGSL_Include['material/PBR/PBRfunction.wgsl'];
+            expect(code).toContain('fn GeometrySmith');
+            expect(code).toContain('fn geometrySmithHeightCorrelated');
+            expect(code).toContain('fn fresnelSchlick');
+            expect(code).toContain('fn DistributionGGX');
+            expect(code).not.toContain('#includeFile');
+        });
+
+        it('新 FS 展开后无残留指令、无 group(2) 声明、无 #ifFeature', () => {
+            const code = sr.getAliasShaderName('material.gltfPbr.forward');
+            expect(code).not.toContain('#includeFile');
+            expect(code).not.toContain('#weStart');
+            expect(code).not.toContain('@group(2) @binding(0) var<uniform> u_common_base');
+            expect(code).not.toContain('#ifFeature');
+            expect(code).toContain('struct st_gltfPbr_Uniform');
+            expect(code).toContain('geometrySmithHeightCorrelated');
+        });
+
+        it('两个 G 在 roughness=0.5 / NdotV=NdotL=0.5 时数值不同（有意偏离，不以 legacy 为验收）', () => {
+            const ndotv = 0.5;
+            const ndowl = 0.5;
+            const roughness = 0.5;
+            const r = roughness + 1;
+            const k = (r * r) / 8;
+            const schlick = (n: number): number => n / (n * (1 - k) + k);
+            const legacy = schlick(ndotv) * schlick(ndowl);
+            const a = roughness * roughness;
+            const a2 = a * a;
+            const gv = ndowl * Math.sqrt(ndotv * ndotv * (1 - a2) + a2);
+            const gl = ndotv * Math.sqrt(ndowl * ndowl * (1 - a2) + a2);
+            const correlated = 0.5 / (gv + gl);
+            expect(legacy).not.toBeCloseTo(correlated, 3);
+            expect(correlated).toBeGreaterThan(0);
         });
     });
 });

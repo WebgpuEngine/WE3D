@@ -70,6 +70,14 @@ import phongMaterialWGSL from '../shaders/material/phong/phongcolor.fs.wgsl?raw'
 
 import include_PBR_function_WGSL from '../shaders/material/PBR/PBRfunction.wgsl?raw';
 import PBRMaterialWGSL from '../shaders/material/PBR/PBR.fs.wgsl?raw';
+
+// S2-B1/B2：共享 BRDF 纯函数 include + 新 glTF PBR 主 FS。
+import include_brdf_f_WGSL from '../shaders/function/brdf/brdf_f.wgsl?raw';
+import include_brdf_d_WGSL from '../shaders/function/brdf/brdf_d.wgsl?raw';
+import include_brdf_g_WGSL from '../shaders/function/brdf/brdf_g.wgsl?raw';
+import include_brdf_metal_dielectric_WGSL from '../shaders/function/brdf/brdf_metal_dielectric.wgsl?raw';
+import include_brdf_ibl_WGSL from '../shaders/function/brdf/brdf_ibl.wgsl?raw';
+import gltfPBRMaterialWGSL from '../shaders/material/gltfPBR/gltfPBR.fs.wgsl?raw';
 //////////////////////////////////////////////////////////////////////////////////
 //pp
 import PP_Blur3x3_FS_WGSL from '../shaders/PostProcess/blur/blur3x3.fs.wgsl?raw';
@@ -92,6 +100,20 @@ import include_ibl_fn_wgsl from '../shaders/graphic/ibl/ibl_fn.wgsl?raw';
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /**渲染模式 */
 export type T_SHR_RenderMode = 'forward' | 'defer' | 'Msaa' | 'MsaaInfo' | 'blend';
+
+/**
+ * legacy PBRfunction 的注册值 = 共享 BRDF 纯函数 + 原有 legacy 特有函数。
+ * `#includeFile` 是单遍不递归展开，故在此层拼接；PBR.fs.wgsl 的 include 行零改动。
+ * 拼接顺序：F/D/G/metal-dielectric/IBL → legacy 光照循环；数值运算顺序与搬移前一致。
+ */
+const V_PBRFunctionWithBrdf = [
+    include_brdf_f_WGSL,
+    include_brdf_d_WGSL,
+    include_brdf_g_WGSL,
+    include_brdf_metal_dielectric_WGSL,
+    include_brdf_ibl_WGSL,
+    include_PBR_function_WGSL,
+].join('\n');
 
 /**include代码 ：基础代码
  * 1、为vs、fs的wgsl代码服务，提供include资源
@@ -116,8 +138,14 @@ export const WGSL_Include: Record<string, string> = {
 
     // "material/bindgroup_material_base.wgsl": include_bindgroup_material_base_wgsl,
 
-    'material/PBR/PBRfunction.wgsl': include_PBR_function_WGSL,
+    'material/PBR/PBRfunction.wgsl': V_PBRFunctionWithBrdf,
     'material/phong/phongfunction.wgsl': include_Phong_function_WGSL,
+
+    'function/brdf/brdf_f.wgsl': include_brdf_f_WGSL,
+    'function/brdf/brdf_d.wgsl': include_brdf_d_WGSL,
+    'function/brdf/brdf_g.wgsl': include_brdf_g_WGSL,
+    'function/brdf/brdf_metal_dielectric.wgsl': include_brdf_metal_dielectric_WGSL,
+    'function/brdf/brdf_ibl.wgsl': include_brdf_ibl_WGSL,
 
     'math/baseconst.wgsl': include_mathConst_wgsl,
     'math/TBN.wgsl': include_mathTBN_wgsl,
@@ -189,6 +217,7 @@ export const WGSL_ShaderCode: Record<string, string> = {
     'material/texture/cubeLocalTexture.fs.wgsl': cubePositionTextureFSWGSL,
     'material/phong/phongcolor.fs.wgsl': phongMaterialWGSL,
     'material/PBR/PBR.fs.wgsl': PBRMaterialWGSL,
+    'material/gltfPBR/gltfPBR.fs.wgsl': gltfPBRMaterialWGSL,
 
     'material/volume/volumeTexture.fs.wgsl': volumeTextureFSWGSL,
     'material/volume/testRayMarchVolume.fs.wgsl': testRayMarchVolumeFSWGSL,
@@ -379,6 +408,17 @@ export const WGSL_AliasShaderCode: Record<string, I_aliasShaderCode> = {
             blend: true,
         },
     },
+    'material.gltfPbr': {
+        type: 'fs',
+        code: WGSL_ShaderCode['material/gltfPBR/gltfPBR.fs.wgsl'],
+        renderMode: {
+            forward: true,
+            defer: true,
+            Msaa: true,
+            MsaaInfo: true,
+            blend: true,
+        },
+    },
     'material.volumeTexture': {
         type: 'fs',
         code: WGSL_ShaderCode['material/volume/volumeTexture.fs.wgsl'],
@@ -483,6 +523,12 @@ export enum E_shaderRegisterAlianName {
     'material.pbr.Msaa' = 'material.pbr.Msaa',
     'material.pbr.MsaaInfo' = 'material.pbr.MsaaInfo',
     'material.pbr.blend' = 'material.pbr.blend',
+
+    'material.gltfPbr.forward' = 'material.gltfPbr.forward',
+    'material.gltfPbr.defer' = 'material.gltfPbr.defer',
+    'material.gltfPbr.Msaa' = 'material.gltfPbr.Msaa',
+    'material.gltfPbr.MsaaInfo' = 'material.gltfPbr.MsaaInfo',
+    'material.gltfPbr.blend' = 'material.gltfPbr.blend',
 
     'material.volumeTexture.forward' = 'material.volumeTexture.forward',
     'material.volumeTexture.Msaa' = 'material.volumeTexture.Msaa',

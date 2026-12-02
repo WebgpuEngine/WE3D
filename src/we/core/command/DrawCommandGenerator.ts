@@ -30,6 +30,7 @@ import {
 } from '../gbuffers/base';
 import { MD5 } from '../../reExport/md5';
 import { PBRMaterial } from '../material/PBR/PBRMaterial';
+import { GltfPBRMaterial } from '../material/gltfPbr/GltfPBRMaterial';
 
 import { stableStringify } from './stableStringify';
 import { computeReflectionSignature, computeVariantKey } from '../resources/gpu/shaderVariantKey';
@@ -278,7 +279,8 @@ export class DrawCommandGenerator {
             if (
                 this.scene.IBL != undefined &&
                 values.system.material &&
-                values.system.material.owner instanceof PBRMaterial
+                (values.system.material.owner instanceof PBRMaterial ||
+                    values.system.material.owner instanceof GltfPBRMaterial)
             ) {
                 DC_bindGroupLayouts[UNIFORM_SLOT.ibl] = this.scene.IBL!.bindGroupLayout();
                 DC_bindGroups[UNIFORM_SLOT.ibl] = this.scene.IBL!.bindGroup();
