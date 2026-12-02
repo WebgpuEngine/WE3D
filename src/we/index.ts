@@ -232,6 +232,71 @@ export type {
     T_GltfExtensionDeclaration,
 } from './model/gltf/extensionDependencies';
 
+// glTF PBR v2 · 扩展校验与唯一消费点（S2-A1/A2/A3）
+export {
+    E_GltfDiagnosticSeverity,
+    E_GltfDiagnosticCode,
+    ExtensionValidator,
+    validateGltfExtensions,
+    createS2ExtensionSupportSet,
+} from './model/gltf/extensionValidator';
+export type {
+    I_GltfDiagnostic,
+    T_GltfExtensionStatus,
+    T_GltfExtensionSupportSet,
+    I_GltfExtensionObservation,
+    I_GltfExtensionValidationResult,
+    IV_ExtensionValidator,
+} from './model/gltf/extensionValidator';
+export {
+    GltfMaterialParser,
+    parseGltfMaterial,
+    createDefaultGltfMaterialDescription,
+} from './model/gltf/gltfMaterialParser';
+export {
+    createS2ExtensionHandlers,
+    createS2ExtensionStatusSet,
+    countPunctualLights,
+} from './model/gltf/gltfExtensionHandlers';
+export { V_GltfMaterialSchemaVersion } from './model/gltf/gltfMaterialTypes';
+export type {
+    T_GltfShadingModel,
+    T_GltfAlphaMode,
+    T_GltfTextureSourceStatus,
+    I_GltfSamplerState,
+    I_GltfTextureTransform,
+    I_GltfTextureRef,
+    I_GltfPbrMetallicRoughness,
+    I_GltfVertexColor,
+    I_NormalizedMaterialDescription,
+    I_GltfFeatureSet,
+    I_GltfExtensionHandlerContext,
+    I_GltfExtensionReadResult,
+    I_GltfExtensionHandler,
+    I_GltfPrimitiveContext,
+    IV_GltfMaterialParseInput,
+    I_GltfMaterialParseResult,
+} from './model/gltf/gltfMaterialTypes';
+export {
+    V_GltfFeatureBits,
+    V_GltfVariantSchema,
+    normalizeGltfFeatureIds,
+    applyGltfFeatureExclusions,
+    gltfFeatureIdsToMask,
+    formatGltfMaskHex,
+    deriveGltfLightingMode,
+    computeGltfVariantSeed,
+    computeGltfVariantSeedFromFeatures,
+    fnv1a64,
+    computeGltfVariantHash,
+    parseGltfVariantSeed,
+} from './core/material/gltfPbr/variantKey';
+export type {
+    T_GltfVariantRenderMode,
+    T_GltfLightingMode,
+    T_GltfVariantSeed,
+} from './core/material/gltfPbr/variantKey';
+
 // pickup
 export type { IV_Pickup, T_PickupFunction, I_PickupMouseKeyEvent } from './core/pickup/base';
 export { Pickup } from './core/pickup/pickup';
