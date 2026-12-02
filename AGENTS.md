@@ -26,6 +26,7 @@
 6. **Shader 开发必读资料**：涉及 `src/we/core/shaders/`（WGSL 编写/修改）或 `src/we/core/SHR/`（shader 注册）时，必须先阅读以下两份文档（二者互补，缺一不可）：
    - `design/shaders/shader-register-mechanism.md`：`#` 自定义指令的预处理机制（`#includeFile`/`#replace`/`#reflection`/`#weStart`/`#renderMode`/`#tag`）。
    - `design/shaders/wgsl-authoring-guide.md`：WGSL 编写契约（bindgroup 编号、结构体命名、VS/FS 模板、渲染模式、注册 checklist、后处理/全屏 pass 约定）。
+7. **TypeScript 命名规则**：新增 / 修改 `src/we/**/*.ts` 中的 class / interface / type / enum / const / function 时，必须按 `design/naming/ts-naming-convention.md` 执行「前缀即类型，后缀即角色」约定（`I_` / `IV_` / `T_` / `E_` / `V_` / `WGSL_` 等）。历史随意命名保留不盲目重命名，但不得作为新代码模板；改动时按该文档逐步收敛。
 
 ## 三、开发流程约定
 
