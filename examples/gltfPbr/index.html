@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>gltfPbr 示例目录</title>
+        <style>
+            body {
+                margin: 0;
+                padding: 32px 48px;
+                font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+                color: #1f2328;
+                background: #f6f8fa;
+            }
+            h1 {
+                font-size: 24px;
+                margin: 0 0 8px;
+            }
+            h2 {
+                font-size: 18px;
+                margin: 28px 0 12px;
+            }
+            ul {
+                margin: 0;
+                padding-left: 20px;
+            }
+            li {
+                margin: 8px 0;
+                font-size: 16px;
+            }
+            a {
+                color: #0969da;
+                text-decoration: none;
+            }
+            a:hover {
+                text-decoration: underline;
+            }
+            .note {
+                margin-top: 24px;
+                color: #57606a;
+                font-size: 14px;
+                line-height: 1.6;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>glTF PBR 示例目录</h1>
+        <p class="note">
+            本目录的示例程序与 <code>e2e-cases/</code> 中的 gltfPbr 用例一一对应。
+            9 项问题的修正流程：先在对应示例页面用浏览器确认视觉正确 → 再同步修正 e2e 用例 →
+            最后局部重建 GPU 基线并人工复核。
+        </p>
+
+        <h2>IBL 验证</h2>
+        <ul>
+            <li><a href="./ibl_gltfPbr.html">gltfPbr IBL 验证（球体 + pine_attic_2k，1× 强度）</a></li>
+        </ul>
+
+        <h2>扩展（KHR_materials_*）</h2>
+        <ul>
+            <li><a href="./extensions/ext_anisotropy.html">P-01 · anisotropy（各向异性）</a></li>
+            <li><a href="./extensions/ext_clearcoat.html">P-02 · clearcoat（清漆）</a></li>
+            <li><a href="./extensions/ext_ior.html">P-03 · ior（折射率）</a></li>
+            <li><a href="./extensions/ext_iridescence.html">P-04 · iridescence（薄膜干涉）</a></li>
+            <li><a href="./extensions/ext_sheen.html">P-05 · sheen（绒感）</a></li>
+            <li><a href="./extensions/ext_specular.html">P-06 · specular（高光）</a></li>
+            <li><a href="./extensions/ext_transmission.html">P-07 · transmission（透射）</a></li>
+            <li><a href="./extensions/ext_volume.html">P-08 · volume（体积衰减）</a></li>
+        </ul>
+
+        <h2>基础能力与纹理链</h2>
+        <ul>
+            <li><a href="./material/gltfPbr_core_mr.html">核心 metallic-roughness（直接构造材质）</a></li>
+            <li><a href="./material/gltfPbr_basic_mr.html">普通 GLB 加载 · gltfPbr 路径基础 MR</a></li>
+            <li><a href="./material/pbr_basic_mr_legacy.html">普通 GLB 加载 · legacy 路径对照</a></li>
+            <li><a href="./material/gltfPbr_batch_b.html">批次 B 材质能力</a></li>
+            <li><a href="./material/gltfPbr_texture_chain.html">P-09 · 纹理链（5 槽 + texture_transform）</a></li>
+        </ul>
+
+        <p class="note">
+            后续迁移的其他 glTF 模型示例与 e2e 入口，请同步添加到对应分组的列表中。
+        </p>
+    </body>
+</html>

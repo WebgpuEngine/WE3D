@@ -67,6 +67,7 @@ export class ShaderRegister {
             Msaa: undefined,
             MsaaInfo: undefined,
             blend: undefined,
+            transmission: undefined,
         };
         let isMaterial = false;
         if (name.includes('material.')) {
@@ -89,6 +90,10 @@ export class ShaderRegister {
             }
             if (this._aliasShaderCode.has(name + '.blend')) {
                 materialName.blend = name + '.blend';
+                hasShaderName = true;
+            }
+            if (this._aliasShaderCode.has(name + '.transmission')) {
+                materialName.transmission = name + '.transmission';
                 hasShaderName = true;
             }
         } else {

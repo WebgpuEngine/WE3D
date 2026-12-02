@@ -466,6 +466,26 @@
   "性能测试 / perf-harness": [
     "performance/perf-harness/perfHarness"
   ],
+  "gltfPbr": [
+    "gltfPbr/ibl_gltfPbr"
+  ],
+  "gltfPbr / extensions": [
+    "gltfPbr/extensions/ext_anisotropy",
+    "gltfPbr/extensions/ext_clearcoat",
+    "gltfPbr/extensions/ext_ior",
+    "gltfPbr/extensions/ext_iridescence",
+    "gltfPbr/extensions/ext_sheen",
+    "gltfPbr/extensions/ext_specular",
+    "gltfPbr/extensions/ext_transmission",
+    "gltfPbr/extensions/ext_volume"
+  ],
+  "gltfPbr / material": [
+    "gltfPbr/material/gltfPbr_basic_mr",
+    "gltfPbr/material/gltfPbr_batch_b",
+    "gltfPbr/material/gltfPbr_core_mr",
+    "gltfPbr/material/gltfPbr_texture_chain",
+    "gltfPbr/material/pbr_basic_mr_legacy"
+  ],
   "indexClaude": [
     "indexClaude"
   ],

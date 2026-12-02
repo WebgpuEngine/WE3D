@@ -4,6 +4,7 @@ import { BaseEntity } from '../entity/baseEntity';
 import { E_TransparentType, E_materialTypeForBindGroup } from '../material/base';
 import { BaseMaterial } from '../material/baseMaterial';
 import { PBRMaterial } from '../material/PBR/PBRMaterial';
+import { GltfPBRMaterial } from '../material/gltfPbr/GltfPBRMaterial';
 import { Scene } from '../scene/scene';
 import { I_drawMode, I_drawModeIndexed } from './base';
 import { BaseDrawCommand, I_drawCallOption, IV_BaseDrawCommand } from './BaseDrawCommand';
@@ -209,7 +210,8 @@ export class DrawCommand extends BaseDrawCommand {
                 } else if (
                     i == '3' &&
                     this.material &&
-                    this.material.owner instanceof PBRMaterial
+                    (this.material.owner instanceof PBRMaterial ||
+                        this.material.owner instanceof GltfPBRMaterial)
                 ) {
                     if (this.bindGroups[i] !== undefined && this.scene.IBL !== undefined) {
                         const iblBindGroup = this.scene.IBL.bindGroup();

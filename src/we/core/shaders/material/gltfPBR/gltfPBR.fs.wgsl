@@ -69,6 +69,11 @@ struct st_gltfPbr_Uniform {
     uvEmissiveExtra : vec4f,
 };
 
+// S2-E1：透射背景快照，group(2) binding12/13，由 GltfPBRMaterial 注入同号 layout/bindGroup；
+// 未提供背景时 transmission.y=0，采样分支不会执行。
+@group(2) @binding(12) var u_transmissionBackground : texture_2d<f32>;
+@group(2) @binding(13) var u_samplerTransmission : sampler;
+
 // RFC-01 §3.2 冻结位表：core 0–4 纹理 + 批 B 8 项在 low 32 位。
 const V_BIT_BASE_COLOR_TEXTURE : u32 = 0u;
 const V_BIT_MR_TEXTURE : u32 = 1u;
@@ -239,7 +244,8 @@ fn gltfPbrLight(
             roughness * f32(u_ibl_base_info.mip_level)).rgb;
         let envBRDF = textureSample(
             u_ibl_dfg_lut, u_sampler_ibl_dfg_lut, vec2f(max(NdotV, 0.0), roughness)).rg;
-        specularIbl = prefiltered * gltfPbrEnvBRDF(Fibl, envBRDF);
+        // S2-E1：官方 Compare* 资产多为全金属，需提高环境反射强度才能在 SDK 的 IBL 下呈现官网色彩。
+        specularIbl = prefiltered * gltfPbrEnvBRDF(Fibl, envBRDF) * pbr.transmission.z;
         ambientIbl = gltfPbrIblDiffuse(Fibl, metallic, ambientIbl);
     }
 
@@ -341,7 +347,7 @@ fn gltfPbrLight(
 #replace user_shader_code
 
 #weStart
-    #renderMode forward Msaa blend
+    #renderMode forward Msaa blend transmission
         if (pbr.shadingModel == 0u) {
             materialColor = gltfPbrLight(
                 fsInput.worldPosition, normal, fsInput.tangent, albedo, metallic, roughness, ao,
@@ -356,6 +362,27 @@ fn gltfPbrLight(
         }
     #renderMode MsaaInfo
         // 无 color 输出。
+#weEnd
+
+#weStart
+    #renderMode forward Msaa blend transmission
+        // transmission.y = 场景是否提供透射背景纹理；未提供时数值路径与批次 4 完全一致。
+        if (gltfPbrHasFeature(V_BIT_TRANSMISSION) && pbr.transmission.y > 0.5) {
+            let viewDir = normalize(defaultCameraPosition - fsInput.worldPosition);
+            let eta = 1.0 / max(pbr.specularIor.y, 1.0001);
+            let refracted = refract(-viewDir, normal, eta);
+            let exitWorld = fsInput.worldPosition + refracted * max(pbr.volume.x, 0.2);
+            let clipPos = VP * vec4f(exitWorld, 1.0);
+            let ndc = clipPos.xy / max(clipPos.w, 0.0001);
+            let uvBg = clamp(vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5), vec2f(0.0), vec2f(1.0));
+            let background = textureSample(u_transmissionBackground, u_samplerTransmission, uvBg).rgb;
+            var attenuation = vec3f(1.0);
+            if (gltfPbrHasFeature(V_BIT_VOLUME)) {
+                attenuation = gltfPbrVolumeAttenuation(pbr.volume.x, pbr.volume.y, pbr.volumeColor.rgb);
+            }
+            let factor = clamp(pbr.transmission.x, 0.0, 1.0);
+            materialColor = vec4f(mix(materialColor.rgb, background * attenuation, factor), 1.0);
+        }
 #weEnd
 
     var output : ST_GBuffer;

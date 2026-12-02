@@ -16,6 +16,7 @@ import { E_lifeState } from '../../base/coreDefine';
 import { E_shaderRegisterAlianName } from '../../SHR/include';
 import { Clock } from '../../scene/clock';
 import { Texture } from '../../texture/texture';
+import { BaseTexture } from '../../texture/baseTexture';
 import type {
     I_GltfTextureRef,
     I_GltfTextureTransform,
@@ -31,6 +32,12 @@ export interface IV_GltfPBRMaterial extends IV_BaseMaterial {
 /** 5 个核心纹理槽，顺序即 binding 顺序（binding 2..11 的 texture/sampler 对）。 */
 export type T_GltfPbrTextureSlot =
     'baseColor' | 'metallicRoughness' | 'normal' | 'occlusion' | 'emissive';
+
+/** e2e 透射背景由场景注入；未注入时保持既有数值路径。 */
+interface I_SceneWithTransmissionBackground {
+    transmissionBackground?: BaseTexture;
+    gltfPbrIblIntensity?: number;
+}
 
 const V_GLTF_PBR_TEXTURE_SLOTS: readonly T_GltfPbrTextureSlot[] = [
     'baseColor',
@@ -299,8 +306,12 @@ export class GltfPBRMaterial extends BaseMaterial {
 
         // S2-D3：transmission + volume。
         views.transmission[0] = transmissionBlock?.transmissionFactor ?? 0;
-        views.transmission[1] = 0;
-        views.transmission[2] = 0;
+        views.transmission[1] = (this.scene as I_SceneWithTransmissionBackground)
+            .transmissionBackground
+            ? 1
+            : 0;
+        views.transmission[2] =
+            (this.scene as I_SceneWithTransmissionBackground).gltfPbrIblIntensity ?? 8;
         views.transmission[3] = 0;
         views.volume[0] = volumeBlock?.thicknessFactor ?? 0;
         views.volume[1] = volumeBlock?.attenuationDistance ?? 0;
@@ -394,6 +405,16 @@ export class GltfPBRMaterial extends BaseMaterial {
                 sampler: { type: this._samplerOf(slot).type },
             });
         }
+        entries.push({
+            binding: binding++,
+            visibility: GPUShaderStage.FRAGMENT,
+            texture: this._textureOf('baseColor').defaultTextureLayout(),
+        });
+        entries.push({
+            binding: binding++,
+            visibility: GPUShaderStage.FRAGMENT,
+            sampler: { type: this._samplerOf('baseColor').type },
+        });
         return entries;
     }
 
@@ -413,6 +434,12 @@ export class GltfPBRMaterial extends BaseMaterial {
             });
             entries.push({ binding: binding++, resource: this._samplerOf(slot).sampler });
         }
+        const fallback = this._textureOf('baseColor');
+        const background: BaseTexture =
+            (this.scene as I_SceneWithTransmissionBackground).transmissionBackground ?? fallback;
+        const bgTexture = background.texture ?? fallback.texture;
+        entries.push({ binding: binding++, resource: bgTexture.createView() });
+        entries.push({ binding: binding++, resource: this._samplerOf('baseColor').sampler });
         return entries;
     }
 

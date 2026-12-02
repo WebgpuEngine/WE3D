@@ -107,7 +107,7 @@ import include_ibl_fn_wgsl from '../shaders/graphic/ibl/ibl_fn.wgsl?raw';
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /**渲染模式 */
-export type T_SHR_RenderMode = 'forward' | 'defer' | 'Msaa' | 'MsaaInfo' | 'blend';
+export type T_SHR_RenderMode = 'forward' | 'defer' | 'Msaa' | 'MsaaInfo' | 'blend' | 'transmission';
 
 /**
  * legacy PBRfunction 的注册值 = 共享 BRDF 纯函数 + 原有 legacy 特有函数。
@@ -192,6 +192,7 @@ export const WGSL_V_Gbuffers_struct: Record<T_SHR_RenderMode, string> = {
     Msaa: tag_st_MSAA_GBuffer_wgsl,
     MsaaInfo: tag_st_MSAAinfo_GBuffer_wgsl,
     blend: tag_st_blend_GBuffer_wgsl,
+    transmission: tag_st_GBuffer_wgsl,
 };
 /**指定GBuffer output
  * 1、为fs的wgsl代码服务，提供选择性include GBufer output 结构体的定义
@@ -203,6 +204,7 @@ export const WGSL_V_Gbuffers_output: Record<T_SHR_RenderMode, string> = {
     Msaa: tag_MSAA_gbuffer_output_wgsl,
     MsaaInfo: tag_MSAAinfo_gbuffer_output_wgsl,
     blend: tag_blend_gbuffer_output_wgsl,
+    transmission: tag_gbuffer_output_wgsl,
 };
 /**replace代码 */
 export const WGSL_Replace: Record<string, string> = {
@@ -250,7 +252,7 @@ export interface I_aliasShaderCode {
     /**shader类型 ,用途注释*/
     type: 'vs' | 'fs' | 'quadVs' | 'quadFs' | 'vs+fs';
     code: string;
-    renderMode?: Record<T_SHR_RenderMode, boolean>;
+    renderMode?: Partial<Record<T_SHR_RenderMode, boolean>>;
     // renderMode?: Record<string, boolean>
 }
 /**alias shader名称
@@ -433,6 +435,7 @@ export const WGSL_AliasShaderCode: Record<string, I_aliasShaderCode> = {
             Msaa: true,
             MsaaInfo: true,
             blend: true,
+            transmission: true,
         },
     },
     'material.volumeTexture': {
@@ -545,6 +548,7 @@ export enum E_shaderRegisterAlianName {
     'material.gltfPbr.Msaa' = 'material.gltfPbr.Msaa',
     'material.gltfPbr.MsaaInfo' = 'material.gltfPbr.MsaaInfo',
     'material.gltfPbr.blend' = 'material.gltfPbr.blend',
+    'material.gltfPbr.transmission' = 'material.gltfPbr.transmission',
 
     'material.volumeTexture.forward' = 'material.volumeTexture.forward',
     'material.volumeTexture.Msaa' = 'material.volumeTexture.Msaa',
