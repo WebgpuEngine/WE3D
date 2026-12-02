@@ -6,6 +6,7 @@ import {
     createDefaultGltfMaterialDescription,
 } from './gltfMaterialParser';
 import { E_GltfDiagnosticCode, type I_GltfDiagnostic } from './extensionValidator';
+import { GltfParseError } from './gltfParseError';
 import type { IV_GltfMaterialParseInput, I_GltfExtensionHandler } from './gltfMaterialTypes';
 
 const EMPTY_PRIMITIVE = { attributes: {} };
@@ -28,7 +29,7 @@ function parse(
     return parseGltfMaterial({ gltf, materialIndex: 0, primitive });
 }
 
-function codesOf(diagnostics: I_GltfDiagnostic[]): E_GltfDiagnosticCode[] {
+function codesOf(diagnostics: readonly I_GltfDiagnostic[]): E_GltfDiagnosticCode[] {
     return diagnostics.map((d) => d.code);
 }
 
@@ -90,7 +91,9 @@ describe('A4 · 核心 MR 12 字段勾稽（RFC-01 §1.2 / O1 §5.19）', () => 
         expect(d.pbrMetallicRoughness.roughnessFactor).toBe(0.7);
         expect(d.pbrMetallicRoughness.metallicRoughnessTexture?.channels).toBe('gb-linear');
         expect(d.normalTexture?.colorSpace).toBe('linear');
+        expect(d.normalTexture?.scale).toBe(1.5);
         expect(d.occlusionTexture?.channels).toBe('r-linear');
+        expect(d.occlusionTexture?.strength).toBe(0.8);
         expect(d.emissiveTexture?.channels).toBe('rgb-srgb');
         expect(d.emissiveFactor).toEqual([0.1, 0.2, 0.3]);
         expect(d.alphaMode).toBe('MASK');
@@ -128,6 +131,15 @@ describe('A4 · 核心 MR 12 字段勾稽（RFC-01 §1.2 / O1 §5.19）', () => 
         expect(d.emissiveTexture).toBeNull();
     });
 
+    it('normalTexture.scale / occlusionTexture.strength 缺省显式补 1.0', () => {
+        const d = parse({
+            normalTexture: { index: 0 },
+            occlusionTexture: { index: 0 },
+        }).description;
+        expect(d.normalTexture?.scale).toBe(1);
+        expect(d.occlusionTexture?.strength).toBe(1);
+    });
+
     it('未定义 sampler → wrapS/wrapT=REPEAT(10497)、magFilter/minFilter=null', () => {
         const d = parse({ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }).description;
         expect(d.pbrMetallicRoughness.baseColorTexture?.sampler).toEqual({
@@ -161,10 +173,15 @@ describe('A4 · 核心 MR 12 字段勾稽（RFC-01 §1.2 / O1 §5.19）', () => 
         expect(codesOf(result.diagnostics)).toContain(E_GltfDiagnosticCode.W_CUSTOM_ALPHA_MODE);
     });
 
-    it('texture index 越界 → E_SCHEMA_INVALID', () => {
-        const result = parse({ pbrMetallicRoughness: { baseColorTexture: { index: 99 } } });
-        expect(codesOf(result.diagnostics)).toContain(E_GltfDiagnosticCode.E_SCHEMA_INVALID);
-        expect(result.description.pbrMetallicRoughness.baseColorTexture).toBeNull();
+    it('texture index 越界 → 抛 GltfParseError（携带 E_SCHEMA_INVALID diagnostics）', () => {
+        let thrown: GltfParseError | null = null;
+        try {
+            parse({ pbrMetallicRoughness: { baseColorTexture: { index: 99 } } });
+        } catch (error) {
+            thrown = error as GltfParseError;
+        }
+        expect(thrown).toBeInstanceOf(GltfParseError);
+        expect(codesOf(thrown?.diagnostics ?? [])).toContain(E_GltfDiagnosticCode.E_SCHEMA_INVALID);
     });
 
     it('texture 缺 source → W_MISSING_IMAGE_SOURCE + missing-image', () => {
@@ -292,6 +309,19 @@ describe('A4 · KHR_materials_unlit（批 A / O2）', () => {
         expect(result.features.featureIds).toContain('ext.unlit');
         expect(result.features.featureIds).not.toContain('ext.clearcoat');
     });
+
+    it('unlit 与批 B lobe 同现 → E_EXTENSION_CONFLICT 告警，绝不静默清位', () => {
+        const result = parse({
+            extensions: {
+                KHR_materials_unlit: {},
+                KHR_materials_clearcoat: { clearcoatFactor: 1 },
+                KHR_materials_volume: { thicknessFactor: 0.2 },
+            },
+        });
+        expect(result.description.extensions['KHR_materials_clearcoat']).toBeUndefined();
+        expect(result.description.extensions['KHR_materials_volume']).toBeUndefined();
+        expect(codesOf(result.diagnostics)).toContain(E_GltfDiagnosticCode.E_EXTENSION_CONFLICT);
+    });
 });
 
 describe('A4 · 核心规范路径（RFC-01 §2.4）', () => {
@@ -321,6 +351,13 @@ describe('A4 · 核心规范路径（RFC-01 §2.4）', () => {
         expect(paired.features.featureIds).toContain('geo.skinJoints0');
         const single = parse({}, {}, { attributes: { JOINTS_0: 0 } });
         expect(single.features.featureIds).not.toContain('geo.skinJoints0');
+    });
+
+    it('JOINTS_1 + WEIGHTS_1 成对 → geo.skinJoints1Plus；缺 WEIGHTS 不置位', () => {
+        const paired = parse({}, {}, { attributes: { JOINTS_1: 0, WEIGHTS_1: 1 } });
+        expect(paired.features.featureIds).toContain('geo.skinJoints1Plus');
+        const single = parse({}, {}, { attributes: { JOINTS_1: 0 } });
+        expect(single.features.featureIds).not.toContain('geo.skinJoints1Plus');
     });
 
     it('node.camera → scene.camera bit', () => {

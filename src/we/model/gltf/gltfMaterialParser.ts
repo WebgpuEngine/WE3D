@@ -17,6 +17,7 @@ import {
     type I_GltfDiagnostic,
     type T_GltfExtensionStatus,
 } from './extensionValidator';
+import { GltfParseError } from './gltfParseError';
 import {
     applyGltfFeatureExclusions,
     formatGltfMaskHex,
@@ -141,8 +142,12 @@ export class GltfMaterialParser {
         this.parsePrimitiveContext(input, description, featureIds);
         this.applyAlphaFeatures(description, featureIds, report);
         if (featureIds.has('ext.unlit')) description.shadingModel = 'unlit';
-        this.applyUnlitClearing(description, featureIds);
+        this.applyUnlitClearing(description, featureIds, report);
         this.checkVolumeWithoutTransmission(description, featureIds, report);
+
+        if (diagnostics.some((item) => item.severity === E_GltfDiagnosticSeverity.error)) {
+            throw new GltfParseError(diagnostics);
+        }
 
         description.diagnostics = diagnostics;
         const finalIds = applyGltfFeatureExclusions([...featureIds]);
@@ -230,6 +235,7 @@ export class GltfMaterialParser {
         if (normalTexture !== undefined && normalTexture !== null) {
             const ref = this.parseTextureRef(normalTexture, gltf, 'rgb-linear', 'linear', report);
             if (ref) {
+                if (ref.scale === undefined) ref.scale = 1;
                 description.normalTexture = ref;
                 featureIds.add('core.normalTexture');
                 this.trackTextureFeatures(ref, featureIds);
@@ -240,6 +246,7 @@ export class GltfMaterialParser {
         if (occlusionTexture !== undefined && occlusionTexture !== null) {
             const ref = this.parseTextureRef(occlusionTexture, gltf, 'r-linear', 'linear', report);
             if (ref) {
+                if (ref.strength === undefined) ref.strength = 1;
                 description.occlusionTexture = ref;
                 featureIds.add('core.occlusionTexture');
                 this.trackTextureFeatures(ref, featureIds);
@@ -366,7 +373,19 @@ export class GltfMaterialParser {
             );
         }
 
-        return { index, texCoord, channels, colorSpace, sampler, transform, sourceStatus };
+        const ref: I_GltfTextureRef = {
+            index,
+            texCoord,
+            channels,
+            colorSpace,
+            sampler,
+            transform,
+            sourceStatus,
+        };
+        // normalTextureInfo.scale / occlusionTextureInfo.strength（RFC-01 §1.2 字段 6/7）。
+        if (typeof info['scale'] === 'number') ref.scale = info['scale'];
+        if (typeof info['strength'] === 'number') ref.strength = info['strength'];
+        return ref;
     }
 
     /** textureInfo 挂点独立贡献：transform 存在 → ext.textureTransform；TEXCOORD_n (n>0) → core.texCoord1Plus。 */
@@ -493,18 +512,18 @@ export class GltfMaterialParser {
     private applyUnlitClearing(
         description: I_NormalizedMaterialDescription,
         featureIds: Set<string>,
+        report: (
+            code: E_GltfDiagnosticCode,
+            severity: E_GltfDiagnosticSeverity,
+            message: string,
+            fallback: string,
+            path?: string,
+        ) => void,
     ): void {
         if (description.shadingModel !== 'unlit') return;
-        description.extensions = { KHR_materials_unlit: { enabled: true } };
-        description.pbrMetallicRoughness.metallicFactor = 1;
-        description.pbrMetallicRoughness.metallicRoughnessTexture = null;
-        description.normalTexture = null;
-        description.occlusionTexture = null;
-        description.emissiveTexture = null;
-        description.emissiveFactor = [0, 0, 0];
-        for (const name of Object.keys(description.extensions)) {
-            if (name !== 'KHR_materials_unlit') delete description.extensions[name];
-        }
+        const droppedExtensions = Object.keys(description.extensions).filter(
+            (name) => name !== 'KHR_materials_unlit',
+        );
         const kept = new Set([
             'core.baseColorTexture',
             'core.vertexColor',
@@ -515,9 +534,30 @@ export class GltfMaterialParser {
             'ext.unlit',
             'blend.overOperator',
         ]);
-        for (const id of [...featureIds]) {
-            if (!kept.has(id)) featureIds.delete(id);
+        const droppedFeatures = [...featureIds].filter((id) => !kept.has(id)).sort();
+
+        if (droppedExtensions.length > 0 || droppedFeatures.length > 0) {
+            const dropped = [
+                ...droppedExtensions.map((name) => `extension:${name}`),
+                ...droppedFeatures,
+            ];
+            report(
+                E_GltfDiagnosticCode.E_EXTENSION_CONFLICT,
+                E_GltfDiagnosticSeverity.warn,
+                `unlit 与以下扩展/特征互斥，按优先级忽略：${dropped.join(', ')}`,
+                'ignore-extension',
+                'extensions.KHR_materials_unlit',
+            );
         }
+
+        description.extensions = { KHR_materials_unlit: { enabled: true } };
+        description.pbrMetallicRoughness.metallicFactor = 1;
+        description.pbrMetallicRoughness.metallicRoughnessTexture = null;
+        description.normalTexture = null;
+        description.occlusionTexture = null;
+        description.emissiveTexture = null;
+        description.emissiveFactor = [0, 0, 0];
+        for (const id of droppedFeatures) featureIds.delete(id);
     }
 
     private checkVolumeWithoutTransmission(

@@ -53,6 +53,10 @@ export interface I_GltfTextureRef {
     sampler: I_GltfSamplerState;
     transform: I_GltfTextureTransform | null;
     sourceStatus: T_GltfTextureSourceStatus;
+    /** normalTextureInfo.scale（RFC-01 §1.2 字段 6，默认 1.0）；仅 normalTexture 落点写入。 */
+    scale?: number;
+    /** occlusionTextureInfo.strength（RFC-01 §1.2 字段 7，默认 1.0，范围 [0,1]）；仅 occlusionTexture 落点写入。 */
+    strength?: number;
 }
 
 /** metallic-roughness 子对象（RFC-01 §1.2 字段 1–5）。 */

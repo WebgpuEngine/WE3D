@@ -1,0 +1,20 @@
+{
+  "shadingModel": "pbr",
+  "featureIds": [
+    "core.alphaMask",
+    "core.baseColorTexture",
+    "core.texCoord1Plus",
+    "ext.clearcoat",
+    "ext.emissiveStrength",
+    "ext.textureTransform"
+  ],
+  "featureMask": "0x0000000000130241",
+  "baseColorTexture": {
+    "index": 0,
+    "texCoord": 1,
+    "channels": "rgb-srgb+a-linear",
+    "sourceStatus": "ok"
+  },
+  "extensionKeys": ["KHR_materials_clearcoat", "KHR_materials_emissive_strength"],
+  "diagnostics": []
+}

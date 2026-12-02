@@ -124,6 +124,57 @@ describe('A1 · required ⊆ used 硬校验（O1 §5.17）', () => {
         expect(result.accepted).toBe(true);
         expect(result.diagnostics).toHaveLength(0);
     });
+
+    it('对象树出现但未列入 extensionsUsed → E_SCHEMA_INVALID，拒载', () => {
+        const result = validateGltfExtensions(
+            makeGltf({ materials: [{ extensions: { KHR_materials_clearcoat: {} } }] }),
+        );
+        expect(result.accepted).toBe(false);
+        expect(codesOf(result.diagnostics)).toContain(E_GltfDiagnosticCode.E_SCHEMA_INVALID);
+        expect(
+            result.diagnostics.find((d) => d.code === E_GltfDiagnosticCode.E_SCHEMA_INVALID)
+                ?.fallback,
+        ).toBe('reject-load');
+    });
+});
+
+describe('A1 · 互斥扩展冲突（RFC-01 §1.4 / RFC-04 §1.4）', () => {
+    it('required 同时声明 unlit 与批 B lobe → E_EXTENSION_CONFLICT 拒载', () => {
+        const result = validateGltfExtensions(
+            makeGltf({
+                extensionsUsed: ['KHR_materials_unlit', 'KHR_materials_clearcoat'],
+                extensionsRequired: ['KHR_materials_unlit', 'KHR_materials_clearcoat'],
+                materials: [{ extensions: { KHR_materials_unlit: {} } }],
+                textures: [{ extensions: { KHR_materials_clearcoat: {} } }],
+            }),
+        );
+        expect(result.accepted).toBe(false);
+        expect(codesOf(result.diagnostics)).toContain(E_GltfDiagnosticCode.E_EXTENSION_CONFLICT);
+        expect(
+            result.diagnostics.find((d) => d.code === E_GltfDiagnosticCode.E_EXTENSION_CONFLICT)
+                ?.fallback,
+        ).toBe('reject-load');
+    });
+
+    it('仅 used 同现不拒载，交给解析器按优先级告警忽略', () => {
+        const result = validateGltfExtensions(
+            makeGltf({
+                extensionsUsed: ['KHR_materials_unlit', 'KHR_materials_clearcoat'],
+                materials: [
+                    {
+                        extensions: {
+                            KHR_materials_unlit: {},
+                            KHR_materials_clearcoat: {},
+                        },
+                    },
+                ],
+            }),
+        );
+        expect(result.accepted).toBe(true);
+        expect(codesOf(result.diagnostics)).not.toContain(
+            E_GltfDiagnosticCode.E_EXTENSION_CONFLICT,
+        );
+    });
 });
 
 describe('A1 · required 命中 deferred/unknown 拒载（RFC-04 §1.3 / P8）', () => {

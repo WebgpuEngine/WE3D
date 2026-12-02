@@ -113,6 +113,28 @@ const V_DEFERRED_EXTENSIONS: readonly string[] = [
     'KHR_xmp_json_ld',
 ];
 
+/** 互斥扩展对（RFC-01 §1.4 / §3.2）：两者同时 required → 拒载；仅 used → 由解析器按优先级告警忽略。 */
+const V_BATCH_B_EXTENSIONS: readonly string[] = [
+    'KHR_materials_specular',
+    'KHR_materials_ior',
+    'KHR_materials_clearcoat',
+    'KHR_materials_sheen',
+    'KHR_materials_iridescence',
+    'KHR_materials_anisotropy',
+    'KHR_materials_transmission',
+    'KHR_materials_volume',
+];
+
+const V_CONFLICTING_EXTENSION_PAIRS: readonly (readonly [string, string])[] = [
+    ['KHR_materials_unlit', 'KHR_materials_emissive_strength'],
+    ['KHR_materials_unlit', 'KHR_materials_pbrSpecularGlossiness'],
+    ...V_BATCH_B_EXTENSIONS.map((name): readonly [string, string] => ['KHR_materials_unlit', name]),
+    ...V_BATCH_B_EXTENSIONS.map((name): readonly [string, string] => [
+        'KHR_materials_pbrSpecularGlossiness',
+        name,
+    ]),
+];
+
 export function createS2ExtensionSupportSet(): T_GltfExtensionSupportSet {
     const support: Record<string, T_GltfExtensionStatus> = {};
     for (const name of V_SUPPORTED_EXTENSIONS) support[name] = 'supported';
@@ -254,6 +276,19 @@ export class ExtensionValidator {
             }
         }
 
+        // O1 §3.12：对象树中出现的扩展必须全部列入 extensionsUsed。
+        for (const name of [...observed].sort()) {
+            if (usedSet.has(name)) continue;
+            pushDiagnostic(
+                diagnostics,
+                E_GltfDiagnosticSeverity.error,
+                E_GltfDiagnosticCode.E_SCHEMA_INVALID,
+                paths[name],
+                `对象树中使用的扩展 "${name}" 未列入 extensionsUsed`,
+                'reject-load',
+            );
+        }
+
         // required 命中 deferred/unknown → 拒载（P8）。
         for (const name of required) {
             const status = this.support[name] ?? 'unknown';
@@ -267,6 +302,19 @@ export class ExtensionValidator {
                     'reject-load',
                 );
             }
+        }
+
+        // 互斥扩展同时 required → 拒载（RFC-01 §1.4 / RFC-04 §1.4）。
+        for (const [first, second] of V_CONFLICTING_EXTENSION_PAIRS) {
+            if (!requiredSet.has(first) || !requiredSet.has(second)) continue;
+            pushDiagnostic(
+                diagnostics,
+                E_GltfDiagnosticSeverity.error,
+                E_GltfDiagnosticCode.E_EXTENSION_CONFLICT,
+                'extensionsRequired',
+                `required 扩展 "${first}" 与 "${second}" 互斥，拒绝加载`,
+                'reject-load',
+            );
         }
 
         // used 命中 unknown → warn+忽略；deferred → warn+忽略。

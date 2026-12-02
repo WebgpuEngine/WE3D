@@ -1,0 +1,6 @@
+{
+  "shadingModel": "unlit",
+  "featureIds": ["ext.unlit"],
+  "extensionKeys": ["KHR_materials_unlit"],
+  "conflictDiagnostics": ["E_EXTENSION_CONFLICT"]
+}

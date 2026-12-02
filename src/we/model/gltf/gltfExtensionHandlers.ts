@@ -96,8 +96,15 @@ export function createS2ExtensionHandlers(): Map<string, I_GltfExtensionHandler>
         dependencies: [],
         conflicts: [
             'KHR_materials_emissive_strength',
+            'KHR_materials_pbrSpecularGlossiness',
+            'KHR_materials_specular',
+            'KHR_materials_ior',
             'KHR_materials_clearcoat',
             'KHR_materials_sheen',
+            'KHR_materials_iridescence',
+            'KHR_materials_anisotropy',
+            'KHR_materials_transmission',
+            'KHR_materials_volume',
         ],
         read: (ctx) => {
             if (ctx.material.extensions?.['KHR_materials_unlit'] === undefined) return null;

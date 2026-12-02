@@ -253,6 +253,7 @@ export {
     parseGltfMaterial,
     createDefaultGltfMaterialDescription,
 } from './model/gltf/gltfMaterialParser';
+export { GltfParseError } from './model/gltf/gltfParseError';
 export {
     createS2ExtensionHandlers,
     createS2ExtensionStatusSet,
