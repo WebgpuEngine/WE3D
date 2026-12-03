@@ -21,8 +21,8 @@ declare global {
     }
 }
 
-// 与 examples/system/IBL/sphere_sh_filament_2.ts 同款 pine_attic_2k 环境 + 同款球体，
-// 但材质走 GltfPBRMaterial，用于肉眼确认 gltfPbr 路径的 IBL 反射颜色是否正确。
+// 使用 glTF Sample Viewer 默认环境 Cannon_Exterior（Khronos glTF-Sample-Environments），
+// 材质走 GltfPBRMaterial，用于目视确认 gltfPbr 路径的 IBL 反射颜色。
 const scene = await initScene({
     initConfig: {
         canvas: 'render',
@@ -39,17 +39,17 @@ const ibl = new IBL(scene, {
     enable: true,
     ibl: {
         sh: [
-            0.892405390739441, 0.822372555732727, 0.742882370948792,
-            0.363260120153427, 0.287812232971191, 0.308403253555298,
-            0.402881264686584, 0.481065690517426, 0.550189137458801,
-            -0.088714323937893, -0.093073576688766, -0.096587993204594,
-            -0.029264636337757, -0.042779047042131, -0.050324551761150,
-            0.168970569968224, 0.236878886818886, 0.300929397344589,
-            0.163660973310471, 0.184374451637268, 0.200629562139511,
-            -0.203119948506355, -0.214579626917839, -0.220290645956993,
-            -0.009975957684219, -0.002223560353741, 0.016269488260150,
+            5.240066196, 5.505549601, 5.734149948,
+            -2.373175913, -2.574824063, -2.848303014,
+            -0.39215289, -0.382541975, -0.353363999,
+            -0.725764307, -0.824569222, -0.925501807,
+            0.573431954, 0.607077198, 0.647250103,
+            0.293642991, 0.314103387, 0.337435805,
+            -0.408072295, -0.424308603, -0.436259382,
+            0.129556656, 0.126047726, 0.107278611,
+            -0.446779229, -0.419273439, -0.422883258,
         ],
-        prefilteredCubeMap: '/IBL/pine_attic_2k/ktx1/output_ibl.ktx',
+        prefilteredCubeMap: '/IBL/gltfOfficial/Cannon_Exterior/ktx1/output_ibl.ktx',
     },
     shAlreadyPreMultiplyConst: true,
 });
@@ -83,7 +83,7 @@ await scene.add(sphere);
 
 // 天空盒，和参考示例一致，便于肉眼比对反射内容。
 const skyTexture = new PrefilteredCubemap(
-    { source: '/IBL/pine_attic_2k/ktx1/output_skybox.ktx' },
+    { source: '/IBL/gltfOfficial/Cannon_Exterior/ktx1/output_skybox.ktx' },
     scene.device,
     scene,
 );
