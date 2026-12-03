@@ -5,6 +5,8 @@
 **目标**：让标准 glTF 内容正确渲染。
 **核心交付**：`extensionsRequired` 校验 + 扩展唯一消费点、批 A 扩展、`GltfPBRMaterial` + 共享 BRDF include + 变体 key（`#ifFeature` 编译期特化归 S3-a）、批 B 扩展、Khronos 样本 e2e 与 golden 数据快照。
 **退出条件**：新增用例有 GPU 基线、`e2e-index` 已刷新、**既有 90 张基线零改动**（2026-11-30 实测）、新公共 API 全入 barrel、`npm run ci` 全绿。
+
+> **S2 问题收口前的门禁口径（2026-12-03 用户约定）**：S2 阶段 9 项视觉问题尚未逐项确认通过前，每次小步修正不必跑完整 `npm run ci`；以 `npm run test:browser`（WGSL 可编译）+ 示例页面人工复核为主。只有当问题收口、准备提交/结算时再跑完整门禁。
 **用户拍板约束**：D4 —— 样本资产与截图基线可用，但须对齐官方资产/相机等 JS 内容；GLSL 扩展以原理参考为主，不直译、不 vendor。
 **前置**：S1 RFC 已冻结（2026-11-30，待决 0 项）。
 

@@ -3,10 +3,10 @@ import { setupExtScene } from './ext_helper';
 // S2-E1 · KHR_materials_anisotropy：官方 CompareAnisotropy 两球对照（grooved / spiral + 法线纹理）。
 await setupExtScene('CompareAnisotropy');
 
-// P-01A 参考状态：法线 UV 转置，产生满布竖向条纹；仅用于后续横向条纹修正的起点。
+// P-01A：原始 UV 恒等采样（u=环向角，v=轴向），法线纹理竖线呈现在球面上为横向条纹。
 for (const material of window.gltf.modelRes.material.values()) {
     const description = material.inputValues?.description;
     if (!description?.normalTexture) continue;
-    description.normalUvSwizzle = true;
+    description.normalUvMode = 15;
     material.writeUniformBuffer();
 }

@@ -313,7 +313,7 @@ export class GltfPBRMaterial extends BaseMaterial {
         views.anisotropy[0] = anisotropyBlock?.anisotropyStrength ?? 0;
         views.anisotropy[1] = anisotropyBlock?.anisotropyRotation ?? 0;
         views.anisotropy[2] = anisotropyBlock?.anisotropyTexture ? 1 : 0;
-        views.anisotropy[3] = description.normalUvSwizzle ? 1 : 0;
+        views.anisotropy[3] = description.normalUvMode ?? (description.normalUvSwizzle ? 1 : 0);
 
         // S2-D3：transmission + volume。
         views.transmission[0] = transmissionBlock?.transmissionFactor ?? 0;

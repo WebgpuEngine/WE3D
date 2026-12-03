@@ -52,10 +52,10 @@ const gltf = await createGLTFModel({
 window.gltf = gltf;
 await scene.add(gltf);
 
-// P-01A 参考状态：与 example 同步启用法线 UV 转置。
+// P-01A：与 example 同步，原始 UV 恒等采样得到横向条纹。
 for (const material of window.gltf.modelRes.material.values()) {
     const description = material.inputValues?.description;
     if (!description?.normalTexture) continue;
-    description.normalUvSwizzle = true;
+    description.normalUvMode = 15;
     material.writeUniformBuffer();
 }

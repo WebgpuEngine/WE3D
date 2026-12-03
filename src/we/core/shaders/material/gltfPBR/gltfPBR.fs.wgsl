@@ -49,7 +49,7 @@ struct st_gltfPbr_Uniform {
     clearcoat : vec4f,         // x=factor, y=roughness, z=normalScale, w=保留
     sheen : vec4f,             // rgb=sheenColorFactor, a=roughness
     iridescence : vec4f,       // x=factor, y=ior, z=thicknessMin, w=thicknessMax
-    anisotropy : vec4f,        // x=strength, y=rotation(弧度), z=anisotropyTexture 启用, w=normalUvSwizzle
+    anisotropy : vec4f,        // x=strength, y=rotation(弧度), z=anisotropyTexture 启用, w=法线 UV 重映射模式
     transmission : vec4f,      // x=factor
     volume : vec4f,            // x=thicknessFactor, y=attenuationDistance(0=+∞)
     volumeColor : vec4f,       // rgb=attenuationColor
@@ -348,10 +348,21 @@ fn gltfPbrLight(
         let uvT0 = gltfPbrTransformUv(
             gltfPbrSelectUv(uv, uv1, pbr.uvNormalExtra.z),
             pbr.uvNormal, pbr.uvNormalExtra);
-        let uvT = select(uvT0, vec2f(1.0 - uvT0.y, uvT0.x), pbr.anisotropy.w > 0.5);
+        var uvT = uvT0;
+        let uvMode = pbr.anisotropy.w;
+        // 1=带 transform 的参考；9=原始 UV 转置（竖纹对照）；15=原始 UV 恒等采样（横纹）。
+        if (uvMode > 0.5 && uvMode < 1.5) {
+            uvT = vec2f(1.0 - uvT0.y, uvT0.x);
+        } else if (uvMode > 8.5 && uvMode < 9.5) {
+            uvT = vec2f(1.0 - uv.y, uv.x);
+        } else if (uvMode > 14.5 && uvMode < 15.5) {
+            uvT = uv;
+        }
         let mapNormal = textureSample(u_texture_normal, u_sampler_normal, uvT).rgb * 2.0 - vec3f(1.0);
         let scale = pbr.uvNormalExtra.w;
-        let tbn = getTBN_ForNormalMap(normal, fsInput.worldPosition, uvT);
+        // WebGPU 的 UV V 轴方向与 WebGL 相反，方向修正与退化保护统一在安全 TBN 内处理。
+        let tbn = getTBN_ForNormalMapSafe(
+            normal, fsInput.worldPosition, uvT, fsInput.tangent.xyz);
         normal = normalize(tbn * normalize(vec3f(mapNormal.xy * scale, mapNormal.z)));
     }
     // RFC-04 D5：双面材质背面法线必须在光照前取反；单面材质不受影响。

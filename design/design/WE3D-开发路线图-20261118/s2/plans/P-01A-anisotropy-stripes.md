@@ -1,7 +1,8 @@
 # P-01A · anisotropy 竖条 / 横条伪影补充方案
 
 > 来源：`P-01-anisotropy.md` §4 A 子问题。本文只处理条纹 / 跳舞伪影，不处理 BRDF 高光形态与颜色。
-> 状态：竖条纹起点 + anisotropy 端面放射纹已恢复；高光圈仍不存在，横向条纹待解决。
+> 纹理细致度 / UV 缩放问题已独立立项：`P-01B-anisotropy-texture-density.md`。
+> 状态：极点圆斑已消除；条纹方向已纠正为横向（原始 UV 恒等采样），端面放射纹保留，高光圈仍不存在。
 
 ## 1. 现象
 
@@ -171,8 +172,23 @@ let T = normalize(f * (Q1 * st2.y - Q2 * st1.y));
 当前结论：
 
 - 高光圈已移除。
-- 球面横向条纹仍未解决；当前资产缺少可用的纬度 UV，不能靠简单 UV 重映射修好。
-- 下一步需要二选一：由资产侧提供正确 TANGENT / 球面 UV，或在 B 子问题中用真正各向异性 BRDF 产生整面拉丝；本方案不再做猜谜式 UV 变换。
+- 第一步：竖纹覆盖问题已修复——根因是沿用 `KHR_texture_transform` 的 `scale=[6,2]` 后转置 UV，导致半球退化；改为直接转置原始 UV（`normalUvMode=9`）后满布。
+- 第二步：方向修正回到 TBN——按 `TBN.wgsl` 注解，WebGPU 的 UV V 轴与 WebGL 相反，`f` 的符号必须显式进入副切线；新增 `getTBN_ForNormalMapSafe()`，先算 `dpdx/dpdy`，再做退化回退与手性修正。
+
+### 分两步实施（2026-12-03）
+
+1. **竖纹满布**：`normalUvMode=9` 绕过纹理变换，只用原始 UV 转置 `(1 - v, u)`；对照 `normalUvMode=1`（带 transform）只覆盖半球。
+2. **TBN 差异化**：`gltfPBR.fs.wgsl` 法线分支改用 `getTBN_ForNormalMapSafe()`；不再旋转 `mapNormal.xy` 来改方向。实验过旋转 TBN 基与旋转法线，均不作为最终方案。
+   - example / e2e 已切到 `normalUvMode=9`；`normalUvMode=1` 竖纹参考仍保留。
+   - 极点圆斑修复：安全 TBN 原用 `abs(N.y) > 0.9` 硬切换回退轴，在球顶形成圆形区域；改为 Y/X 世界轴投影按连续性混合，圆斑消失。
+
+### 方向纠正（2026-12-03）
+
+-  root cause：该资产是沿 X 轴的半圆柱，`u` = 绕轴环向角、`v` = 轴向位置；法线纹理 image2 的竖线沿纹理 v 延伸。
+-  `normalUvMode=9` 的转置把纹理 u 绑到轴向，竖线在世界空间沿环向延伸，表现为竖向条纹。
+-  `normalUvMode=15` 用原始 UV 恒等采样（`uvT = uv`），纹理 u 绑回环向角，竖线沿轴向延伸，表现为横向条纹；example / e2e 已切到 15。
+-  竖纹满布对照（`mode=9`）与参考（`mode=1`）保留；不再旋转 `mapNormal.xy` 或 TBN 基。
+-  UV 缩放系数排查：资产 grooved `normalTexture` 确有 `KHR_texture_transform.scale=[6,2]`，但当前 `mode=15` 为得到正确方向而绕过它，纹理环向只铺一次，所以横纹偏粗。实验过应用 `scale=[6,2]`、环向 ×2/4/6/8 与 LOD0 采样，侧面的横纹并没有变细（高频被 TBN/采样平均抹平），端面花反而变化；因此暂时保留 `mode=15`，细致度作为后续独立问题。
 
 ### 端面各向异性恢复（2026-12-03）
 
