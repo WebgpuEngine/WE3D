@@ -81,10 +81,6 @@ export interface I_NormalizedMaterialDescription {
     shadingModel: T_GltfShadingModel;
     pbrMetallicRoughness: I_GltfPbrMetallicRoughness;
     normalTexture: I_GltfTextureRef | null;
-    /** P-01A 参考：开启后法线纹理采样与 TBN 的 UV 同时转置，产生竖向条纹。 */
-    normalUvSwizzle?: boolean;
-    /** P-01A：法线 UV 重映射模式；1=参考，9=竖纹对照，15=原始 UV 恒等采样（横纹）。 */
-    normalUvMode?: number;
     occlusionTexture: I_GltfTextureRef | null;
     emissiveTexture: I_GltfTextureRef | null;
     emissiveFactor: [number, number, number];

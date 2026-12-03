@@ -1,8 +1,8 @@
 # P-01A · anisotropy 竖条 / 横条伪影补充方案
 
 > 来源：`P-01-anisotropy.md` §4 A 子问题。本文只处理条纹 / 跳舞伪影，不处理 BRDF 高光形态与颜色。
-> 纹理细致度 / UV 缩放问题已独立立项：`P-01B-anisotropy-texture-density.md`。
-> 状态：极点圆斑已消除；条纹方向已纠正为横向（原始 UV 恒等采样），端面放射纹保留，高光圈仍不存在。
+> 纹理细致度 / UV 缩放问题已独立立项：`P-01B-anisotropy-texture-density.md`，并于 2026-12-03 解决（sampler wrap 规范修复 + 删除全部 mode 硬编码）。
+> 状态：极点圆斑已消除；条纹方向已纠正为横向，渲染完全由 glTF 数据驱动（每个材质按自身 `KHR_texture_transform` 采样，无测试开关），端面放射纹保留，高光圈仍不存在。
 
 ## 1. 现象
 
@@ -188,7 +188,7 @@ let T = normalize(f * (Q1 * st2.y - Q2 * st1.y));
 -  `normalUvMode=9` 的转置把纹理 u 绑到轴向，竖线在世界空间沿环向延伸，表现为竖向条纹。
 -  `normalUvMode=15` 用原始 UV 恒等采样（`uvT = uv`），纹理 u 绑回环向角，竖线沿轴向延伸，表现为横向条纹；example / e2e 已切到 15。
 -  竖纹满布对照（`mode=9`）与参考（`mode=1`）保留；不再旋转 `mapNormal.xy` 或 TBN 基。
--  UV 缩放系数排查：资产 grooved `normalTexture` 确有 `KHR_texture_transform.scale=[6,2]`，但当前 `mode=15` 为得到正确方向而绕过它，纹理环向只铺一次，所以横纹偏粗。实验过应用 `scale=[6,2]`、环向 ×2/4/6/8 与 LOD0 采样，侧面的横纹并没有变细（高频被 TBN/采样平均抹平），端面花反而变化；因此暂时保留 `mode=15`，细致度作为后续独立问题。
+-  UV 缩放系数排查：资产 grooved `normalTexture` 确有 `KHR_texture_transform.scale=[6,2]`。**2026-12-03 由 P-01B 解决**：唯一根因是 sampler wrap 缺省值违反 glTF 规范（引擎用 clamp-to-edge，规范为 REPEAT）。此前所有 `normalUvMode` 模式均为基于错误数据理解的 hack，已全部删除；现为纯规则化实现，横纹细密满布、端面正常。详见 `P-01B-anisotropy-texture-density.md` 与 `../备忘录-glTF规则化与调试纪律.md`。
 
 ### 端面各向异性恢复（2026-12-03）
 

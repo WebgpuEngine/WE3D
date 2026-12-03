@@ -32,7 +32,7 @@ WE3D 已在 `RFC-01` 位表中登记该 lobe 并接入 shader，但复核证明�
 - 已单独制定补充方案：`P-01A-anisotropy-stripes.md`；本文件只保留状态追踪，不再展开细节。
 - 已保留：安全 TBN、VS 无 TANGENT 的 NaN 修复、TBN 手性修正、高光圈移除。
 - 已回退：球面纬度 UV、`objectPosition` 等实验方案；单纯转置 / 翻转 UV 只能得到竖纹或无条纹。
-- 当前：条纹方向已纠正为横向——资产沿 X 轴，`u` 为环向角、`v` 为轴向；改用原始 UV 恒等采样（`normalUvMode=15`），法线纹理竖线沿轴向呈现。极点圆斑已消除，端面放射纹保留。
+- 当前：条纹方向已纠正为横向，且细致度已解决——渲染完全由 glTF 数据驱动，每个材质按自身 `KHR_texture_transform` 采样（球面 grooved 材质 `scale=[6,2]`，端面 spiral 材质无 transform），sampler wrap 按规范缺省 REPEAT。**所有 `normalUvMode` 测试开关已删除**。极点圆斑已消除，端面放射纹保留。详见 `P-01B-anisotropy-texture-density.md` 与 `../备忘录-glTF规则化与调试纪律.md`。
 
 ### B · BRDF（未验收）
 
@@ -40,6 +40,7 @@ WE3D 已在 `RFC-01` 位表中登记该 lobe 并接入 shader，但复核证明�
 - 用户最新反馈：截面能看到各向异性，但光亮感过于突出，像「螺纹」；希望接近 Babylon 那种「一个面」的各向异性，而不是截面上的窄亮带。
 - 结论：SH 主方向高光瓣与 `anisoIblFactor` 已移除，可见分界线已消除；当前仅保留平滑的 `iblRoughness` 方向调制。
 - 待办：按规范核对 `gltfPbrAnisotropicD`、`anisotropyStrength/Texture` 与 split-sum 的角色，明确「直接光」与「IBL」各自应负责哪部分方向性。
+- **2026-12-03 新增用户反馈（规则化改造后人工复核）**：「球面的各向异性不明显，不连续」。这是本子问题的当前待办，**不属 P-01B 的 sampler/UV 修正**；按 `../备忘录-glTF规则化与调试纪律.md`，须先对照官方 `KHR_materials_anisotropy` README 与 `glTF-Sample-Renderer` 的 bentNormal / PMREM 采样策略定位，禁止调参拼凑。
 
 ### C · 颜色（按用户决定关闭：不改动）
 

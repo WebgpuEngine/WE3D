@@ -1,12 +1,6 @@
 import { setupExtScene } from './ext_helper';
 
 // S2-E1 · KHR_materials_anisotropy：官方 CompareAnisotropy 两球对照（grooved / spiral + 法线纹理）。
+// 渲染完全由 glTF 数据驱动：球面 grooved 材质的 normalTexture 带 KHR_texture_transform.scale=[6,2]，
+// 端面 spiral 材质无 transform；sampler wrap 按 glTF 规范缺省为 REPEAT。无需任何手工改写。
 await setupExtScene('CompareAnisotropy');
-
-// P-01A：原始 UV 恒等采样（u=环向角，v=轴向），法线纹理竖线呈现在球面上为横向条纹。
-for (const material of window.gltf.modelRes.material.values()) {
-    const description = material.inputValues?.description;
-    if (!description?.normalTexture) continue;
-    description.normalUvMode = 15;
-    material.writeUniformBuffer();
-}
