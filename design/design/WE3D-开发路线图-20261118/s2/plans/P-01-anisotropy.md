@@ -90,6 +90,16 @@ WE3D 已在 `RFC-01` 位表中登记该 lobe 并接入 shader，但复核证明�
 - **遗留待办**：SDK 的 sky IBL 在 1× 下整体偏暗。后续按 `IV_IBL.intensity` 加入场景级初始化参数并经 `u_ibl_base_info.intensity` 正规透传，届时再定各用例配置值；**不通过调回 8× 或调参凑视觉解决**。
 - 同时待复核的非官方经验系数：`ext_helper.ts:61` / e2e `ext_anisotropy.ts:39` 对 sky SH 的 `.map(v => v*4)`，仓库无成因说明。
 
+#### IBL 来源实验与 4× 临时补偿（2026-12-03，用户拍板）
+
+- **IBL 来源实验（否决）**：把 `examples/gltfPbr/extensions/ext_helper.ts` 的 IBL 从 sky 换为 pine_attic_2k（SH 取原值、去掉 sky 专用 ×4），人工复核「仍偏暗」，说明环境资源不是偏暗主因。按调试纪律已**完整回退**至 sky 原状。
+- **架构判断**：IBL 强度正规化应走 IBL 级（`IV_IBL.intensity` → `u_ibl_base_info.intensity`），因为强度是环境属性（官方 `u_EnvIntensity` 即此层）；**不采用 gltfPbr 材质级参数**——那会把 `transmission.z` 借道 hack 正式化，违反调试纪律。
+- **本轮临时决定（用户拍板）**：`IV_IBL.intensity` 正规化暂不实施；gltfPbr 的 IBL 强度默认先设为 **4×**，作为「SDK sky IBL 在规范 1× 下偏暗」的临时补偿。代码（`GltfPBRMaterial.ts` / `gltfPBR.fs.wgsl`）已明确标注：
+  - `4×` 不是最终正确值，是临时补偿；
+  - **必须分析偏暗根因**（IBL 资源曝光 / SH 系数 / tone mapping 口径）并改正到规范值，然后删除该补偿；
+  - 后续按 `IV_IBL.intensity` 正规化为场景级参数。
+- **这是带明确到期条件的临时项**，不是可接受终态；收口/提交时须在 commit message 中说明其临时性质。
+
 ### C · 颜色（按用户决定关闭：不改动）
 
 - 用户复核结论：仍为红铜色，没有变化。
