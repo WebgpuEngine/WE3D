@@ -33,5 +33,5 @@ fn geometrySmithHeightCorrelated(normal : vec3f, wo : vec3f, wi : vec3f, roughne
     let a2 = a * a;
     let gv = NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2);
     let gl = NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
-    return 0.5 / max(gv + gl, 0.00001);
+    return 2.0 * NdotV * NdotL / max(gv + gl, 0.00001);
 }

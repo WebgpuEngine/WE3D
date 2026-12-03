@@ -20,7 +20,8 @@ declare global {
 const input: IV_Scene = { canvas: 'render', backgroudColor: [0, 0, 0, 1] };
 const scene = await initScene({ initConfig: input });
 window.scene = scene;
-(scene as any).gltfPbrIblIntensity = 4;
+// legacy 路径无 IBL 强度增强；基础 MR 对照保持 1×。
+(scene as any).gltfPbrIblIntensity = 1;
 
 const camera = new PerspectiveCamera({
     fov: (2 * Math.PI) / 5,

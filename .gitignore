@@ -24,6 +24,9 @@ blob-report/
 # Vitest browser 模式自动生成的截图产物（非基线，不提交）
 __screenshots__/
 
+# 临时视觉分析产物（对比图/裁剪图，不提交）
+visual-analysis/
+
 # examples 控制台验证脚本的瞬时报告（非基线，不提交）
 examples-console-report.json
 
