@@ -88,7 +88,7 @@ ExtensionValidator          // D1 新增：先做 asset 级校验
 
 | 口径 | 锁定值 | 来源 |
 | --- | --- | --- |
-| O2 主集合 | 27 项 `extensions/2.0/Khronos/` | `design/.refs/gltf/manifest.json`（2026-11-30） |
+| O2 主集合 | 27 项 `extensions/2.0/Khronos/` | `../gltf/manifest.json`（2026-11-30 锁定；2026-12-03 路径迁移） |
 | Archived | 1 项 `KHR_materials_pbrSpecularGlossiness` | O2 `Archived/` README |
 | 材质类第一期 | 14 项 `KHR_materials_*` + Archived 1 + scatter 标注 | 工作方案 D2 |
 | 第二期 | 13 项非材质 KHR | 27 − 14 = 13 |

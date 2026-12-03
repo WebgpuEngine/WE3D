@@ -18,6 +18,6 @@ S2 是 glTF 材质/扩展的实现阶段，**所有 glTF 相关条目必须以�
 - **批 B 扩展取舍按 S1 两期表**：`KHR_materials_*` 材质类 14 项 + Archived 1 + scatter 标注已在 S1 第一期逐项定「支持/Unsupported/推迟 + 顺序」（D9）；S2 按该结论实施，其余 13 项非材质扩展在 S4（2026-11-30 阶段调整，原「S2/S3 前补齐」已顺延）补齐。
 - **unlit / texture_transform 等批 A 扩展**：以 O2 各扩展 README 的字段/默认值/依赖为准；unlit 保留 `baseColor*` + vertexColor、alpha coverage、doubleSided，不简单映射为旧 ColorMaterial。
 - **验证资料**：Khronos 样本资产/截图（O5）须对齐官方资产与相机等 JS 内容（D4）；官方截图是视觉参考、非严格可复现基线，若作为验收基线须定义相机/环境/曝光来源。
-- **获取渠道不限（D8）**：正常 web 获取不受限制；`git clone` 本地库 `design/.refs/gltf/` 只是可选加速、非强制前置，已加入 `.gitignore`、下载产物不提交。
+- **获取渠道不限（D8）**：正常 web 获取不受限制；`git clone` 本地库 `../gltf/`（项目根外）只是可选加速、非强制前置，下载产物不提交（不再需要 `.gitignore`）。
 - **O5 资产按需下载（2026-12-02）**：`glTF-Sample-Assets` 全量 clone 过慢，**禁止预先整库 clone / 批量入库**；仅在 E1/E3 需要具体模型时按 `s1/local-reference-library.md` §二 的单模型 `curl` 流程下载（< 2 MB），并逐项登记到 `s2/asset-manifest.md`。
 - **不 vendor**：官方 GLSL / 资产不得拷入 `src/we`（D4）；只以原理参考，不改既有 PBR 行为（D1）。

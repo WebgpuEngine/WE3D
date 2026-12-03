@@ -1,16 +1,17 @@
 # S1 · glTF 官方资料本地库 — 规划（2026-11-27，git clone 为可选加速）
 
-> **状态**：规划完成，**本次不下载 / 不 clone**。执行 S1 时按需要选择本地镜像或正常 web 获取。
+> **状态**：规划完成；2026-12-03 已按新路径 `../gltf/` 重建目录骨架，并重新下载规范 HTML。zip / clone 内容按需补齐，正常 web 获取仍不受限。
 > **目的**：把 `S1-工作方案.md` §一「官方规范强制依据」列出的 O1–O5 官方来源镜像到本地，作为 RFC 写作的实施资料库与验证资料库，用于在网络不便或需要反复查阅时**加速**。
 > **获取方式**：**正常 web 获取不受限制**（在线 URL / 官方文档 / 官方示例均可直接查阅）。`git clone` 只是可选的本地加速手段，**不是强制前置**；不影响用 web 正常获取官方资料。
-> **忽略规则**：根目录 `.gitignore` 已加入 `design/.refs/gltf/` —— 所有下载 / clone 产物**不提交 git**；仅本规划文档（在 `s1/` 下）受版本管理。
+> **路径调整（2026-12-03）**：本地库根目录由仓库内 `design/.refs/gltf/` 迁至**项目根外** `../gltf/`（即 `d:/tools/tom/gltf`），降低被误删风险；旧路径作废。
+> **忽略规则**：`../gltf/` 位于仓库外，不再需要 `.gitignore`；所有下载 / clone 产物**不提交 git**；仅本规划文档（在 `s1/` 下）受版本管理。
 
 ---
 
-## 一、目录结构（规划，尚未创建）
+## 一、目录结构（2026-12-03 已按新路径重建骨架）
 
 ```
-design/.refs/gltf/                       ← git 忽略；下载 / clone 产物根目录
+../gltf/                                 ← 项目根外；下载 / clone 产物根目录
 ├── manifest.json                        ← 清单：来源 URL / commit / 获取方式 / 时间（若使用本地镜像时生成）
 ├── README.md                            ← 本地说明（来源、更新方式、使用约定）
 ├── glTF/                                ← 【可选 clone 1】KhronosGroup/glTF（含 O1/O1s/O2）
@@ -30,6 +31,7 @@ design/.refs/gltf/                       ← git 忽略；下载 / clone 产物�
             └── screenshot/screenshot.jpg
 ```
 
+> **当前落盘（2026-12-03）**：`../gltf/` 已有 `manifest.json`、`README.md`、`spec-published/glTF-2.0.html`（1,549,946 B）与 `glTF-main.zip` / `glTF-Sample-Renderer-1.1.0.zip` / `glTF-Sample-Viewer-1.0.10.zip` / `glTF-Sample-Assets-main.zip`；zip 未解压，按需取用。
 > **规范 HTML / PDF**：正式发布版在 `registry.khronos.org`，可直接 web 获取；如需本地留存则用 `curl` 下载原始文件到 `spec-published/`。规范正文以官方发布版或仓库 `Specification.adoc` 为准，二者一致。
 
 ---
@@ -39,7 +41,7 @@ design/.refs/gltf/                       ← git 忽略；下载 / clone 产物�
 在仓库根目录（`d:/tools/tom/weV02`）执行：
 
 ```powershell
-$root = "design/.refs/gltf"
+$root = "../gltf"
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 
 # clone 1：规范 + 全部 KHR 扩展（O1/O1s/O2）
@@ -92,7 +94,7 @@ curl.exe -L -o "$root/spec-published/glTF-2.0.pdf"  "https://registry.khronos.or
     {
       "id": "glTF",
       "url": "https://github.com/KhronosGroup/glTF.git",
-      "path": "design/.refs/gltf/glTF",
+      "path": "../gltf/glTF",
       "commit": "clone 后 git rev-parse HEAD 的结果",
       "cloneArgs": "--depth 1",
       "clonedAt": "ISO-8601"

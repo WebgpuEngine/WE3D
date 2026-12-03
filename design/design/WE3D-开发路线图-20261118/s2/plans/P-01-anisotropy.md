@@ -13,7 +13,7 @@ WE3D 已在 `RFC-01` 位表中登记该 lobe 并接入 shader，但复核证明�
 - 规范：`https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_materials_anisotropy/README.md`
 - 模型说明：`d:\tools\tom\weV02\public\models\gltf\base\extensions\CompareAnisotropy\README.md`
 - 官方截图：`d:\tools\tom\weV02\public\models\gltf\base\extensions\CompareAnisotropy\screenshot\screenshot_Large.jpg`
-- 本地基线：`d:\tools\tom\weV02\tests\e2e\baseline\examples.spec.ts-snapshots\gltf-ext-anisotropy.png`
+- 本地基线：`d:\tools\tom\weV02\tests\e2e\baseline\examples.spec.ts-snapshots\gltfPbr-ext-anisotropy.png`
 
 官方截图特征：两颗金色球，左球场为横向细丝（grooved），右球场为螺旋细丝（spiral）；高光被拉成沿纹理方向的亮带，整体有 BRDF 扩散感，不是尖锐小点。
 
@@ -21,26 +21,77 @@ WE3D 已在 `RFC-01` 位表中登记该 lobe 并接入 shader，但复核证明�
 
 1. 初版基线只有一个暗红球、无纹理、无对照，且球体位于画面上半部；相机已修正为居中。
 2. 二次复核：当前渲染仍为暗红球，没有官网的金色；看不到横向细丝与螺旋细丝；没有 BRDF 整体扩散。
-3. 用户原话：「官网是黄金色，我们的是红色；官网的球体上是有横向细丝质感，模板有 brdf 的整体扩散。我们的都没有。」
+3. 用户原话：「官网是黄金色，我们的是红色；官网的球体上是有横向细丝质感，模板有 brdf 的整体扩散。我们的都没有。」（颜色口径后于 2026-12-03 修正：官方截图本身即铜金，不修改颜色。）
+4. 用户补充（2026-12-03）：有横向条纹，但只在局部小部分出现，并非整体都有；两个球体的左侧半球均存在不明显的竖向「跳舞」条纹，且集中在左侧；两个球对比完全一样，没有区别。
 
-## 4. 修正方案
+## 4. 拆分后的子问题（用户 2026-12-03 决策）
 
-1. **纹理链核对**：按官方 GLB 检查 `baseColorTexture` / `normalTexture` 的采样、色彩空间与 `KHR_texture_transform`（scale `[6,2]`）；金色应来自 baseColor 纹理而非 factor。
-2. **各向异性 lobe 核对**：确认 `anisotropyStrength=0.5`、`anisotropyRotation=0`、`anisotropyTexture` 真实参与 GGX 的 D 项；核对 TANGENT 属性或几何 TBN 回退。
-3. **BRDF 扩散**：在 IBL 生效后复验粗糙度与多重散射能量；避免仅以「环境不同」结案，必须逐字段给出归因。
-4. 局部重建该用例 GPU 基线并人工复核。
+### A · 竖条 / 横条（高光圈已移除，条纹未解决）
+
+- 用户复核结论：竖条与横条「和之前完全一样，没有改变」；二次反馈球面横向条纹未满布，怀疑 UV 方向。
+- 已单独制定补充方案：`P-01A-anisotropy-stripes.md`；本文件只保留状态追踪，不再展开细节。
+- 已保留：安全 TBN、VS 无 TANGENT 的 NaN 修复、TBN 手性修正、高光圈移除。
+- 已回退：转置 UV、球面纬度 UV、`objectPosition` 等实验方案，均无法稳定给出正确横向条纹。
+- 当前：球面横向条纹未解决；需要资产侧正确 UV/TANGENT，或由 B 子问题的 BRDF 拉丝承担。
+
+### B · BRDF（未验收）
+
+- 已尝试：SH 主方向补一个各向异性高光瓣、IBL 粗糙度随方向变化。
+- 用户最新反馈：截面能看到各向异性，但光亮感过于突出，像「螺纹」；希望接近 Babylon 那种「一个面」的各向异性，而不是截面上的窄亮带。
+- 结论：SH 主方向高光瓣与 `anisoIblFactor` 已移除，可见分界线已消除；当前仅保留平滑的 `iblRoughness` 方向调制。
+- 待办：按规范核对 `gltfPbrAnisotropicD`、`anisotropyStrength/Texture` 与 split-sum 的角色，明确「直接光」与「IBL」各自应负责哪部分方向性。
+
+### C · 颜色（按用户决定关闭：不改动）
+
+- 用户复核结论：仍为红铜色，没有变化。
+- 已确认并非纹理链丢失：`grooved-anisotropy` 有 `baseColorTexture`，`spiral-anisotropy` 没有；后者的 `baseColorFactor = [0.5795, 0.2716, 0.1835]`，本身就是铜色。
+- 官方截图 `screenshot_Large.jpg` 实际就是偏铜金；用户 2026-12-03 明确回复「是官方截图的问题，不改变」。
+- 结论：颜色子问题不再修改代码、不改示例/e2e 色值，也不调 IBL 强度；保留 glTF 资产原色。
 
 ## 5. 验收标准
 
-- 两球呈现官网金色（非暗红），且两球形态明显不同：grooved 横向细丝、spiral 螺旋细丝。
-- 高光被拉成方向性亮带，而不是圆形小点；有整体扩散感。
-- 与 `screenshot_Large.jpg` 并排目视对照，用户逐项确认通过。
-- `npx playwright test tests/e2e/examples.spec.ts --grep "ext_anisotropy"` 通过，基线只更新该用例。
+- A：左半球竖向「跳舞」条纹与局部横条消失或可给出确定性归因。
+- B：两球形态明显不同，高光为方向性亮带且有整体扩散感；用户逐项确认通过。
+- C：不改变颜色，以官方截图为参考，不再作为待修项。
+- 与 `screenshot_Large.jpg` 并排目视对照后，由用户逐项确认。
+- `npx playwright test tests/e2e/examples.spec.ts --grep "ext_anisotropy"` 通过，且只更新该用例基线。
 
 ## 6. 依赖 / 风险
 
-- 依赖 C-01（GltfPBR IBL 生效）与 C-05（材质细节口径）；8× IBL 补偿可能使金色过曝，需在扩展用例保持 8×、基础用例 4× 的配置下分别确认。
+- 依赖 C-01（GltfPBR IBL 生效）与 C-05（材质细节口径）；8× IBL 补偿可能使颜色过曝，需在扩展用例保持 8×、基础用例 4× 的配置下分别确认。
+- 临时 SH 高光瓣已移除；当前 BRDF 只剩平滑 `iblRoughness` 方向调制，后续仍需在 B 子问题中重新设计。
 
 ## 修正工作流（示例先行 → e2e → 基线）
 
-本项修正必须先在 `examples/gltfPbr/` 对应示例页面用浏览器确认视觉正确，再同步修正 `e2e-cases/` 对应用例，最后局部重建该用例 GPU 基线并人工复核。完整流程见 `../S2-E1-E3-视觉复核修正方案.md` §七。
+本项修正必须先在 `examples/gltfPbr/` 对应示例页面用浏览器确认视觉正确，再同步修正 `e2e-cases/gltfPbr/` 对应用例，最后局部重建该用例 GPU 基线并人工复核。完整流程见 `../S2-E1-E3-视觉复核修正方案.md` §七。
+
+## 目录与示例整理（2026-12-03）
+
+- 新建 `e2e-cases/gltfPbr/`，把 `ext_anisotropy`、`gltfPbr_basic_mr`、`gltfPbr_batch_b`、`gltfPbr_core_mr` 从原目录迁入；刷新 `e2e-cases/index.html`。
+- 新基线名改为 `gltfPbr-ext-anisotropy.png`、`gltfPbr-gltfPbr-basic-mr.png`、`gltfPbr-gltfPbr-batch-b.png`、`gltfPbr-gltfPbr-core-mr.png`。
+- `tests/e2e/gltfPbr.spec.ts` 的页面路径同步到新目录。
+- 删除重复的 `examples/gltfPbr/extensions/ext_anisotropy_e2e.html/.ts`，只保留 `ext_anisotropy.html` 作为人工验证入口；`examples/gltfPbr/index.html` 与 `examples/files.json` 已同步。
+
+## 实施记录（2026-12-03）
+
+### 已定位事实
+
+1. `anisotropyTexture` 原先未被材质与 shader 消费，方向恒为 `(1,0)`，这是「两球一致」的直接原因。
+2. `spiral-anisotropy` 的铜色来自 glTF `baseColorFactor`，不是纹理采样丢失；用户已决定以官方截图为准，颜色不再改动。
+3. 顶点 TANGENT 曾未随世界矩阵旋转；各向异性 TBN 曾用被法线贴图扰动的法线与 `abs(normal.y)>0.9` 的 up 硬切换，属于条纹的可疑来源，但用户复核后尚未确认已消除。
+
+### 已落地改动（待 A/B/C 分项复核）
+
+- `gltfMaterialParser`：把 anisotropy 扩展里的原始 textureInfo 统一走 `parseTextureRef`。
+- `gltfMaterials`：加载 `anisotropyTexture`（线性 `rgba8unorm`）并传入 `GltfPBRMaterial`。
+- `GltfPBRMaterial`：新增纹理槽与 group(2) binding14/15；uniform 扩到 416 B，新增 `uvAnisotropy` / `uvAnisotropyExtra`，`anisotropy.z` 作为纹理启用标志。
+- `gltfPBR.fs.wgsl`：采样纹理 RG 并解码为切线空间方向；用几何法线 + UV 导数构造稳定 TBN；IBL 粗糙度随方向变化并叠加 SH 主方向高光瓣（临时）。
+- `code_entity_output.vs.wgsl`：TANGENT 随模型矩阵变换。
+
+### 当前状态
+
+- 2026-12-03：按用户要求，生产源码已整体回退到首次提出问题前的 HEAD 状态；A/B/C 的实现改动均不再保留。
+- A 的竖条纹实验代码暂存于 `P-01A-vertical-stripes-reference.md`，仅供后续参考。
+- B 尚未重新开始；C 按用户决定不改颜色。
+- 目录迁移与重复示例合并保留，相关基线已按回退后的渲染重建。
+- 目录迁移与重复示例合并已完成，相关基线按新目录局部重建。

@@ -13,7 +13,7 @@ test('material: gltfPbr 核心 MR 与 legacy 像素对齐', async ({ page }) => 
     });
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.route('**/favicon.ico', (r) => r.abort());
-    await page.goto('/e2e-cases/material/gltfPbr_core_mr.html', { waitUntil: 'load', timeout: 30000 });
+    await page.goto('/e2e-cases/gltfPbr/gltfPbr_core_mr.html', { waitUntil: 'load', timeout: 30000 });
     await page.locator('canvas').first().waitFor({ state: 'attached', timeout: 20000 });
     await page.waitForTimeout(2000);
 

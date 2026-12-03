@@ -2,7 +2,7 @@
 
 > **状态**：S1-A 已定稿；主 RFC 已于 2026-11-30 标记「已冻结」（F1/F2/F3 完成）。
 > **范围**：`S1-工作方案.md` §二 S1-A 的 A1 / A2 / A3。**不改生产代码**，不切换默认材质。
-> **出处缩写**：O1–O5 同 `S1-工作方案.md` §一；本册主要使用 O1（glTF 2.0.1 规范 / 规范源文件锚点）与 O2（KHR 扩展 README / JSON Schema）。本地一手资料见 `design/.refs/gltf/manifest.json`（2026-11-30 复核）。
+> **出处缩写**：O1–O5 同 `S1-工作方案.md` §一；本册主要使用 O1（glTF 2.0.1 规范 / 规范源文件锚点）与 O2（KHR 扩展 README / JSON Schema）。本地一手资料见 `../gltf/manifest.json`（2026-11-30 复核；2026-12-03 由仓库内迁至项目根外）。
 > **边界**：A1 = 材质 schema 与官方字段勾稽；A2 = 唯一消费点 `GltfMaterialParser` 契约；A3 = feature set / 64-bit mask / 变体 hash 输入。**变体矩阵、BRDF include、光源剔除、bindgroup、公共 API、基线策略分别归 S1-B/C/E，不在本册冻结。**
 
 ---
