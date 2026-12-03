@@ -29,9 +29,9 @@ export interface IV_GltfPBRMaterial extends IV_BaseMaterial {
     textures?: Partial<Record<T_GltfPbrTextureSlot, Texture>>;
 }
 
-/** 5 个核心纹理槽，顺序即 binding 顺序（binding 2..11 的 texture/sampler 对）。 */
+/** 纹理槽：前 5 个核心槽 binding2..11；anisotropy 追加 binding14/15。 */
 export type T_GltfPbrTextureSlot =
-    'baseColor' | 'metallicRoughness' | 'normal' | 'occlusion' | 'emissive';
+    'baseColor' | 'metallicRoughness' | 'normal' | 'occlusion' | 'emissive' | 'anisotropy';
 
 /** e2e 透射背景由场景注入；未注入时保持既有数值路径。 */
 interface I_SceneWithTransmissionBackground {
@@ -46,6 +46,7 @@ const V_GLTF_PBR_TEXTURE_SLOTS: readonly T_GltfPbrTextureSlot[] = [
     'occlusion',
     'emissive',
 ];
+const V_GLTF_PBR_EXTRA_TEXTURE_SLOTS: readonly T_GltfPbrTextureSlot[] = ['anisotropy'];
 
 type T_GltfPbrUniformViews = {
     baseColorFactor: Float32Array;
@@ -77,6 +78,8 @@ type T_GltfPbrUniformViews = {
     uvOcclusionExtra: Float32Array;
     uvEmissive: Float32Array;
     uvEmissiveExtra: Float32Array;
+    uvAnisotropy: Float32Array;
+    uvAnisotropyExtra: Float32Array;
 };
 
 const V_ALPHA_MODE_CODE = { OPAQUE: 0, MASK: 1, BLEND: 2 } as const;
@@ -119,8 +122,8 @@ function writeUvTransformViews(
 export class GltfPBRMaterial extends BaseMaterial {
     declare inputValues: IV_GltfPBRMaterial;
 
-    /** 与 st_gltfPbr_Uniform 一一对应：core 80 B + 批 B 9×vec4f 144 B + 纹理链 10×vec4f 160 B = 384 B。 */
-    uniformGPUBufferSize = 384;
+    /** 与 st_gltfPbr_Uniform 一一对应：core 80 B + 批 B 144 B + 纹理链 160 B + anisotropy UV 32 B = 416 B。 */
+    uniformGPUBufferSize = 416;
     uniformArrayBufferViews!: T_GltfPbrUniformViews;
 
     /** 5 个纹理槽：缺席槽用默认纹理 + 默认采样器占位，保证 binding 布局稳定。 */
@@ -130,6 +133,7 @@ export class GltfPBRMaterial extends BaseMaterial {
         normal: undefined,
         occlusion: undefined,
         emissive: undefined,
+        anisotropy: undefined,
     };
 
     constructor(input: IV_GltfPBRMaterial) {
@@ -158,7 +162,7 @@ export class GltfPBRMaterial extends BaseMaterial {
             opacityMSAAInfo: E_shaderRegisterAlianName['material.gltfPbr.MsaaInfo'],
             TT: E_shaderRegisterAlianName['material.gltfPbr.blend'],
         };
-        for (const slot of V_GLTF_PBR_TEXTURE_SLOTS) {
+        for (const slot of [...V_GLTF_PBR_TEXTURE_SLOTS, ...V_GLTF_PBR_EXTRA_TEXTURE_SLOTS]) {
             this._textureSlots[slot] = input.textures?.[slot];
         }
     }
@@ -204,6 +208,8 @@ export class GltfPBRMaterial extends BaseMaterial {
             uvOcclusionExtra: new Float32Array(cpuBuffer, offset + 336, 4),
             uvEmissive: new Float32Array(cpuBuffer, offset + 352, 4),
             uvEmissiveExtra: new Float32Array(cpuBuffer, offset + 368, 4),
+            uvAnisotropy: new Float32Array(cpuBuffer, offset + 384, 4),
+            uvAnisotropyExtra: new Float32Array(cpuBuffer, offset + 400, 4),
         };
     }
 
@@ -212,7 +218,7 @@ export class GltfPBRMaterial extends BaseMaterial {
         this.writeUniformCommon();
         // S2-C1：直接构造的纹理需显式 init + readyForGPU 才有 GPUTexture；
         // glTF 加载路径的纹理已由 getRes 初始化（getReady()===finished）。
-        for (const slot of V_GLTF_PBR_TEXTURE_SLOTS) {
+        for (const slot of [...V_GLTF_PBR_TEXTURE_SLOTS, ...V_GLTF_PBR_EXTRA_TEXTURE_SLOTS]) {
             const texture = this._textureSlots[slot];
             if (texture && texture.getReady() !== E_lifeState.finished) {
                 await texture.init(this.scene);
@@ -247,7 +253,12 @@ export class GltfPBRMaterial extends BaseMaterial {
               }
             | undefined;
         const anisotropyBlock = ext['KHR_materials_anisotropy'] as
-            { anisotropyStrength?: number; anisotropyRotation?: number } | undefined;
+            | {
+                  anisotropyStrength?: number;
+                  anisotropyRotation?: number;
+                  anisotropyTexture?: I_GltfTextureRef | null;
+              }
+            | undefined;
         const transmissionBlock = ext['KHR_materials_transmission'] as
             { transmissionFactor?: number } | undefined;
         const volumeBlock = ext['KHR_materials_volume'] as
@@ -301,8 +312,8 @@ export class GltfPBRMaterial extends BaseMaterial {
         views.iridescence[3] = iridescenceBlock?.iridescenceThicknessMaximum ?? 400;
         views.anisotropy[0] = anisotropyBlock?.anisotropyStrength ?? 0;
         views.anisotropy[1] = anisotropyBlock?.anisotropyRotation ?? 0;
-        views.anisotropy[2] = 0;
-        views.anisotropy[3] = 0;
+        views.anisotropy[2] = anisotropyBlock?.anisotropyTexture ? 1 : 0;
+        views.anisotropy[3] = description.normalUvSwizzle ? 1 : 0;
 
         // S2-D3：transmission + volume。
         views.transmission[0] = transmissionBlock?.transmissionFactor ?? 0;
@@ -345,6 +356,12 @@ export class GltfPBRMaterial extends BaseMaterial {
             views.uvEmissive,
             views.uvEmissiveExtra,
             description.emissiveTexture,
+            1,
+        );
+        writeUvTransformViews(
+            views.uvAnisotropy,
+            views.uvAnisotropyExtra,
+            anisotropyBlock?.anisotropyTexture ?? null,
             1,
         );
 
@@ -415,6 +432,18 @@ export class GltfPBRMaterial extends BaseMaterial {
             visibility: GPUShaderStage.FRAGMENT,
             sampler: { type: this._samplerOf('baseColor').type },
         });
+        for (const slot of V_GLTF_PBR_EXTRA_TEXTURE_SLOTS) {
+            entries.push({
+                binding: binding++,
+                visibility: GPUShaderStage.FRAGMENT,
+                texture: this._textureOf(slot).defaultTextureLayout(),
+            });
+            entries.push({
+                binding: binding++,
+                visibility: GPUShaderStage.FRAGMENT,
+                sampler: { type: this._samplerOf(slot).type },
+            });
+        }
         return entries;
     }
 
@@ -440,6 +469,13 @@ export class GltfPBRMaterial extends BaseMaterial {
         const bgTexture = background.texture ?? fallback.texture;
         entries.push({ binding: binding++, resource: bgTexture.createView() });
         entries.push({ binding: binding++, resource: this._samplerOf('baseColor').sampler });
+        for (const slot of V_GLTF_PBR_EXTRA_TEXTURE_SLOTS) {
+            entries.push({
+                binding: binding++,
+                resource: this._textureOf(slot).texture.createView(),
+            });
+            entries.push({ binding: binding++, resource: this._samplerOf(slot).sampler });
+        }
         return entries;
     }
 

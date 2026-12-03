@@ -49,7 +49,7 @@ struct st_gltfPbr_Uniform {
     clearcoat : vec4f,         // x=factor, y=roughness, z=normalScale, w=保留
     sheen : vec4f,             // rgb=sheenColorFactor, a=roughness
     iridescence : vec4f,       // x=factor, y=ior, z=thicknessMin, w=thicknessMax
-    anisotropy : vec4f,        // x=strength, y=rotation(弧度), z/w=保留
+    anisotropy : vec4f,        // x=strength, y=rotation(弧度), z=anisotropyTexture 启用, w=normalUvSwizzle
     transmission : vec4f,      // x=factor
     volume : vec4f,            // x=thicknessFactor, y=attenuationDistance(0=+∞)
     volumeColor : vec4f,       // rgb=attenuationColor
@@ -67,12 +67,17 @@ struct st_gltfPbr_Uniform {
     uvOcclusionExtra : vec4f,
     uvEmissive : vec4f,
     uvEmissiveExtra : vec4f,
+    uvAnisotropy : vec4f,
+    uvAnisotropyExtra : vec4f,
 };
 
 // S2-E1：透射背景快照，group(2) binding12/13，由 GltfPBRMaterial 注入同号 layout/bindGroup；
 // 未提供背景时 transmission.y=0，采样分支不会执行。
 @group(2) @binding(12) var u_transmissionBackground : texture_2d<f32>;
 @group(2) @binding(13) var u_samplerTransmission : sampler;
+// P-01：anisotropyTexture 的 RG 编码切线空间方向。
+@group(2) @binding(14) var u_texture_anisotropy : texture_2d<f32>;
+@group(2) @binding(15) var u_sampler_anisotropy : sampler;
 
 // RFC-01 §3.2 冻结位表：core 0–4 纹理 + 批 B 8 项在 low 32 位。
 const V_BIT_BASE_COLOR_TEXTURE : u32 = 0u;
@@ -123,7 +128,10 @@ fn gltfPbrFallbackTBN(normal : vec3f) -> mat3x3f {
 fn gltfPbrLight(
     worldPosition : vec3f,
     normal : vec3f,
+    geometricNormal : vec3f,
+    uv : vec2f,
     vertexTangent : vec4f,
+    anisotropyDir : vec2f,
     albedo : vec3f,
     metallic : f32,
     roughness : f32,
@@ -150,20 +158,12 @@ fn gltfPbrLight(
     }
 
     // anisotropy 启用时构造 TBN 与 α_t/α_b；未启用走核心 isotropic D。
-    // S2-C5：优先用顶点 TANGENT（xyz 非零），缺席回退几何 TBN。
     var tbn = gltfPbrFallbackTBN(normal);
     var anisoAlphas = vec2f(0.0, 0.0);
     if (gltfPbrHasFeature(V_BIT_ANISOTROPY)) {
-        let vertexT = normalize(vertexTangent.xyz - normal * dot(normal, vertexTangent.xyz));
-        if (length(vertexT) > 0.5) {
-            tbn = mat3x3f(
-                normalize(vertexT),
-                normalize(cross(normal, vertexT)) * (select(1.0, -1.0, vertexTangent.w < 0.0)),
-                normal);
-        }
-        let dir = gltfPbrRotateAnisotropyDirection(vec2f(1.0, 0.0), pbr.anisotropy.y);
-        let t = normalize(tbn[0] * dir.x + tbn[1] * dir.y);
-        tbn = mat3x3f(t, normalize(cross(normal, t)), normal);
+        tbn = gltfPbrAnisotropyFrame(
+            geometricNormal, worldPosition, uv, vertexTangent,
+            anisotropyDir, pbr.anisotropy.y);
         anisoAlphas = gltfPbrAnisotropicAlphas(roughness, pbr.anisotropy.x);
     }
 
@@ -237,13 +237,36 @@ fn gltfPbrLight(
         } else {
             ambientIbl = get_diffuse_from_ibl(normal, albedo, ao, sh);
         }
-        let Fibl = fresnelSchlickRoughness(NdotV, F0, roughness);
+        // 方向相关粗糙度 + 切线两侧反射采样保留端面各向异性；不叠加 SH 高光瓣或强度因子，避免高光圈。
+        var iblRoughness = roughness;
+        if (gltfPbrHasFeature(V_BIT_ANISOTROPY)) {
+            let tangentProj = normalize(tbn[0] - normal * dot(normal, tbn[0]));
+            let viewProj = normalize(wo - normal * dot(normal, wo));
+            let alignment = abs(dot(tangentProj, viewProj));
+            iblRoughness = clamp(
+                mix(
+                    sqrt(max(anisoAlphas.y, 0.0001)),
+                    sqrt(max(anisoAlphas.x, 0.0001)),
+                    alignment),
+                0.02, 1.0);
+        }
+        let Fibl = fresnelSchlickRoughness(NdotV, F0, iblRoughness);
         let R = reflect(-wo, normal);
-        let prefiltered = textureSampleLevel(
-            u_ibl_prefiltered, u_sampler_ibl_prefiltered, R,
-            roughness * f32(u_ibl_base_info.mip_level)).rgb;
+        let mipLevel = iblRoughness * f32(u_ibl_base_info.mip_level);
+        var prefiltered = textureSampleLevel(
+            u_ibl_prefiltered, u_sampler_ibl_prefiltered, R, mipLevel).rgb;
+        if (gltfPbrHasFeature(V_BIT_ANISOTROPY)) {
+            let spread = pbr.anisotropy.x * 1.5;
+            let rPlus = normalize(R + tbn[0] * spread);
+            let rMinus = normalize(R - tbn[0] * spread);
+            let plus = textureSampleLevel(
+                u_ibl_prefiltered, u_sampler_ibl_prefiltered, rPlus, mipLevel).rgb;
+            let minus = textureSampleLevel(
+                u_ibl_prefiltered, u_sampler_ibl_prefiltered, rMinus, mipLevel).rgb;
+            prefiltered = (prefiltered + plus + minus) / 3.0;
+        }
         let envBRDF = textureSample(
-            u_ibl_dfg_lut, u_sampler_ibl_dfg_lut, vec2f(max(NdotV, 0.0), roughness)).rg;
+            u_ibl_dfg_lut, u_sampler_ibl_dfg_lut, vec2f(max(NdotV, 0.0), iblRoughness)).rg;
         // S2-E1：官方 Compare* 资产多为全金属，需提高环境反射强度才能在 SDK 的 IBL 下呈现官网色彩。
         specularIbl = prefiltered * gltfPbrEnvBRDF(Fibl, envBRDF) * pbr.transmission.z;
         ambientIbl = gltfPbrIblDiffuse(Fibl, metallic, ambientIbl);
@@ -307,14 +330,28 @@ fn gltfPbrLight(
         emissiveRGB = emissiveRGB * textureSample(u_texture_emissive, u_sampler_emissive, uvT).rgb;
     }
 
-    normal = normalize(fsInput.normal);
+    let geometricNormal = normalize(fsInput.normal);
+    normal = geometricNormal;
+
+    var uvA = uv;
+    var anisotropyDir = vec2f(1.0, 0.0);
+    let hasAnisotropyTexture =
+        gltfPbrHasFeature(V_BIT_ANISOTROPY) && pbr.anisotropy.z > 0.5;
+    if (hasAnisotropyTexture) {
+        uvA = gltfPbrTransformUv(
+            gltfPbrSelectUv(uv, uv1, pbr.uvAnisotropyExtra.z),
+            pbr.uvAnisotropy, pbr.uvAnisotropyExtra);
+        anisotropyDir = textureSample(u_texture_anisotropy, u_sampler_anisotropy, uvA).rg * 2.0 - vec2f(1.0);
+    }
+
     if (gltfPbrHasFeature(V_BIT_NORMAL_TEXTURE)) {
-        let uvT = gltfPbrTransformUv(
+        let uvT0 = gltfPbrTransformUv(
             gltfPbrSelectUv(uv, uv1, pbr.uvNormalExtra.z),
             pbr.uvNormal, pbr.uvNormalExtra);
+        let uvT = select(uvT0, vec2f(1.0 - uvT0.y, uvT0.x), pbr.anisotropy.w > 0.5);
         let mapNormal = textureSample(u_texture_normal, u_sampler_normal, uvT).rgb * 2.0 - vec3f(1.0);
         let scale = pbr.uvNormalExtra.w;
-        let tbn = getTBN_ForNormalMap(normal, fsInput.worldPosition, uv);
+        let tbn = getTBN_ForNormalMap(normal, fsInput.worldPosition, uvT);
         normal = normalize(tbn * normalize(vec3f(mapNormal.xy * scale, mapNormal.z)));
     }
     // RFC-04 D5：双面材质背面法线必须在光照前取反；单面材质不受影响。
@@ -350,8 +387,8 @@ fn gltfPbrLight(
     #renderMode forward Msaa blend transmission
         if (pbr.shadingModel == 0u) {
             materialColor = gltfPbrLight(
-                fsInput.worldPosition, normal, fsInput.tangent, albedo, metallic, roughness, ao,
-                materialColor, emissiveRGB, emissiveIntensity);
+                fsInput.worldPosition, normal, geometricNormal, uvA, fsInput.tangent, anisotropyDir,
+                albedo, metallic, roughness, ao, materialColor, emissiveRGB, emissiveIntensity);
         } else {
             materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);
         }

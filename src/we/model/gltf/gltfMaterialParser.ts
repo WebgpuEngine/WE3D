@@ -137,6 +137,7 @@ export class GltfMaterialParser {
                 report,
                 input.materialIndex,
             );
+            this.normalizeAnisotropyTexture(material, input.gltf, description, featureIds, report);
         }
 
         this.parsePrimitiveContext(input, description, featureIds, report);
@@ -393,6 +394,37 @@ export class GltfMaterialParser {
         if (ref.transform !== null) featureIds.add('ext.textureTransform');
         const coord = ref.transform?.texCoordOverride ?? ref.texCoord;
         if (coord > 0) featureIds.add('core.texCoord1Plus');
+    }
+
+    /** anisotropy 扩展里的 textureInfo 与核心纹理同源，统一规范化为 TextureRef。 */
+    private normalizeAnisotropyTexture(
+        material: GLTF.IMaterial,
+        gltf: GLTF.IGLTF,
+        description: I_NormalizedMaterialDescription,
+        featureIds: Set<string>,
+        report: (
+            code: E_GltfDiagnosticCode,
+            severity: E_GltfDiagnosticSeverity,
+            message: string,
+            fallback: string,
+            path?: string,
+        ) => void,
+    ): void {
+        const materialExt = readRecord(material.extensions);
+        if (!materialExt?.['KHR_materials_anisotropy']) return;
+        const block = description.extensions['KHR_materials_anisotropy'] as
+            { anisotropyTexture?: unknown } | undefined;
+        if (!block || block.anisotropyTexture == null) return;
+        const ref = this.parseTextureRef(
+            block.anisotropyTexture,
+            gltf,
+            'rg-linear',
+            'linear',
+            report,
+        );
+        if (!ref) return;
+        block.anisotropyTexture = ref;
+        this.trackTextureFeatures(ref, featureIds);
     }
 
     /** 扩展统一入口：遍历 material.extensions，按注册表 read(ctx)；未注册扩展不静默消费（由校验器告警）。 */

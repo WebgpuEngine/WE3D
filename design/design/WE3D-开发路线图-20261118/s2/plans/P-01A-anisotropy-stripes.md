@@ -1,7 +1,7 @@
 # P-01A · anisotropy 竖条 / 横条伪影补充方案
 
 > 来源：`P-01-anisotropy.md` §4 A 子问题。本文只处理条纹 / 跳舞伪影，不处理 BRDF 高光形态与颜色。
-> 状态：生产源码已按用户要求回退到首次提出问题前的 HEAD 状态；竖条纹实验代码暂存于 `P-01A-vertical-stripes-reference.md`，仅供后续参考。
+> 状态：竖条纹起点 + anisotropy 端面放射纹已恢复；高光圈仍不存在，横向条纹待解决。
 
 ## 1. 现象
 
@@ -173,3 +173,9 @@ let T = normalize(f * (Q1 * st2.y - Q2 * st1.y));
 - 高光圈已移除。
 - 球面横向条纹仍未解决；当前资产缺少可用的纬度 UV，不能靠简单 UV 重映射修好。
 - 下一步需要二选一：由资产侧提供正确 TANGENT / 球面 UV，或在 B 子问题中用真正各向异性 BRDF 产生整面拉丝；本方案不再做猜谜式 UV 变换。
+
+### 端面各向异性恢复（2026-12-03）
+
+- `gltfPbrAnisotropyFrame()` 不再把切线投影到被法线贴图扰动的 `shadingNormal`，改为固定在 `geometricNormal` 切平面，避免端面方向被环纹法线卷动。
+- IBL specular 在方向相关粗糙度之外，沿切线 `±R` 各取一个 prefiltered 样本并取三点平均（`spread = anisotropyStrength * 1.5`），形成端面放射纹；不叠加强度因子、不恢复 SH 高光瓣，目视确认未出现高光圈。
+- 试过但已回退：法线贴图 TBN 改用各向异性方向（环纹仍是环纹）、小幅度 SH 方向项（整体增亮）、旋转法线 TBN 90°（仍为环纹）。

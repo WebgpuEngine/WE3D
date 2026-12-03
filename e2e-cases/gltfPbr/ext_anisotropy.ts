@@ -51,3 +51,11 @@ const gltf = await createGLTFModel({
 });
 window.gltf = gltf;
 await scene.add(gltf);
+
+// P-01A 参考状态：与 example 同步启用法线 UV 转置。
+for (const material of window.gltf.modelRes.material.values()) {
+    const description = material.inputValues?.description;
+    if (!description?.normalTexture) continue;
+    description.normalUvSwizzle = true;
+    material.writeUniformBuffer();
+}

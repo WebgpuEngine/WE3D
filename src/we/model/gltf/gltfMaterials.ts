@@ -59,6 +59,11 @@ export async function initMaterials(scope: GLTFModel) {
                         format,
                     })) as Texture;
                 };
+                const anisotropyTexture =
+                    (
+                        description.extensions['KHR_materials_anisotropy'] as
+                            { anisotropyTexture?: { index: number } | null } | undefined
+                    )?.anisotropyTexture ?? null;
                 const textures = {
                     baseColor: await loadTexture(
                         description.pbrMetallicRoughness.baseColorTexture,
@@ -71,6 +76,7 @@ export async function initMaterials(scope: GLTFModel) {
                     normal: await loadTexture(description.normalTexture, 'rgba8unorm'),
                     occlusion: await loadTexture(description.occlusionTexture, 'rgba8unorm'),
                     emissive: await loadTexture(description.emissiveTexture, 'rgba8unorm-srgb'),
+                    anisotropy: await loadTexture(anisotropyTexture, 'rgba8unorm'),
                 };
                 scope.modelRes.material.set(
                     materialIndex,
