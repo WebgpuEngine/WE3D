@@ -237,6 +237,10 @@
 - 规则化后数值路径与此前 mode=22 完全等价，故 `gltfPbr-ext-anisotropy.png` 基线无需再更新。
 - **人工浏览器验证**：用户确认规则化方案成立，球面细纹与端面均正确。
 
-### 遗留（独立立项）
+### 遗留（独立立项，非本方案范畴）
 
-用户复核指出「球面各向异性不明显、不连续」，归 `P-01` 子问题 B（BRDF / IBL 各向异性形态）。按调试纪律，须先对照官方 `KHR_materials_anisotropy` README 与 `glTF-Sample-Renderer` 的 bentNormal / PMREM 策略，不得用参数拼凑解决。
+用户复核指出球面各向异性「应该是连续的光条，现状是三个点状的光斑形成的」，归 `P-01` 子问题 B（BRDF / IBL 各向异性形态）。
+
+根因已在 `P-01-anisotropy.md` §4 B 定位：`gltfPBR.fs.wgsl` IBL 分支的**三点反射采样平均**（P-01A 时期自创 hack）在 prefiltered cubemap 上取三个离散方向，形成三个点状光斑；官方 `glTF-Sample-Renderer` 用 bentNormal 单次采样表达各向异性。修正须按官方实现替换，不得调参拼凑。
+
+**本文件（P-01B）的细致度 / UV 缩放问题已解决并收口**，不再承载各向异性 BRDF 形态问题。

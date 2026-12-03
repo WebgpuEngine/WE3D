@@ -63,8 +63,8 @@ type T_GltfPbrUniformViews = {
     clearcoat: Float32Array; // [factor, roughness, normalScale, 0]
     sheen: Float32Array; // [colorR, colorG, colorB, roughness]
     iridescence: Float32Array; // [factor, ior, thicknessMin, thicknessMax]
-    anisotropy: Float32Array; // [strength, rotation, 0, 0]
-    transmission: Float32Array; // [factor, 0, 0, 0]
+    anisotropy: Float32Array; // [strength, rotation, anisotropyTexture 启用, 0(保留)]
+    transmission: Float32Array; // [transmissionFactor, 透射背景可用, IBL 强度, 0(保留)]
     volume: Float32Array; // [thickness, attenuationDistance, 0, 0]
     volumeColor: Float32Array; // [r, g, b, 0]
     // S2-C1：每纹理 2×vec4f = [offset.xy, scale.xy] + [cos, sin, texCoord, scale/strength]
@@ -321,8 +321,10 @@ export class GltfPBRMaterial extends BaseMaterial {
             .transmissionBackground
             ? 1
             : 0;
+        // IBL 强度：场景可配置，默认 1×（对齐官方 u_EnvIntensity 口径）。
+        // 注：该值暂借 transmission.z 通道透传；后续按 IV_IBL.intensity 正规化为场景级参数。
         views.transmission[2] =
-            (this.scene as I_SceneWithTransmissionBackground).gltfPbrIblIntensity ?? 8;
+            (this.scene as I_SceneWithTransmissionBackground).gltfPbrIblIntensity ?? 1;
         views.transmission[3] = 0;
         views.volume[0] = volumeBlock?.thicknessFactor ?? 0;
         views.volume[1] = volumeBlock?.attenuationDistance ?? 0;

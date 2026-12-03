@@ -40,7 +40,55 @@ WE3D 已在 `RFC-01` 位表中登记该 lobe 并接入 shader，但复核证明�
 - 用户最新反馈：截面能看到各向异性，但光亮感过于突出，像「螺纹」；希望接近 Babylon 那种「一个面」的各向异性，而不是截面上的窄亮带。
 - 结论：SH 主方向高光瓣与 `anisoIblFactor` 已移除，可见分界线已消除；当前仅保留平滑的 `iblRoughness` 方向调制。
 - 待办：按规范核对 `gltfPbrAnisotropicD`、`anisotropyStrength/Texture` 与 split-sum 的角色，明确「直接光」与「IBL」各自应负责哪部分方向性。
-- **2026-12-03 新增用户反馈（规则化改造后人工复核）**：「球面的各向异性不明显，不连续」。这是本子问题的当前待办，**不属 P-01B 的 sampler/UV 修正**；按 `../备忘录-glTF规则化与调试纪律.md`，须先对照官方 `KHR_materials_anisotropy` README 与 `glTF-Sample-Renderer` 的 bentNormal / PMREM 采样策略定位，禁止调参拼凑。
+- **2026-12-03 用户反馈（规则化改造后人工复核）**：先是「球面的各向异性不明显，不连续」，进一步明确为「应该是连续的光条，现状是三个点状的光斑形成的」。
+- **根因已定位（2026-12-03，只读代码对照，未改代码）**：`gltfPBR.fs.wgsl` IBL 分支保留了 P-01A 时期自创的**三点反射采样平均**——`spread=anisotropyStrength*1.5`（本资产 0.5→0.75），沿 `tbn[0]` 取 `R`、`R±T*spread` 三个**离散方向**各采一次 prefiltered cubemap 再平均。三个离散采样点之间无插值，在 IBL 高光源上就表现为三个点状光斑，而非连续光条；间距由 magic number `1.5` 决定。
+- **官方实现对照（O3 `glTF-Sample-Renderer 1.1.0` `ibl.glsl:getIBLRadianceAnisotropy()`，O2 README IBL 章节）**：只采**一次** prefiltered，靠 **bentNormal** 弯曲法线表达各向异性——`anisotropicTangent=cross(dir,v)`、`anisotropicNormal=cross(tangent,dir)`、`bendFactor=1-anisotropy*(1-roughness)`、`bentNormal=mix(anisotropicNormal,n,bendFactor^4)`、`reflection=reflect(-v,bentNormal)`。lod 由 `roughness` 决定；各向异性不由「方向相关粗糙度」表达。README 另说明如需更准，应沿 `anisotropicT` 按 α_t 布**连续**的更多采样点，而非三个大间距离散点。
+- 我方另有偏离：`iblRoughness` 用 `alignment=abs(dot(tangentProj,viewProj))` 混 α_t/α_b 做方向相关粗糙度，官方无此项。
+- **修正方向**：按官方实现替换三点采样为 bentNormal 单次采样（规则化），**不通过调 `spread`、增减采样点数、提高强度等参数拼凑出连续光条**。按 `../备忘录-glTF规则化与调试纪律.md`，实施时须单变量、结果说明、人工浏览器验证、收口全部回退调试参数。
+- 该问题**不属 P-01B 的 sampler/UV 修正**，为独立子问题。
+
+#### 步骤① bentNormal 单次采样（2026-12-03，调试期实验态）
+
+- 单变量替换：删除 IBL 三点反射平均与自创 `iblRoughness` 方向调制，按官方 `getIBLRadianceAnisotropy()` 用 bentNormal 单次 PMREM 采样（传 `tbn[1]`=anisotropicB）、lod 用 `roughness`；直接光 `gltfPbrAnisotropicD` 未动。
+- `npm run test:browser` 92 项通过。
+- **人工浏览器验证结果（用户）**：「基本是 A（变成连续光条，正确），但有些夸张（尤其是端面）」——三点光斑问题解决，**遗留「夸张」待定位**。
+
+#### 「夸张」的只读定位（未改代码）
+
+对照 O3 `ibl.glsl` / `brdf_ibl` 链路，我方有**两处非官方放大**：
+
+1. **IBL 强度 ×8**：`GltfPBRMaterial.ts:324-325` 把 `gltfPbrIblIntensity ?? 8` 写入 `transmission.z`，`gltfPBR.fs.wgsl:263` 用它乘 `specularIbl`。官方 `ibl.glsl:getSpecularSample()` 只乘 `u_EnvIntensity`（默认 1），无 8×。这是 P-01 §6 已记录的「S2-E1 为补偿 SDK 的 IBL 色彩」自创系数，会把 bentNormal 拉伸后的高光整体放大 8 倍——**最可能是「夸张」主因**，尤其端面正对 IBL 高光源时。
+2. **envBRDF 公式不同**：我方 `gltfPbrEnvBRDF(F, envBRDF) = F*envBRDF.x + envBRDF.y`（`brdf_ibl.wgsl`），官方 `getIBLGGXFresnel()` 用 Fdez-Aguera 多重散射版（`FssEss + FmsEms`，含 `F_avg`、`Ems` 项）。这项影响能量守恒，也可能让高光过亮。
+
+另有**官方未用的方向参数**：官方 `tangentRoughness = mix(roughness, 1, anisotropy²)` 在 `getIBLRadianceAnisotropy()` 内计算后**并未使用**（lod 仍用 `roughness`），我方亦未引入，此项不构成差异。
+
+按调试纪律，「夸张」应通过**核对这两个非官方项的规范依据**解决，不通过调小强度系数去凑视觉。
+
+#### 步骤② IBL 强度 8→1（2026-12-03，调试期实验态）
+
+- 单变量：`GltfPBRMaterial.ts` 默认 `gltfPbrIblIntensity ?? 8` → `?? 1`；bentNormal、envBRDF、examples/e2e 未动。
+- 前置确认：`setupExtScene()` 与 e2e `ext_anisotropy.ts` 都不显式设置该字段，故扩展用例确实从 8× 变 1×；基础 MR / legacy / ibl_gltfPbr 用例本就显式设 1×，不受影响。
+- `npm run test:browser` 92 项通过。
+- **人工浏览器验证结果（用户）**：「不夸张了但整体太暗」——证实 ×8 是夸张主因，但 SDK 的 IBL 本身偏暗；用户要求**增加 IBL 初始化调整参数，通过 uniform 或其他方式正规透传**，不接受把系数写死或靠调参凑视觉。
+
+#### IBL 强度参数链路审计（只读）
+
+- `IV_IBL`（`src/we/core/ibl/ibl.ts:14-54`）**无 intensity 字段**；`init()` 只读 `enable / use_ibl / dfgLutUrl / shAlreadyPreMultiplyConst`。
+- 现状 `gltfPbrIblIntensity` 是 `GltfPBRMaterial.ts:37-40` 的**文件内私有 interface** + `(scene as any)` 赋值（5 处），写入 `views.transmission[2]`，shader 用 `pbr.transmission.z` 乘 `specularIbl`。这既不是公共 API，也污染了 `transmission` vec4 的语义（x=factor / y=背景标志 / z=IBL 强度 / w=保留）。
+- `st_ibl_one`（`graphic/ibl/ibl_fn.wgsl:2-9`）是 group(3) 场景级 storage，头部 5 标量，TS 侧 `ibl.ts:167` buffer 与之按字节对齐；`src/we/index.ts:164` 已导出 `IV_IBL`。
+- **规则化落点**：强度属于场景级 IBL 属性，应加入 `IV_IBL.intensity` → `st_ibl_one.intensity`，由所有 FS 从 `u_ibl_base_info.intensity` 读取；不应塞进每材质 416B uniform。给 `IV_IBL` 加字段不产生新导出符号，`check:exports` 无需刷新基线。
+- 附带发现（非官方经验系数，需一并复核）：`ext_helper.ts:61` 与 e2e `ext_anisotropy.ts:39` 对 sky 环境 SH 做 `.map(v => v*4)`，与 8× 属同类手工增亮，仓库无解释其成因的文档。
+- 另有结构漂移：`graphic/ibl/struct_ibl.wgsl:26-32`（已弃用、include.ts 注释掉）缺 `mip_level`，与生效的 `ibl_fn.wgsl` 不一致；若改 `st_ibl_one` 须同步，否则日后启用即字节错位。
+
+#### 本轮收口决定（2026-12-03，用户拍板）
+
+- `IV_IBL.intensity` 正规化参数方案**暂不实施**。
+- **保留**两项规则化修正作为正式实现：
+  1. bentNormal 单次 PMREM 采样（替换三点反射平均 hack 与自创 `iblRoughness` 方向调制）——人工验证「基本是 A（连续光条，正确）」。
+  2. IBL 强度默认 **1×**（对齐官方 `u_EnvIntensity` 口径，去掉自创 8×）——人工验证「不夸张了但整体太暗」。
+- 代码内调试期字样已改为正式注释；`transmission.z` 借用的临时性已在 TS/WGSL 注释中标明。
+- **遗留待办**：SDK 的 sky IBL 在 1× 下整体偏暗。后续按 `IV_IBL.intensity` 加入场景级初始化参数并经 `u_ibl_base_info.intensity` 正规透传，届时再定各用例配置值；**不通过调回 8× 或调参凑视觉解决**。
+- 同时待复核的非官方经验系数：`ext_helper.ts:61` / e2e `ext_anisotropy.ts:39` 对 sky SH 的 `.map(v => v*4)`，仓库无成因说明。
 
 ### C · 颜色（按用户决定关闭：不改动）
 

@@ -50,7 +50,7 @@ struct st_gltfPbr_Uniform {
     sheen : vec4f,             // rgb=sheenColorFactor, a=roughness
     iridescence : vec4f,       // x=factor, y=ior, z=thicknessMin, w=thicknessMax
     anisotropy : vec4f,        // x=strength, y=rotation(弧度), z=anisotropyTexture 启用, w=保留
-    transmission : vec4f,      // x=factor
+    transmission : vec4f,      // x=transmissionFactor, y=透射背景可用, z=IBL 强度, w=保留
     volume : vec4f,            // x=thicknessFactor, y=attenuationDistance(0=+∞)
     volumeColor : vec4f,       // rgb=attenuationColor
 
@@ -237,37 +237,29 @@ fn gltfPbrLight(
         } else {
             ambientIbl = get_diffuse_from_ibl(normal, albedo, ao, sh);
         }
-        // 方向相关粗糙度 + 切线两侧反射采样保留端面各向异性；不叠加 SH 高光瓣或强度因子，避免高光圈。
-        var iblRoughness = roughness;
+        // 依据官方 glTF-Sample-Renderer 1.1.0 ibl.glsl:getIBLRadianceAnisotropy()：
+        // bentNormal 单次 PMREM 采样表达各向异性，lod 由 roughness 决定。
+        // 不做方向相关粗糙度，也不做离散多点反射平均（离散采样会形成点状光斑而非连续光条）。
+        var reflection = reflect(-wo, normal);
         if (gltfPbrHasFeature(V_BIT_ANISOTROPY)) {
-            let tangentProj = normalize(tbn[0] - normal * dot(normal, tbn[0]));
-            let viewProj = normalize(wo - normal * dot(normal, wo));
-            let alignment = abs(dot(tangentProj, viewProj));
-            iblRoughness = clamp(
-                mix(
-                    sqrt(max(anisoAlphas.y, 0.0001)),
-                    sqrt(max(anisoAlphas.x, 0.0001)),
-                    alignment),
-                0.02, 1.0);
+            let anisotropy = pbr.anisotropy.x;
+            // 官方调用处传 anisotropicB（= tbn[1]），不是 tangent。
+            let anisotropicB = tbn[1];
+            let anisotropicTangent = cross(anisotropicB, wo);
+            let anisotropicNormal = cross(anisotropicTangent, anisotropicB);
+            let bendFactor = 1.0 - anisotropy * (1.0 - roughness);
+            let bendFactor2 = bendFactor * bendFactor;
+            let bendFactor4 = bendFactor2 * bendFactor2;
+            let bentNormal = normalize(mix(anisotropicNormal, normal, bendFactor4));
+            reflection = normalize(reflect(-wo, bentNormal));
         }
-        let Fibl = fresnelSchlickRoughness(NdotV, F0, iblRoughness);
-        let R = reflect(-wo, normal);
-        let mipLevel = iblRoughness * f32(u_ibl_base_info.mip_level);
-        var prefiltered = textureSampleLevel(
-            u_ibl_prefiltered, u_sampler_ibl_prefiltered, R, mipLevel).rgb;
-        if (gltfPbrHasFeature(V_BIT_ANISOTROPY)) {
-            let spread = pbr.anisotropy.x * 1.5;
-            let rPlus = normalize(R + tbn[0] * spread);
-            let rMinus = normalize(R - tbn[0] * spread);
-            let plus = textureSampleLevel(
-                u_ibl_prefiltered, u_sampler_ibl_prefiltered, rPlus, mipLevel).rgb;
-            let minus = textureSampleLevel(
-                u_ibl_prefiltered, u_sampler_ibl_prefiltered, rMinus, mipLevel).rgb;
-            prefiltered = (prefiltered + plus + minus) / 3.0;
-        }
+        let Fibl = fresnelSchlickRoughness(NdotV, F0, roughness);
+        let mipLevel = roughness * f32(u_ibl_base_info.mip_level);
+        let prefiltered = textureSampleLevel(
+            u_ibl_prefiltered, u_sampler_ibl_prefiltered, reflection, mipLevel).rgb;
         let envBRDF = textureSample(
-            u_ibl_dfg_lut, u_sampler_ibl_dfg_lut, vec2f(max(NdotV, 0.0), iblRoughness)).rg;
-        // S2-E1：官方 Compare* 资产多为全金属，需提高环境反射强度才能在 SDK 的 IBL 下呈现官网色彩。
+            u_ibl_dfg_lut, u_sampler_ibl_dfg_lut, vec2f(max(NdotV, 0.0), roughness)).rg;
+        // transmission.z = IBL 强度（场景可配置，默认 1×，对齐官方 u_EnvIntensity 口径）。
         specularIbl = prefiltered * gltfPbrEnvBRDF(Fibl, envBRDF) * pbr.transmission.z;
         ambientIbl = gltfPbrIblDiffuse(Fibl, metallic, ambientIbl);
     }
