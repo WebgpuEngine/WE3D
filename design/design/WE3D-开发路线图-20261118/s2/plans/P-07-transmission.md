@@ -1,45 +1,55 @@
-# P-07 · KHR_materials_transmission 透射修正方案
+# P-07 · KHR_materials_transmission 实现方案
 
-> 来源：`S2-E1-E3-视觉复核修正方案.md` 逐项复核；用户判定 **P0，S2 必须实现**。
+> 状态：**待从头实现**（2026-12-04 起）。历史实验与视觉复核记录已归档至 `../_archive/`，不作为实现依据。
+> 依赖顺序：见 `../S2-工作方案.md` §S2-D「8 项扩展实现顺序」。
 
-## 1. 扩展意义
-
-`KHR_materials_transmission` 描述光穿过材质本体（玻璃、透明塑料）的折射透射，与 `alphaMode: BLEND` 的表面混合是不同物理过程：透射会折射并位移背后的场景，Alpha Blend 只是颜色混合。缺少它时，玻璃球只能退化为半透明贴纸，无法呈现官网的「Alpha Blend vs Transmission」对照。
-
-## 2. 官方参考（glTF 官网）
+## 1. 扩展定义与官方依据
 
 - 规范：`https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_materials_transmission/README.md`
-- 模型说明：`d:\tools\tom\weV02\public\models\gltf\base\extensions\CompareTransmission\README.md`
-- 官方截图：`d:\tools\tom\weV02\public\models\gltf\base\extensions\CompareTransmission\screenshot\screenshot_Large.jpg`
-- 本地基线：`d:\tools\tom\weV02\tests\e2e\baseline\examples.spec.ts-snapshots\gltf-ext-transmission.png`
+- 官方参考实现：`d:\tools\tom\gltf\glTF-Sample-Renderer\glTF-Sample-Renderer-1.1.0\source\Renderer\shaders\`（对应 GLSL 文件与函数）
+- 官方对照资产：`public/models/gltf/base/extensions/CompareTransmission/` + 官方截图 `screenshot_Large.jpg`
 
-官方截图特征：棋盘格铺满背景；两球中 Alpha Blend 球只是半透，Transmission 球透出明显折射位移的棋盘。
+## 2. 原理与数据流（编码前必填）
 
-## 3. 当前问题（记录在案）
+光学透射 BTDF，走独立 pass，baseColor 作 tint，不复用 alphaMode
 
-1. 初版：不透明暗球，与前面用例几乎同图；用户要求棋盘格背景与透明。
-2. 二次复核：棋盘格仍非全屏，透明完全不对，两球全白。
-3. 用户原话：「官网是透明的对比，2 个，我们的同前面，完全不对，图像基本没有改变」；「棋盘格不是全屏的，透明完全不对，全部是白色的」。
+| 项 | 内容 |
+| --- | --- |
+| 输入字段 | |
+| 数学公式 | |
+| 坐标系 / 单位 | |
+| 采样点与权重 | |
+| 退化保护 | |
+| 输出如何进入后续链路 | |
 
-## 4. 修正方案
+## 3. GLSL → WGSL 逐行对照（编码前必填）
 
-1. C-02 已完成：满屏棋盘格背板与背景纹理。
-2. C-03 已落地 MVP：`transmission.y` 门控 + group(2) binding12/13 背景采样 + `refract()` UV 偏移；当前右球已透出棋盘格。
-3. 继续核对：`transmissionFactor` 与 Fresnel 的关系、Alpha Blend 球与 Transmission 球的差异是否来自正确的物理路径；明确 MVP 与完整多物体透射 pass 的差距。
-4. 清理画面中部模型自带的小块棋盘背板叠层。
-5. 局部重建该用例基线并人工复核。
+官方入口：pbr.frag 独立 transmission pass；refract(-V,N,1/ior)
 
-## 5. 验收标准
+| 官方 GLSL | 拟写 WGSL | 偏离说明 |
+| --- | --- | --- |
+| | | |
 
-- 棋盘格铺满整个视口，无中间叠层。
-- 两球呈现官方「Alpha Blend vs Transmission」的可辨差异；透射球可见棋盘背景与折射位移。
-- 与 `screenshot_Large.jpg` 并排目视对照，用户确认透明正确。
-- 未提供透射背景的既有材质零变化。
+## 4. 数据契约
 
-## 6. 依赖 / 风险
+- handler：`gltfExtensionHandlers.ts` 注册，feature id / dependencies
+- description 字段 / uniform 槽位：
+- feature 位与门控：
 
-- 依赖 C-02 / C-03；当前为场景背景纹理 MVP，不是完整独立透射 pass，需主线复核确认口径。
+## 5. 实现步骤
 
-## 修正工作流（示例先行 → e2e → 基线）
+1. 原理与对照表经用户确认
+2. handler + parser 数据契约
+3. lobe WGSL + uniform 写入
+4. examples 人工验证 → e2e 同步 → 局部基线
 
-本项修正必须先在 `examples/gltfPbr/` 对应示例页面用浏览器确认视觉正确，再同步修正 `e2e-cases/` 对应用例，最后局部重建该用例 GPU 基线并人工复核。完整流程见 `../S2-E1-E3-视觉复核修正方案.md` §七。
+## 6. 验收标准
+
+- 官方对照模型与截图一致（用户人工确认）
+- `test:browser` 通过；`npm run ci` 全绿（提交时）
+- 不影响其他扩展用例
+
+## 7. 依赖 / 风险
+
+- 依赖：硬依赖 ior（折射 eta）；优先于 volume（volume 唯一硬依赖本项）
+- 被依赖：被 volume（硬依赖）
