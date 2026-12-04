@@ -39,19 +39,27 @@ fn gltfPbrAnisotropyFrame(
     direction : vec2f,
     rotation : f32) -> mat3x3f
 {
-    var tbn = getTBN_ForNormalMap(geometricNormal, worldPosition, uv);
+    let N = normalize(geometricNormal);
     let rawT = vertexTangent.xyz;
-    if (dot(rawT, rawT) > 0.25) {
-        let t0 = normalize(rawT - geometricNormal * dot(geometricNormal, rawT));
-        let handedness = select(1.0, -1.0, vertexTangent.w < 0.0);
-        tbn = mat3x3f(t0, normalize(cross(geometricNormal, t0)) * handedness, geometricNormal);
+    var baseTangent = rawT - N * dot(N, rawT);
+    var handedness = select(1.0, -1.0, vertexTangent.w < 0.0);
+    if (dot(baseTangent, baseTangent) < 1e-6) {
+        // 无顶点 TANGENT 时不用屏幕空间 UV 导数：球顶处 dpdx/dpdy 退化会 normalize(0)。
+        // 也不能用 cross(Y,N)：那是球面经度方向，各向异性高光沿它拉伸会绕球形成弧/环。
+        // 用固定世界轴投影，高光被拉成直带，且在该轴退化时切到另一轴。
+        baseTangent = vec3f(1.0, 0.0, 0.0) - N * N.x;
+        if (dot(baseTangent, baseTangent) < 1e-6) {
+            baseTangent = vec3f(0.0, 0.0, 1.0) - N * N.z;
+        }
+        handedness = 1.0;
     }
+    baseTangent = normalize(baseTangent);
     let dir = gltfPbrRotateAnisotropyDirection(direction, rotation);
-    var t = tbn[0] * dir.x + tbn[1] * dir.y;
-    if (dot(t, t) < 0.0001) {
-        t = tbn[0];
+    var tangent = baseTangent * dir.x + cross(N, baseTangent) * dir.y * handedness;
+    if (dot(tangent, tangent) < 1e-6) {
+        tangent = baseTangent;
     }
     // 切线基固定在几何法线切平面，避免法线贴图的环纹扰动把各向异性方向卷成同心纹。
-    t = normalize(t - geometricNormal * dot(geometricNormal, t));
-    return mat3x3f(t, normalize(cross(geometricNormal, t)), geometricNormal);
+    tangent = normalize(tangent - N * dot(N, tangent));
+    return mat3x3f(tangent, normalize(cross(N, tangent)) * handedness, N);
 }

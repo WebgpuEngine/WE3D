@@ -187,6 +187,13 @@ describe('ShaderRegister shader 合成', () => {
             expect(code).toContain('specularIor');
         });
 
+        it('anisotropy 切线基用固定世界轴投影，避免 UV 奇异与绕球光环', () => {
+            const code = WGSL_Include['function/brdf/lobe_anisotropy.wgsl'];
+            expect(code).not.toContain('getTBN_ForNormalMap');
+            expect(code).toContain('vec3f(1.0, 0.0, 0.0) - N * N.x');
+            expect(code).not.toContain('cross(vec3f(0.0, 1.0, 0.0), N)');
+        });
+
         it('两个 G 在 roughness=0.5 / NdotV=NdotL=0.5 时数值不同（有意偏离，不以 legacy 为验收）', () => {
             const ndotv = 0.5;
             const ndowl = 0.5;

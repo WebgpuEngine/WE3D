@@ -3,6 +3,7 @@ import {
     CubeTextureMaterial,
     GltfPBRMaterial,
     IBL,
+    E_ToneMappingType,
     IV_MeshEntity,
     IV_Scene,
     Mesh,
@@ -28,6 +29,7 @@ const scene = await initScene({
         canvas: 'render',
         backgroudColor: [0, 0, 0, 0],
         renderMode: 'forwardRender',
+        toneMapping: E_ToneMappingType.linear,
     } as IV_Scene,
 });
 window.scene = scene;

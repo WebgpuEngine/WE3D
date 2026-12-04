@@ -259,7 +259,7 @@ fn gltfPbrLight(
             u_ibl_prefiltered, u_sampler_ibl_prefiltered, reflection, mipLevel).rgb;
         let envBRDF = textureSample(
             u_ibl_dfg_lut, u_sampler_ibl_dfg_lut, vec2f(max(NdotV, 0.0), roughness)).rg;
-        // transmission.z = IBL 强度（场景可配置，当前默认 4× 为临时补偿，须分析偏暗根因后改正）。
+        // transmission.z = IBL 强度（场景可配置，默认 1×，对齐官方 u_EnvIntensity 口径）。
         specularIbl = prefiltered * gltfPbrEnvBRDF(Fibl, envBRDF) * pbr.transmission.z;
         ambientIbl = gltfPbrIblDiffuse(Fibl, metallic, ambientIbl);
     }

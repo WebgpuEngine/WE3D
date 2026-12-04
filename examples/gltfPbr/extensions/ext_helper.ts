@@ -1,6 +1,7 @@
 import {
     PerspectiveCamera,
     IV_Scene,
+    E_ToneMappingType,
     initScene,
     IBL,
     createGLTFModel,
@@ -25,8 +26,12 @@ declare global {
  * 与官网 Babylon.js Sandbox 截图采用同一模型，避免程序化单球无法体现扩展差异。
  */
 export async function setupExtScene(modelName: string): Promise<void> {
-    // ACES 会把线性 1.0 映射到约 0.8，需提高清屏值使最终背景为纯白
-    const input: IV_Scene = { canvas: 'render', backgroudColor: [8, 8, 8, 1] };
+    // 单变量实验：关闭 ACES tone mapping（linear 直通），验证暗色是否来自 tone mapping。
+    const input: IV_Scene = {
+        canvas: 'render',
+        backgroudColor: [8, 8, 8, 1],
+        toneMapping: E_ToneMappingType.linear,
+    };
     const scene = await initScene({ initConfig: input });
     window.scene = scene;
 
@@ -48,18 +53,20 @@ export async function setupExtScene(modelName: string): Promise<void> {
     const ibl = new IBL(scene, {
         enable: true,
         ibl: {
+            // IBL 单变量实验：统一换为 glTF 官方 Cannon_Exterior 环境（与 ibl_gltfPbr.html 一致），
+            // SH 取 sh.txt 原值，无 sky 专用的经验 ×4。
             sh: [
-                0.772506892681122, 0.805761814117432, 0.826407968997955,
-                0.566281080245972, 0.643625855445862, 0.765477001667023,
-                0.603802680969238, 0.618325650691986, 0.646403610706329,
-                -0.431413054466248, -0.449885576963425, -0.469383955001831,
-                -0.525620043277740, -0.525226473808289, -0.534777402877808,
-                0.679678678512573, 0.684036254882813, 0.701003313064575,
-                0.007316626608372, 0.010126577690244, 0.011194003745914,
-                -0.446555912494659, -0.447769910097122, -0.458203524351120,
-                -0.113710835576057, -0.104309730231762, -0.104107856750488,
-            ].map((v) => v * 4),
-            prefilteredCubeMap: '/IBL/sky/ktx1/output_ibl.ktx',
+                5.240066196, 5.505549601, 5.734149948,
+                -2.373175913, -2.574824063, -2.848303014,
+                -0.39215289, -0.382541975, -0.353363999,
+                -0.725764307, -0.824569222, -0.925501807,
+                0.573431954, 0.607077198, 0.647250103,
+                0.293642991, 0.314103387, 0.337435805,
+                -0.408072295, -0.424308603, -0.436259382,
+                0.129556656, 0.126047726, 0.107278611,
+                -0.446779229, -0.419273439, -0.422883258,
+            ],
+            prefilteredCubeMap: '/IBL/gltfOfficial/Cannon_Exterior/ktx1/output_ibl.ktx',
         },
         shAlreadyPreMultiplyConst: true,
     });

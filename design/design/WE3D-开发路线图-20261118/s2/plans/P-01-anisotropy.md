@@ -100,6 +100,105 @@ WE3D 已在 `RFC-01` 位表中登记该 lobe 并接入 shader，但复核证明�
   - 后续按 `IV_IBL.intensity` 正规化为场景级参数。
 - **这是带明确到期条件的临时项**，不是可接受终态；收口/提交时须在 commit message 中说明其临时性质。
 
+#### IBL 偏暗根因分析（2026-12-04，只读审计 + 用户复核纠正）
+
+用户提出「Babylon / glTF 官方都不暗、也没有亮度系数，4× 不合理」，并指出**`examples/gltfPbr/ibl_gltfPbr.html` 的 IBL 与光照都正常**——该示例用的是同一个 `PrefilteredCubemap` / 同一个 KTX 解析函数。
+
+**⚠️ 一次已废弃的错误假设（保留作复盘）**：曾怀疑 cmgen KTX1 `0x8C3A` 与 WebGPU `rg11b10ufloat` 位布局不匹配。经查证 `0x8C3A = GL_R11F_G11F_B10F`，与 WebGPU `rg11b10ufloat` 位布局一致；且正常示例共用同一解析路径，故**该假设错误，已废弃**。期间基于错误位序（把 R 当高 11 位、实际 WebGPU R 在低 11 位）算出的「G/B=3000」是解码脚本错误，不是资源错误。按调试纪律如实记录。
+
+**真正差异：IBL 环境资源本身的亮度量级不同**
+
+| 场景 | IBL 资源 | SH 第 0 系数（L00，环境平均辐照度） | 亮度 1× 表现 |
+| --- | --- | --- | --- |
+| `ibl_gltfPbr.ts`（**正常**） | `/IBL/gltfOfficial/Cannon_Exterior/`（glTF 官方环境） | **5.24 / 5.51 / 5.73**（量级 5） | 正常 |
+| `ext_helper.ts`（扩展用例，偏暗） | `/IBL/sky/ktx1/`（polyhaven golden_gate_hills） | **0.77 / 0.81 / 0.83**，用例再 ×4 → 3.1 | 偏暗 |
+
+- `Cannon_Exterior` 的 L00 约 **5.2**，`sky` 原始约 **0.8**，即使乘了用例里的经验 ×4 也只有 **3.1**，仍明显低于官方环境。这说明 1× 下的"暗"主要是**所选环境贴图本身辐照度低**，不是引擎采样 / TBN / 格式 bug。
+- `sky` 的 `.map(v => v*4)` 正是此前为缩小这个差距加的经验增亮，但系数不足以对齐官方环境。
+- 因此 4× 全局强度系数本质上是在**用材质侧乘子补偿某个环境的低曝光**——这是错误的建模：强度应属于 IBL 环境/场景层（官方 `u_EnvIntensity`），不应由每个 gltfPbr 材质乘。
+
+**仍待核实的规范差异（量级不足以解释 4×，但需修正）**：
+
+1. `brdf_ibl.wgsl:4-7` `gltfPbrEnvBRDF = F*envBRDF.x + envBRDF.y` 是旧版 split-sum；官方 `getIBLGGXFresnel()` 用 Fdez-Aguera 多重散射（`FssEss + FmsEms`），并应使用 multiscatter DFG LUT。仓库已有 `dfg_lut_multiscatter_128.hdr`，默认却加载普通 `dfg_lut_128.hdr`（`runtimeAssets.ts:36`）。
+2. 官方 `getDiffuseLight()` 从独立 Lambertian irradiance cubemap 采样；我方用 9 个 SH 三阶重建（`ibl_fn.wgsl:13-76`）。SH 丢高频但量级正常（sky 方向值 0.6–1.6），不是 4× 主因。
+
+**结论**：偏暗主因是 **sky 环境辐照度显著低于 glTF 官方环境**（L00 0.8 vs 5.2），属于环境资源选择/曝光问题，不是 WGSL 代码 bug。4× 是错误建模的临时补偿，应通过 IBL 级强度参数或改用官方环境解决。
+
+#### 官方 IBL + 1× 实测与最终定位（2026-12-04）
+
+**实验**：把 `examples/gltfPbr/` 下有 IBL 的 3 个文件（`ext_helper.ts`、`gltfPbr_basic_mr.ts`、`pbr_basic_mr_legacy.ts`）统一换为 `ibl_gltfPbr.html` 的官方 Cannon_Exterior 环境（SH 原值、无 ×4），并把 IBL 强度 4×→1×。`test:browser` 92 项通过。
+
+**用户人工复核**：「仍偏暗」。
+
+**只读诊断（playwright 读取两个页面运行时 uniform）**：
+
+| 项 | `ibl_gltfPbr.html`（用户确认正常） | `ext_anisotropy.html`（偏暗） |
+| --- | --- | --- |
+| SH 前 3 值 | `[5.240066196, 5.505549601, 5.734149948]` | **完全相同** |
+| buffer 内 SH（float32） | `[5.240066051, 5.505549431, 5.734149933]` | **完全相同** |
+| mipLevel | 5 | **5** |
+| prefilteredCubeMap | Cannon_Exterior | **Cannon_Exterior** |
+| filament_sh | true | **true** |
+
+→ **IBL 链路配置逐项一致**，排除 IBL 环境 / SH / mip / 格式作为差异源。
+
+**差异只在材质资产**：
+
+| 项 | `ibl_gltfPbr`（正常） | CompareAnisotropy（偏暗） |
+| --- | --- | --- |
+| baseColorFactor | `[1.0, 0.71, 0.29]` 亮金 | grooved `[1,1,1]`+纹理；spiral `[0.58, 0.27, 0.18]` 暗铜 |
+| metallicFactor | 0.91 | **1.0** |
+| roughnessFactor | 0.31 | grooved 1.0+纹理；spiral **0.1** |
+
+metallic=1 时 `F0 = albedo`（`brdf_metal_dielectric.wgsl`），spiral 的反射率就是资产自带的暗铜色 `[0.58,0.27,0.18]`，比亮金 F0 `[0.91,0.65,0.27]` 低约 40%。grooved 的 baseColorTexture 是资产自带纹理，同样偏暗。
+
+**最终结论**：
+- IBL / WGSL 采样链路**无代码 bug**；4× 补偿建立在"环境偏暗"的错误归因上，已取消。
+- "暗"来自**资产本身的 PBR 参数**（暗铜 baseColor + metallic=1），这与 P-01 子问题 C 一致——用户此前已明确决定「官方截图本身即铜金，不改颜色」。因此本项不作为待修 bug。
+- 若后续仍希望视觉上更接近 Babylon 的亮度感，应作为**资产/参考环境选择**问题处理，而不是改引擎强度系数或 WGSL。
+
+#### 全量复核：排除"扩展 shader 导致变暗"（2026-12-04）
+
+用户进一步指出「其他扩展示例也都非常暗，但 `ibl_gltfPbr.html`（无扩展）不暗，怀疑 gltfPBR 扩展 shader 有问题」。做了逐页只读诊断：
+
+**① featureMask 位检查（排除扩展分支误启用）**：
+- `ext_clearcoat` 前两个球 `maskLo=0x3`（仅 core.baseColorTexture + MR 纹理），**无任何扩展位**，`bitSpecular=false`、`bitIor=false`
+- `ext_anisotropy` 材质 `maskLo=0x90007 / 0x80004`，`bitAniso=true`，但 `bitSpecular=false`、`bitIor=false`
+- → F0 替换分支（`gltfPbrSpecularF0`）**不是**普遍变暗原因；无扩展位的球同样暗
+
+**② 材质参数对比（排除材质差异）**：
+- `gltfPbr_basic_mr` 实际 uniform `baseColorFactor=[1, 0.71, 0.29]`、`hasBaseTex=false`——与 `ibl_gltfPbr` 手工材质 `[1, 0.71, 0.29]` **完全相同**
+- 两者 IBL 参数也完全相同（见上表）
+- → 无扩展、同材质、同 IBL 的两个页面，不存在引擎参数差异
+
+**③ 物体中心像素采样（决定性证据）**：
+
+```
+ibl_gltfPbr.html:     63/60/22  44/53/20  55/56/21  154/124/50  87/77/29
+gltfPbr_basic_mr.html: 62/60/22  52/55/20  54/56/21  145/122/52  42/51/19
+```
+
+物体像素值在几个字节内一致——**`gltfPbr_basic_mr` 并不暗**，黑背景 `[0,0,0,1]` 造成视觉对比错觉。
+
+而 `ext_anisotropy.html` 中心采样 `[53/9/4]`、`[8/1/0]` 确实暗，但那是资产自带暗铜色（baseColor `[0.58,0.27,0.18]` + metallic=1 → F0=albedo）经光照后的结果，与 IBL / 扩展 shader 无关。
+
+**最终判定（已被后续人工验证推翻，见下节）**：
+- ~~gltfPBR 扩展 shader 无导致变暗的 bug；扩展页面"暗"是资产原色 + 白/黑背景对比共同作用，不是引擎缺陷~~
+
+#### tone mapping 收口（2026-12-04，用户人工验证最终结论）
+
+用户指出「其他扩展（KHR_materials_*）也都非常暗，而 `ibl_gltfPbr.html`（无扩展）不暗」，怀疑 gltfPBR 扩展 shader。按"逐个复核 + 选项"做单变量实验：
+
+- **实验**：把 `examples/gltfPbr/` 下全部 7 个 `initScene` 调用点加 `toneMapping: E_ToneMappingType.linear`，关闭 ACES（linear 直通输出，只做 sRGB 转换）。
+- **用户人工复核**：「**亮度正常了，问题就是 ACES**」。
+- **结论**：偏暗主因是 **ACES tone mapping**，不是 IBL 环境、SH、mip、KTX 格式、扩展 shader、材质参数或背景对比。此前"资产原色 / 背景对比错觉"的只读推断**被人工验证推翻**，已废弃。
+- **收口决定**：所有 gltfPbr 示例保留 `toneMapping: E_ToneMappingType.linear`（关闭 ACES）。IBL 强度维持 1×（官方口径），不恢复 4× 补偿。
+
+**遗留（需独立分析，非本次收口）**：
+- 为何 ACES 在此 SDK 中整体压暗，而 Babylon / glTF 官方渲染器不暗——须核对 ACES 实现参数（exposure、输入线性范围、是否有预曝光）与官方渲染器的 tone mapping 口径；**不得调参拼凑**。
+- 此前列出的 IBL 非官方近似（简版 split-sum DFG、SH 替代 irradiance cubemap）仍待规范核对，但已确认不是本次偏暗主因。
+- tone mapping 切换只改 examples 示例配置，未改引擎默认行为；e2e-cases 未同步（基线已按此前决定删除）。
+
 ### C · 颜色（按用户决定关闭：不改动）
 
 - 用户复核结论：仍为红铜色，没有变化。
@@ -117,7 +216,7 @@ WE3D 已在 `RFC-01` 位表中登记该 lobe 并接入 shader，但复核证明�
 
 ## 6. 依赖 / 风险
 
-- 依赖 C-01（GltfPBR IBL 生效）与 C-05（材质细节口径）；8× IBL 补偿可能使颜色过曝，需在扩展用例保持 8×、基础用例 4× 的配置下分别确认。
+- 依赖 C-01（GltfPBR IBL 生效）与 C-05（材质细节口径）；IBL 强度已统一为 1×（官方口径），示例关闭 ACES tone mapping，不再有 8×/4× 补偿。ACES 偏暗根因待独立分析。
 - 临时 SH 高光瓣已移除；当前 BRDF 只剩平滑 `iblRoughness` 方向调制，后续仍需在 B 子问题中重新设计。
 
 ## 修正工作流（示例先行 → e2e → 基线）

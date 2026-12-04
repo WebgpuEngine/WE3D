@@ -1,6 +1,7 @@
 import {
     PerspectiveCamera,
     IV_Scene,
+    E_ToneMappingType,
     initScene,
     IV_MeshEntity,
     Mesh,
@@ -23,6 +24,7 @@ declare global {
 const input: IV_Scene = {
     canvas: 'render',
     backgroudColor: [0, 0, 0, 1],
+    toneMapping: E_ToneMappingType.linear,
 };
 const scene = await initScene({ initConfig: input });
 window.scene = scene;

@@ -321,13 +321,10 @@ export class GltfPBRMaterial extends BaseMaterial {
             .transmissionBackground
             ? 1
             : 0;
-        // IBL 强度：场景可配置，默认 4×。
-        // ⚠️ TEMPORARY：4× 是「SDK 的 sky IBL 在规范 1× 下整体偏暗」的临时补偿，
-        // 不是最终正确值。必须分析偏暗根因（IBL 资源曝光 / SH 系数 / tone mapping 口径）
-        // 并改正到规范值，然后删除该补偿；不得把 4× 当作正式标定。
+        // IBL 强度：场景可配置，默认 1×（对齐官方 u_EnvIntensity 口径）。
         // 该值暂借 transmission.z 通道透传；后续按 IV_IBL.intensity 正规化为场景级参数。
         views.transmission[2] =
-            (this.scene as I_SceneWithTransmissionBackground).gltfPbrIblIntensity ?? 4;
+            (this.scene as I_SceneWithTransmissionBackground).gltfPbrIblIntensity ?? 1;
         views.transmission[3] = 0;
         views.volume[0] = volumeBlock?.thicknessFactor ?? 0;
         views.volume[1] = volumeBlock?.attenuationDistance ?? 0;
