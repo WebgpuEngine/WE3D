@@ -76,6 +76,10 @@ struct st_gltfPbr_Uniform {
     uvSpecularExtra : vec4f,
     uvSpecularColor : vec4f,
     uvSpecularColorExtra : vec4f,
+
+    // === P-07：KHR_materials_transmission 纹理的 T·R·S（32 B） ===
+    uvTransmission : vec4f,
+    uvTransmissionExtra : vec4f,
 };
 
 // S2-E1：透射背景快照，group(2) binding12/13，由 GltfPBRMaterial 注入同号 layout/bindGroup；
@@ -90,6 +94,9 @@ struct st_gltfPbr_Uniform {
 @group(2) @binding(17) var u_sampler_specular : sampler;
 @group(2) @binding(18) var u_texture_specularColor : texture_2d<f32>;
 @group(2) @binding(19) var u_sampler_specularColor : sampler;
+// P-07：transmissionTexture（R 线性，逐像素透射强度）。
+@group(2) @binding(20) var u_texture_transmission : texture_2d<f32>;
+@group(2) @binding(21) var u_sampler_transmission : sampler;
 
 const V_SPECULAR_TEXTURE_FLAG : u32 = 1u;
 const V_SPECULAR_COLOR_TEXTURE_FLAG : u32 = 2u;
@@ -155,7 +162,9 @@ fn gltfPbrLight(
     emissiveColor : vec3f,
     emissiveIntensity : vec3f,
     specularA : f32,
-    specularColorTex : vec3f) -> vec4f
+    specularColorTex : vec3f,
+    transmissionTex : f32,
+    applyTransmission : bool) -> vec4f
 {
     let pbr = u_gltfPbr_uniform;
     let wo = normalize(defaultCameraPosition - worldPosition);
@@ -247,8 +256,11 @@ fn gltfPbrLight(
             }
 
             // transmission：光学透射削减漫反射，baseColor 作 tint（不复用 alphaMode）。
-            if (gltfPbrHasFeature(V_BIT_TRANSMISSION)) {
-                let trans = gltfPbrTransmissionFactor(pbr.transmission.x, NdotV);
+            if (gltfPbrHasFeature(V_BIT_TRANSMISSION) && applyTransmission) {
+                // P-07：transmissionTexture.r 逐像素调制透射强度（logo 区域 r 低 → 更不透明）。
+                // 仅 blend pass（透射部分）削减漫反射；forward pass 画不透明 logo 不削减。
+                let trans = gltfPbrTransmissionFactor(
+                    pbr.transmission.x * transmissionTex, NdotV);
                 diffuse = diffuse * (1.0 - trans);
             }
 
@@ -262,8 +274,10 @@ fn gltfPbrLight(
                 layerContribution = layerContribution + sheenLobe * radiance * visibility;
             }
             // clearcoat：独立 GGX 层叠加在最上（clearcoat > sheen > base）。
+            // P-02 D5：F0 由「原始 ior」推导（非 specularColor 调制后的 f0Base）；ior 缺省 1.5 → 0.04，compat → 1。
             if (gltfPbrHasFeature(V_BIT_CLEARCOAT)) {
-                let cc = gltfPbrClearcoatBRDF(normal, wo, wi, pbr.clearcoat.y);
+                let clearcoatF0 = gltfPbrIorToF0(pbr.specularIor.y, pbr.specularIor.z);
+                let cc = gltfPbrClearcoatBRDF(normal, wo, wi, pbr.clearcoat.y, clearcoatF0);
                 layerContribution = layerContribution + vec3f(cc * pbr.clearcoat.x) * radiance * visibility;
             }
 
@@ -390,6 +404,15 @@ fn gltfPbrLight(
         specularColorTex = textureSample(u_texture_specularColor, u_sampler_specularColor, uvT).rgb;
     }
 
+    // P-07：transmissionTexture 的 R 通道逐像素调制 transmissionFactor（缺席恒 1）。
+    var transmissionTex = 1.0;
+    if (pbr.transmission.w > 0.5) {
+        let uvT = gltfPbrTransformUv(
+            gltfPbrSelectUv(uv, uv1, pbr.uvTransmissionExtra.z),
+            pbr.uvTransmission, pbr.uvTransmissionExtra);
+        transmissionTex = textureSample(u_texture_transmission, u_sampler_transmission, uvT).r;
+    }
+
     let geometricNormal = normalize(fsInput.normal);
     normal = geometricNormal;
 
@@ -437,22 +460,44 @@ fn gltfPbrLight(
         discard;
     }
 
+    // P-07 硬切拆分：t = factor × transmissionTexture.r；t < threshold 为不透明部分（logo），否则透明。
+    let transmissionT = pbr.transmission.x * transmissionTex;
+    let transmissionOpaquePart =
+        gltfPbrHasFeature(V_BIT_TRANSMISSION) && transmissionT < pbr.uvTransmissionExtra.w;
+
 #weStart
     #renderMode blend
-        if (materialColor.a >= 1.0) { discard; }
+        // 非 transmission 保持既有「只画半透像素」；transmission 只画透射部分（discard 不透明部分）。
+        if (!gltfPbrHasFeature(V_BIT_TRANSMISSION)) {
+            if (materialColor.a >= 1.0) { discard; }
+        } else if (transmissionOpaquePart) { discard; }
     #renderMode forward Msaa
-        if (materialColor.a < 1.0) { discard; }
+        // 非 transmission 保持既有「不画半透像素」；transmission 只画不透明部分（discard 透射部分）。
+        if (!gltfPbrHasFeature(V_BIT_TRANSMISSION)) {
+            if (materialColor.a < 1.0) { discard; }
+        } else if (!transmissionOpaquePart) { discard; }
 #weEnd
 
 #replace user_shader_code
 
 #weStart
-    #renderMode forward Msaa blend transmission
+    #renderMode forward Msaa
+        // 不透明 pass：不跑透射削减/背景 mix，只输出不透明部分（logo）。
         if (pbr.shadingModel == 0u) {
             materialColor = gltfPbrLight(
                 fsInput.worldPosition, normal, geometricNormal, uvA, fsInput.tangent, anisotropyDir,
                 albedo, metallic, roughness, ao, materialColor, emissiveRGB, emissiveIntensity,
-                specularA, specularColorTex);
+                specularA, specularColorTex, transmissionTex, false);
+        } else {
+            materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);
+        }
+    #renderMode blend transmission
+        // 透明 pass：跑透射削减与背景采样，透出已渲染的不透明场景。
+        if (pbr.shadingModel == 0u) {
+            materialColor = gltfPbrLight(
+                fsInput.worldPosition, normal, geometricNormal, uvA, fsInput.tangent, anisotropyDir,
+                albedo, metallic, roughness, ao, materialColor, emissiveRGB, emissiveIntensity,
+                specularA, specularColorTex, transmissionTex, true);
         } else {
             materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);
         }
@@ -466,11 +511,14 @@ fn gltfPbrLight(
 #weEnd
 
 #weStart
-    #renderMode forward Msaa blend transmission
+    #renderMode blend transmission
+        // 仅透明 pass 采样背景；forward pass 只画不透明 logo，不跑透射 mix。
         // transmission.y = 场景是否提供透射背景纹理；未提供时数值路径与批次 4 完全一致。
         if (gltfPbrHasFeature(V_BIT_TRANSMISSION) && pbr.transmission.y > 0.5) {
             let viewDir = normalize(defaultCameraPosition - fsInput.worldPosition);
-            let eta = 1.0 / max(pbr.specularIor.y, 1.0001);
+            // P-02 D1：compat(ior=0) 下 IOR=+∞，eta=1/ior→0；refract 返回 -normal（全折射沿法线入射）。
+            // 非 compat 保留 max(ior,1.0001) 防 ior=1 时除零与边界震荡。
+            let eta = select(1.0 / max(pbr.specularIor.y, 1.0001), 0.0, pbr.specularIor.z > 0.5);
             let refracted = refract(-viewDir, normal, eta);
             let exitWorld = fsInput.worldPosition + refracted * max(pbr.volume.x, 0.2);
             let clipPos = VP * vec4f(exitWorld, 1.0);
@@ -481,7 +529,7 @@ fn gltfPbrLight(
             if (gltfPbrHasFeature(V_BIT_VOLUME)) {
                 attenuation = gltfPbrVolumeAttenuation(pbr.volume.x, pbr.volume.y, pbr.volumeColor.rgb);
             }
-            let factor = clamp(pbr.transmission.x, 0.0, 1.0);
+            let factor = clamp(pbr.transmission.x * transmissionTex, 0.0, 1.0);
             materialColor = vec4f(mix(materialColor.rgb, background * attenuation, factor), 1.0);
         }
 #weEnd

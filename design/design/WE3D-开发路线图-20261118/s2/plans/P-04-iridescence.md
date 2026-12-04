@@ -1,4 +1,4 @@
-# P-05 · KHR_materials_iridescence 实现方案
+# P-04 · KHR_materials_iridescence 实现方案
 
 > 状态：**待从头实现**（2026-12-04 起）。历史实验与视觉复核记录已归档至 `../_archive/`，不作为实现依据。
 > 依赖顺序：见 `../S2-工作方案.md` §S2-D「8 项扩展实现顺序」。

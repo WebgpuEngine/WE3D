@@ -256,24 +256,6 @@ export abstract class EntityBundleMaterial extends BaseEntity {
     // 处理shader代码
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     // /**
-    //  * 获取st_output的代码，根据当前entity的locationInterpolate进行替换
-    //  * @returns string
-    //  */
-    // getSHT_st_output(): string {
-    //     let st_output = WGSL_st_output.toString();
-    //     if (this.locationInterpolate != undefined) {
-    //         for (let i in this.locationInterpolate) {
-    //             if (st_output.indexOf(i) == -1) {
-    //                 continue;
-    //             }
-    //             let location = this.locationInterpolate[i];
-    //             let replaceString = ` @interpolate(${location.type},${location.sampling}) ${i} `;
-    //             st_output = st_output.replace(i, replaceString);
-    //         }
-    //     }
-    //     return st_output;
-    // }
-    // /**
     //  * 格式化shader代码
     //  * @param template
     //  * @returns string
@@ -757,7 +739,6 @@ export abstract class EntityBundleMaterial extends BaseEntity {
             sht = 'entity.points';
         }
         const dc = this.generateOpacityDC(sht) as DrawCommand;
-        // this.cameraDC[UUID][E_renderPassName.forward].push(dc);
         this.renderPassArray[E_renderPassName.forward]!.push(dc);
     }
     /**
@@ -771,7 +752,6 @@ export abstract class EntityBundleMaterial extends BaseEntity {
             return;
         }
         //mesh VS 模板输出
-        // let vsCode = this.scene.shaderRegister.getAliasShaderName(sht);
         const vsCode = this.scene.shaderRegister.getAliasShaderName(
             sht,
             this.getUserCodeVS(),
@@ -797,7 +777,6 @@ export abstract class EntityBundleMaterial extends BaseEntity {
     createTransparent(sht: string = 'entity.mesh'): void {
         if (this.transparent === false) return;
         //材质的shader 模板输出，
-        // let vsCode = this.scene.shaderRegister.getAliasShaderName(sht);
         const vsCode = this.scene.shaderRegister.getAliasShaderName(
             sht,
             this.getUserCodeVS(),
@@ -813,9 +792,16 @@ export abstract class EntityBundleMaterial extends BaseEntity {
         //设置为透明
         valueDC.transparent = this.getBlend(); //材质的透明混合参数
         valueDC.label = 'TT mesh:' + this.Name || this.ID.toString();
-        // valueDC.label = this.ID.toString();
         const dcTT: DrawCommand = generateDrawCommandAndTrack(this, valueDC);
         this.renderPassArray[E_renderPassName.transparent]!.push(dcTT);
+
+        // P-07：transmission 追加 forward DC 画不透明部分（logo），TT DC 画透射部分，互补 discard。
+        const dualPass = this._material as unknown as { needDualPassOfTransmission?: boolean };
+        if (dualPass.needDualPassOfTransmission === true) {
+            const dcOpaque = this.generateOpacityDC(sht) as DrawCommand;
+            dcOpaque.label = 'transmission-opaque mesh:' + (this.Name || this.ID.toString());
+            this.renderPassArray[E_renderPassName.forward]!.push(dcOpaque);
+        }
     }
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     // 动态更新顶点数据和索引数据

@@ -29,7 +29,7 @@ export interface IV_GltfPBRMaterial extends IV_BaseMaterial {
     textures?: Partial<Record<T_GltfPbrTextureSlot, Texture>>;
 }
 
-/** 纹理槽：前 5 个核心槽 binding2..11；anisotropy 追加 binding14/15，specular 两槽追加 binding16..19。 */
+/** 纹理槽：前 5 个核心槽 binding2..11；anisotropy 追加 binding14/15，specular 两槽 binding16..19，transmission 追加 binding20/21。 */
 export type T_GltfPbrTextureSlot =
     | 'baseColor'
     | 'metallicRoughness'
@@ -38,7 +38,8 @@ export type T_GltfPbrTextureSlot =
     | 'emissive'
     | 'anisotropy'
     | 'specular'
-    | 'specularColor';
+    | 'specularColor'
+    | 'transmission';
 
 /** e2e 透射背景由场景注入；未注入时保持既有数值路径。 */
 interface I_SceneWithTransmissionBackground {
@@ -57,6 +58,7 @@ const V_GLTF_PBR_EXTRA_TEXTURE_SLOTS: readonly T_GltfPbrTextureSlot[] = [
     'anisotropy',
     'specular',
     'specularColor',
+    'transmission',
 ];
 
 type T_GltfPbrUniformViews = {
@@ -95,6 +97,8 @@ type T_GltfPbrUniformViews = {
     uvSpecularExtra: Float32Array;
     uvSpecularColor: Float32Array;
     uvSpecularColorExtra: Float32Array;
+    uvTransmission: Float32Array;
+    uvTransmissionExtra: Float32Array;
 };
 
 const V_ALPHA_MODE_CODE = { OPAQUE: 0, MASK: 1, BLEND: 2 } as const;
@@ -137,9 +141,12 @@ function writeUvTransformViews(
 export class GltfPBRMaterial extends BaseMaterial {
     declare inputValues: IV_GltfPBRMaterial;
 
-    /** 与 st_gltfPbr_Uniform 一一对应：core 80 B + 批 B 144 B + 纹理链 160 B + anisotropy UV 32 B + specular UV 64 B = 480 B。 */
-    uniformGPUBufferSize = 480;
+    /** 与 st_gltfPbr_Uniform 一一对应：core 80 B + 批 B 144 B + 纹理链 160 B + anisotropy UV 32 B + specular UV 64 B + transmission UV 32 B = 512 B。 */
+    uniformGPUBufferSize = 512;
     uniformArrayBufferViews!: T_GltfPbrUniformViews;
+
+    /** P-07：transmission 材质需在 transparent 之外追加一个 forward DC 画不透明部分（logo）。 */
+    needDualPassOfTransmission = false;
 
     /** 5 个纹理槽：缺席槽用默认纹理 + 默认采样器占位，保证 binding 布局稳定。 */
     private _textureSlots: Record<T_GltfPbrTextureSlot, Texture | undefined> = {
@@ -151,15 +158,21 @@ export class GltfPBRMaterial extends BaseMaterial {
         anisotropy: undefined,
         specular: undefined,
         specularColor: undefined,
+        transmission: undefined,
     };
 
     constructor(input: IV_GltfPBRMaterial) {
-        // RFC-04 D5：alphaMode 必须驱动 pipeline 选择；BaseMaterial 的 transparentMode 由规范化描述决定。
+        // RFC-04 D5：alphaMode 驱动 pipeline 选择；P-07：transmission>0 走透明队列。
+        // 透射材质必须在 transparent pass（不透明之后）绘制，blend 才能透出已渲染背景；
+        // MASK 的 alphaTest 仍不透明，仅 BLEND / transmission 进透明通道（与 §2.1 拆分方案一致）。
+        const transmissionBlock = input.description.extensions['KHR_materials_transmission'] as
+            { transmissionFactor?: number } | undefined;
+        const hasTransmission = (transmissionBlock?.transmissionFactor ?? 0) > 0;
         const transparentMode =
-            input.description.alphaMode === 'MASK'
-                ? 'alphaTest'
-                : input.description.alphaMode === 'BLEND'
-                  ? 'blend'
+            hasTransmission || input.description.alphaMode === 'BLEND'
+                ? 'blend'
+                : input.description.alphaMode === 'MASK'
+                  ? 'alphaTest'
                   : 'opaque';
         super({
             ...input,
@@ -171,6 +184,7 @@ export class GltfPBRMaterial extends BaseMaterial {
         });
         this.inputValues = input;
         this.kind = E_MaterialType.PBR;
+        this.needDualPassOfTransmission = hasTransmission;
         this.DoubleSided = input.description.doubleSided || input.doubleSided || false;
         this.shtOfMaterialType = {
             opacityForward: E_shaderRegisterAlianName['material.gltfPbr.forward'],
@@ -231,6 +245,8 @@ export class GltfPBRMaterial extends BaseMaterial {
             uvSpecularExtra: new Float32Array(cpuBuffer, offset + 432, 4),
             uvSpecularColor: new Float32Array(cpuBuffer, offset + 448, 4),
             uvSpecularColorExtra: new Float32Array(cpuBuffer, offset + 464, 4),
+            uvTransmission: new Float32Array(cpuBuffer, offset + 480, 4),
+            uvTransmissionExtra: new Float32Array(cpuBuffer, offset + 496, 4),
         };
     }
 
@@ -287,7 +303,8 @@ export class GltfPBRMaterial extends BaseMaterial {
               }
             | undefined;
         const transmissionBlock = ext['KHR_materials_transmission'] as
-            { transmissionFactor?: number } | undefined;
+            | { transmissionFactor?: number; transmissionTexture?: I_GltfTextureRef | null }
+            | undefined;
         const volumeBlock = ext['KHR_materials_volume'] as
             | {
                   thicknessFactor?: number;
@@ -354,7 +371,7 @@ export class GltfPBRMaterial extends BaseMaterial {
         // 该值暂借 transmission.z 通道透传；后续按 IV_IBL.intensity 正规化为场景级参数。
         views.transmission[2] =
             (this.scene as I_SceneWithTransmissionBackground).gltfPbrIblIntensity ?? 1;
-        views.transmission[3] = 0;
+        views.transmission[3] = transmissionBlock?.transmissionTexture ? 1 : 0;
         views.volume[0] = volumeBlock?.thicknessFactor ?? 0;
         views.volume[1] = volumeBlock?.attenuationDistance ?? 0;
         views.volume[2] = 0;
@@ -406,6 +423,13 @@ export class GltfPBRMaterial extends BaseMaterial {
             views.uvSpecularColorExtra,
             specularBlock?.specularColorTexture ?? null,
             1,
+        );
+        // P-07：transmissionTexture 的 R 通道做逐像素透射强度；extra.w 存硬切阈值 0.5（第一期）。
+        writeUvTransformViews(
+            views.uvTransmission,
+            views.uvTransmissionExtra,
+            transmissionBlock?.transmissionTexture ?? null,
+            0.5,
         );
 
         this.scene.pointers.updatePointerWriteTime(this.uniformPointer);

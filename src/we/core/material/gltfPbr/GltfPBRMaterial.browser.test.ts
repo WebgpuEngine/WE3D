@@ -6,7 +6,7 @@ import { GltfPBRMaterial } from './GltfPBRMaterial';
 
 function makeMaterial(description: I_NormalizedMaterialDescription) {
     const material = Object.create(GltfPBRMaterial.prototype) as GltfPBRMaterial;
-    const buffer = new ArrayBuffer(480);
+    const buffer = new ArrayBuffer(512);
     material.inputValues = { description };
     material.bindGroupNumber = 2;
     material.uniformPointer = {} as GltfPBRMaterial['uniformPointer'];
@@ -47,11 +47,28 @@ function makeMaterial(description: I_NormalizedMaterialDescription) {
         uvSpecularExtra: new Float32Array(buffer, 432, 4),
         uvSpecularColor: new Float32Array(buffer, 448, 4),
         uvSpecularColorExtra: new Float32Array(buffer, 464, 4),
+        uvTransmission: new Float32Array(buffer, 480, 4),
+        uvTransmissionExtra: new Float32Array(buffer, 496, 4),
     };
     return { material, buffer };
 }
 
 describe('S2-B3 · GltfPBRMaterial 规范化描述 → group(2) uniform', () => {
+    it('P-07：transmission>0 走透明队列（getTransparent=true），OPAQUE/MASK 不变', () => {
+        const transmissive = createDefaultGltfMaterialDescription();
+        transmissive.extensions['KHR_materials_transmission'] = { transmissionFactor: 1 };
+        const transmissiveMaterial = new GltfPBRMaterial({ description: transmissive });
+        expect(transmissiveMaterial.getTransparent()).toBe(true);
+        expect(transmissiveMaterial.needDualPassOfTransmission).toBe(true); // P-07：追加 forward DC 画 logo
+
+        const opaque = createDefaultGltfMaterialDescription();
+        expect(new GltfPBRMaterial({ description: opaque }).getTransparent()).toBe(false);
+
+        const masked = createDefaultGltfMaterialDescription();
+        masked.alphaMode = 'MASK';
+        expect(new GltfPBRMaterial({ description: masked }).getTransparent()).toBe(false);
+    });
+
     it('core MR 因子与 featureMask 按 st_gltfPbr_Uniform 布局写入', () => {
         const description = createDefaultGltfMaterialDescription();
         description.pbrMetallicRoughness.baseColorFactor = [0.8, 0.6, 0.4, 0.9];
@@ -190,6 +207,21 @@ describe('S2-B3 · GltfPBRMaterial 规范化描述 → group(2) uniform', () => 
         expect(f[slot(208)]).toBeCloseTo(0.4, 6);
         expect(f[slot(212)]).toBeCloseTo(0.5, 6);
         expect(f[slot(216)]).toBeCloseTo(0.6, 6);
+    });
+
+    it('P-02：ior 写入 specularIor.y/z 且 featureMask bit24 独立置位', () => {
+        const description = createDefaultGltfMaterialDescription();
+        description.extensions['KHR_materials_ior'] = { ior: 2.42, compatibilityMode: false };
+        description.featureMask = '0x0000000001000000'; // bit24 = ext.ior
+        const { material, buffer } = makeMaterial(description);
+        material.writeUniformBuffer();
+        const f = new Float32Array(buffer);
+        const u32 = new Uint32Array(buffer);
+        const slot = (byteOffset: number) => byteOffset / 4;
+        expect(f[slot(84)]).toBeCloseTo(2.42, 6); // specularIor.y = ior
+        expect(f[slot(88)]).toBeCloseTo(0, 6); // specularIor.z = compatibilityMode
+        expect(f[slot(92)]).toBe(0); // ior 无纹理：specularIor.w 纹理 flag 为 0
+        expect(u32[12] & (1 << 24)).toBe(1 << 24); // bit24 独立置位
     });
 
     it('P-01：两张 specular 纹理的存在 flag 与 T·R·S 写入 416..479', () => {

@@ -1,17 +1,17 @@
-# P-07 · KHR_materials_transmission 实现方案
+# P-03 · KHR_materials_sheen 实现方案
 
 > 状态：**待从头实现**（2026-12-04 起）。历史实验与视觉复核记录已归档至 `../_archive/`，不作为实现依据。
 > 依赖顺序：见 `../S2-工作方案.md` §S2-D「8 项扩展实现顺序」。
 
 ## 1. 扩展定义与官方依据
 
-- 规范：`https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_materials_transmission/README.md`
+- 规范：`https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_materials_sheen/README.md`
 - 官方参考实现：`d:\tools\tom\gltf\glTF-Sample-Renderer\glTF-Sample-Renderer-1.1.0\source\Renderer\shaders\`（对应 GLSL 文件与函数）
-- 官方对照资产：`public/models/gltf/base/extensions/CompareTransmission/` + 官方截图 `screenshot_Large.jpg`
+- 官方对照资产：`public/models/gltf/base/extensions/CompareSheen/` + 官方截图 `screenshot_Large.jpg`
 
 ## 2. 原理与数据流（编码前必填）
 
-光学透射 BTDF，走独立 pass，baseColor 作 tint，不复用 alphaMode
+Charlie 分布绒感 lobe，用于布料/织物
 
 | 项 | 内容 |
 | --- | --- |
@@ -24,7 +24,7 @@
 
 ## 3. GLSL → WGSL 逐行对照（编码前必填）
 
-官方入口：pbr.frag 独立 transmission pass；refract(-V,N,1/ior)
+官方入口：material_info.glsl: getSheenInfo；ibl.glsl: getIBLRadianceCharlie
 
 | 官方 GLSL | 拟写 WGSL | 偏离说明 |
 | --- | --- | --- |
@@ -51,5 +51,5 @@
 
 ## 7. 依赖 / 风险
 
-- 依赖：硬依赖 ior（折射 eta）；优先于 volume（volume 唯一硬依赖本项）
-- 被依赖：被 volume（硬依赖）
+- 依赖：无批 B 内部硬依赖；渲染层序 clearcoat > sheen > base
+- 被依赖：被无

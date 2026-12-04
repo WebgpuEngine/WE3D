@@ -47,7 +47,8 @@
         <h1>glTF PBR 示例目录</h1>
         <p class="note">
             本目录的示例程序与 <code>e2e-cases/</code> 中的 gltfPbr 用例一一对应。
-            8 项扩展按实施顺序重新编号（P-01～P-08），从 P-01 specular 开始从头实现；
+            8 项扩展按「先不透明、后透明」实施顺序编号（P-01～P-08）：不透明基础与 lobe 先行，
+            透射（P-06）与 ior 透明语义（P-07）随后，volume（P-08）最后；
             每项须先按 <code>WGSL编码硬性流程.md</code> 完成原理与 GLSL→WGSL 对照并经确认后才可编码。
         </p>
 
@@ -58,14 +59,14 @@
 
         <h2>扩展（KHR_materials_*）</h2>
         <ul>
-            <li><a href="./extensions/ext_specular.html">P-01 · specular（高光）— D1 先行</a></li>
-            <li><a href="./extensions/ext_ior.html">P-02 · ior（折射率）— D1 先行</a></li>
-            <li><a href="./extensions/ext_clearcoat.html">P-03 · clearcoat（清漆）— D2</a></li>
-            <li><a href="./extensions/ext_sheen.html">P-04 · sheen（绒感）— D2</a></li>
-            <li><a href="./extensions/ext_iridescence.html">P-05 · iridescence（薄膜干涉）— D2</a></li>
-            <li><a href="./extensions/ext_anisotropy.html">P-06 · anisotropy（各向异性）— D2</a></li>
-            <li><a href="./extensions/ext_transmission.html">P-07 · transmission（透射）— D3</a></li>
-            <li><a href="./extensions/ext_volume.html">P-08 · volume（体积衰减）— D4，依赖 P-07</a></li>
+            <li><a href="./extensions/ext_specular.html">P-01 · specular（高光）— D1，含 ior 的 F0/数据契约</a></li>
+            <li><a href="./extensions/ext_clearcoat.html">P-02 · clearcoat（清漆）— D2</a></li>
+            <li><a href="./extensions/ext_sheen.html">P-03 · sheen（绒感）— D2</a></li>
+            <li><a href="./extensions/ext_iridescence.html">P-04 · iridescence（薄膜干涉）— D2</a></li>
+            <li><a href="./extensions/ext_anisotropy.html">P-05 · anisotropy（各向异性）— D2</a></li>
+            <li><a href="./extensions/ext_transmission.html">P-06 · transmission（透射）— D3，ior 透明语义在此落地</a></li>
+            <li><a href="./extensions/ext_ior.html">P-07 · ior（折射率）— D3，透明链路验收</a></li>
+            <li><a href="./extensions/ext_volume.html">P-08 · volume（体积衰减）— D4，依赖 P-06</a></li>
         </ul>
 
         <h2>基础能力与纹理链</h2>
