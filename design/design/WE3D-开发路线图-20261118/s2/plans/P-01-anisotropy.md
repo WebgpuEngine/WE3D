@@ -199,6 +199,14 @@ gltfPbr_basic_mr.html: 62/60/22  52/55/20  54/56/21  145/122/52  42/51/19
 - 此前列出的 IBL 非官方近似（简版 split-sum DFG、SH 替代 irradiance cubemap）仍待规范核对，但已确认不是本次偏暗主因。
 - tone mapping 切换只改 examples 示例配置，未改引擎默认行为；e2e-cases 未同步（基线已按此前决定删除）。
 
+#### 最终配置收口（2026-12-04，用户人工验证）
+
+- **IBL 环境**：`examples/gltfPbr/` 下 4 个有 IBL 的示例全部改回 **sky**（`/IBL/sky/ktx1/`），SH 取 `hdrSH.txt` 原值，**不带**历史 `.map(v => v*4)` 经验增亮（该 ×4 属调试期 hack，按纪律不恢复）。`ibl_gltfPbr.ts` 的 skybox 路径同步改回 sky。
+- **最终三项配置**：sky IBL + `toneMapping: linear`（关闭 ACES）+ IBL 强度 **1×**。
+- **用户人工复核**：「亮度合适」——收口。
+- 至此 P-01 B（BRDF/IBL 形态）与 IBL 亮度问题收口：bentNormal 替代三点采样（连续光条）、ACES 关闭、IBL 回到 sky 原始配置、强度规范 1×。不再有 4× / 8× 补偿、SH ×4 经验增亮或任何调参拼凑。
+- 遗留（独立分析，非本次收口）：ACES 在此 SDK 中偏暗而 Babylon / 官方不暗的根因（须核对官方 tone mapping 口径）；简版 split-sum DFG 与 SH 替代 irradiance cubemap 的规范差异。
+
 ### C · 颜色（按用户决定关闭：不改动）
 
 - 用户复核结论：仍为红铜色，没有变化。
