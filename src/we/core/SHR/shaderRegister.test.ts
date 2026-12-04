@@ -174,8 +174,10 @@ describe('ShaderRegister shader 合成', () => {
                 expect(WGSL_Include[`function/brdf/${lobe}.wgsl`]).toBeDefined();
             }
             const code = sr.getAliasShaderName('material.gltfPbr.forward');
-            expect(code).toContain('fn gltfPbrSpecularF0');
+            expect(code).toContain('fn gltfPbrSpecularF0Base');
+            expect(code).toContain('fn gltfPbrSpecularFresnelSchlick');
             expect(code).toContain('fn gltfPbrIorToF0');
+            expect(code).toContain('fn gltfPbrIblGgxFresnel');
             expect(code).toContain('fn gltfPbrClearcoatBRDF');
             expect(code).toContain('fn gltfPbrSheenBRDF');
             expect(code).toContain('fn gltfPbrApplyIridescence');

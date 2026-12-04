@@ -47,25 +47,25 @@
         <h1>glTF PBR 示例目录</h1>
         <p class="note">
             本目录的示例程序与 <code>e2e-cases/</code> 中的 gltfPbr 用例一一对应。
-            9 项问题的修正流程：先在对应示例页面用浏览器确认视觉正确 → 再同步修正 e2e 用例 →
-            最后局部重建 GPU 基线并人工复核。
+            8 项扩展按实施顺序重新编号（P-01～P-08），从 P-01 specular 开始从头实现；
+            每项须先按 <code>WGSL编码硬性流程.md</code> 完成原理与 GLSL→WGSL 对照并经确认后才可编码。
         </p>
 
         <h2>IBL 验证</h2>
         <ul>
-            <li><a href="./ibl_gltfPbr.html">gltfPbr IBL 验证（球体 + pine_attic_2k，1× 强度）</a></li>
+            <li><a href="./ibl_gltfPbr.html">IBL 验证（ibl_gltfPbr.html）</a></li>
         </ul>
 
         <h2>扩展（KHR_materials_*）</h2>
         <ul>
-            <li><a href="./extensions/ext_anisotropy.html">P-01 · anisotropy（各向异性）</a></li>
-            <li><a href="./extensions/ext_clearcoat.html">P-02 · clearcoat（清漆）</a></li>
-            <li><a href="./extensions/ext_ior.html">P-03 · ior（折射率）</a></li>
-            <li><a href="./extensions/ext_iridescence.html">P-04 · iridescence（薄膜干涉）</a></li>
-            <li><a href="./extensions/ext_sheen.html">P-05 · sheen（绒感）</a></li>
-            <li><a href="./extensions/ext_specular.html">P-06 · specular（高光）</a></li>
-            <li><a href="./extensions/ext_transmission.html">P-07 · transmission（透射）</a></li>
-            <li><a href="./extensions/ext_volume.html">P-08 · volume（体积衰减）</a></li>
+            <li><a href="./extensions/ext_specular.html">P-01 · specular（高光）— D1 先行</a></li>
+            <li><a href="./extensions/ext_ior.html">P-02 · ior（折射率）— D1 先行</a></li>
+            <li><a href="./extensions/ext_clearcoat.html">P-03 · clearcoat（清漆）— D2</a></li>
+            <li><a href="./extensions/ext_sheen.html">P-04 · sheen（绒感）— D2</a></li>
+            <li><a href="./extensions/ext_iridescence.html">P-05 · iridescence（薄膜干涉）— D2</a></li>
+            <li><a href="./extensions/ext_anisotropy.html">P-06 · anisotropy（各向异性）— D2</a></li>
+            <li><a href="./extensions/ext_transmission.html">P-07 · transmission（透射）— D3</a></li>
+            <li><a href="./extensions/ext_volume.html">P-08 · volume（体积衰减）— D4，依赖 P-07</a></li>
         </ul>
 
         <h2>基础能力与纹理链</h2>
@@ -74,7 +74,7 @@
             <li><a href="./material/gltfPbr_basic_mr.html">普通 GLB 加载 · gltfPbr 路径基础 MR</a></li>
             <li><a href="./material/pbr_basic_mr_legacy.html">普通 GLB 加载 · legacy 路径对照</a></li>
             <li><a href="./material/gltfPbr_batch_b.html">批次 B 材质能力</a></li>
-            <li><a href="./material/gltfPbr_texture_chain.html">P-09 · 纹理链（5 槽 + texture_transform）</a></li>
+            <li><a href="./material/gltfPbr_texture_chain.html">纹理链（5 槽 + texture_transform，非 8 项扩展）</a></li>
         </ul>
 
         <p class="note">

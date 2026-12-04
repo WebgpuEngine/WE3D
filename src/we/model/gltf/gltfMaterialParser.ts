@@ -138,6 +138,7 @@ export class GltfMaterialParser {
                 input.materialIndex,
             );
             this.normalizeAnisotropyTexture(material, input.gltf, description, featureIds, report);
+            this.normalizeSpecularTextures(material, input.gltf, description, featureIds, report);
         }
 
         this.parsePrimitiveContext(input, description, featureIds, report);
@@ -425,6 +426,39 @@ export class GltfMaterialParser {
         if (!ref) return;
         block.anisotropyTexture = ref;
         this.trackTextureFeatures(ref, featureIds);
+    }
+
+    /** KHR_materials_specular 的两张 textureInfo 与核心纹理同源，统一规范化为 TextureRef。 */
+    private normalizeSpecularTextures(
+        material: GLTF.IMaterial,
+        gltf: GLTF.IGLTF,
+        description: I_NormalizedMaterialDescription,
+        featureIds: Set<string>,
+        report: (
+            code: E_GltfDiagnosticCode,
+            severity: E_GltfDiagnosticSeverity,
+            message: string,
+            fallback: string,
+            path?: string,
+        ) => void,
+    ): void {
+        const materialExt = readRecord(material.extensions);
+        if (!materialExt?.['KHR_materials_specular']) return;
+        const block = description.extensions['KHR_materials_specular'] as
+            { specularTexture?: unknown; specularColorTexture?: unknown } | undefined;
+        if (!block) return;
+        const slots: ReadonlyArray<[keyof typeof block, string, string]> = [
+            ['specularTexture', 'a-linear', 'linear'],
+            ['specularColorTexture', 'rgb-srgb', 'srgb'],
+        ];
+        for (const [key, channels, colorSpace] of slots) {
+            const raw = block[key];
+            if (raw == null) continue;
+            const ref = this.parseTextureRef(raw, gltf, channels, colorSpace, report);
+            if (!ref) continue;
+            block[key] = ref;
+            this.trackTextureFeatures(ref, featureIds);
+        }
     }
 
     /** 扩展统一入口：遍历 material.extensions，按注册表 read(ctx)；未注册扩展不静默消费（由校验器告警）。 */

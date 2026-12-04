@@ -1,4 +1,11 @@
-import { PerspectiveCamera, IV_Scene, initScene, IBL, createGLTFModel } from '@we3d';
+import {
+    PerspectiveCamera,
+    IV_Scene,
+    initScene,
+    E_ToneMappingType,
+    IBL,
+    createGLTFModel,
+} from '@we3d';
 
 declare global {
     interface Window {
@@ -8,9 +15,13 @@ declare global {
     }
 }
 
-// P-01 · KHR_materials_anisotropy：官方 CompareAnisotropy 两球对照。
-// 与 examples/gltfPbr/extensions/ext_anisotropy.ts 同源；ACES 下用高值清屏得到纯白背景。
-const input: IV_Scene = { canvas: 'render', backgroudColor: [8, 8, 8, 1] };
+// P-01 · KHR_materials_specular：官方 CompareSpecular 两球对照（基准 / 染色 + 纹理强度）。
+// 与人工验证通过的 examples/gltfPbr/extensions/ext_specular.ts 同相机 / 光照 / tone mapping。
+const input: IV_Scene = {
+    canvas: 'render',
+    backgroudColor: [8, 8, 8, 1],
+    toneMapping: E_ToneMappingType.linear,
+};
 const scene = await initScene({ initConfig: input });
 window.scene = scene;
 
@@ -19,8 +30,8 @@ const camera = new PerspectiveCamera({
     aspect: scene.aspect,
     near: 0.01,
     far: 100,
-    position: [0, 0.5, 2.4],
-    lookAt: [0, 0.5, 0],
+    position: [0, 0, 2.4],
+    lookAt: [0, 0, 0],
     controlType: 'arcball',
 });
 await scene.add(camera);
@@ -36,7 +47,7 @@ const ibl = new IBL(scene, {
             0.684036254882813, 0.701003313064575, 0.007316626608372, 0.010126577690244,
             0.011194003745914, -0.446555912494659, -0.447769910097122, -0.45820352435112,
             -0.113710835576057, -0.104309730231762, -0.104107856750488,
-        ].map((v) => v * 4),
+        ],
         prefilteredCubeMap: '/IBL/sky/ktx1/output_ibl.ktx',
     },
     shAlreadyPreMultiplyConst: true,
@@ -46,7 +57,7 @@ window.ibl = ibl;
 
 const gltf = await createGLTFModel({
     scene,
-    url: '/models/gltf/base/extensions/CompareAnisotropy/CompareAnisotropy.glb',
+    url: '/models/gltf/base/extensions/CompareSpecular/CompareSpecular.glb',
     materialMode: 'gltfPbr',
 });
 window.gltf = gltf;

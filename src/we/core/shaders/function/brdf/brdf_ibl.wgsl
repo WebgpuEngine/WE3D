@@ -11,3 +11,22 @@ fn gltfPbrIblDiffuse(kS : vec3f, metallic : f32, ambientIbl : vec3f) -> vec3f
     let kD = (vec3f(1.0) - kS) * (1.0 - metallic);
     return ambientIbl * kD;
 }
+
+// P-01：O3 ibl.glsl:26-43 getIBLGGXFresnel（split-sum + Fdez-Aguera 多次散射）。
+// ab = DFG LUT 在 (NdotV, perceptualRoughness) 处的一次采样；纹理采样由 FS 负责。
+fn gltfPbrIblGgxFresnel(
+    NdotV : f32,
+    roughness : f32,
+    F0 : vec3f,
+    specularWeight : f32,
+    ab : vec2f) -> vec3f
+{
+    let Fr = max(vec3f(1.0 - roughness), F0) - F0;
+    let kS = F0 + Fr * pow(1.0 - NdotV, 5.0);
+    let FssEss = specularWeight * (kS * ab.x + vec3f(ab.y));
+
+    let Ems = 1.0 - (ab.x + ab.y);
+    let F_avg = specularWeight * (F0 + (vec3f(1.0) - F0) / 21.0);
+    let FmsEms = Ems * FssEss * F_avg / max(vec3f(1.0) - F_avg * Ems, vec3f(1e-5));
+    return FssEss + FmsEms;
+}

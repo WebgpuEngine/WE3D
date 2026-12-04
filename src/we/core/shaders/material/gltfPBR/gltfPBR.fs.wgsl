@@ -26,8 +26,9 @@
 #includeFile "function/brdf/lobe_transmission.wgsl"
 #includeFile "function/brdf/lobe_volume.wgsl"
 
-// 与 GltfPBRMaterial.writeUniformBuffer() 一一对应，共 384 B。
-// core 80 B（批次 2/3 冻结）+ 批 B 9×vec4f（批次 4）+ 纹理链 10×vec4f（S2-C1）。
+// 与 GltfPBRMaterial.writeUniformBuffer() 一一对应，共 480 B。
+// core 80 B（批次 2/3 冻结）+ 批 B 9×vec4f（批次 4）+ 纹理链 10×vec4f（S2-C1）
+// + anisotropy UV 2×vec4f + specular UV 4×vec4f（P-01）。
 // group(2) binding0 = u_common_base（注入），binding1 = u_gltfPbr_uniform（注入），
 // binding2..11 = 5 组 texture/sampler（baseColor / metallicRoughness / normal / occlusion / emissive）。
 struct st_gltfPbr_Uniform {
@@ -69,6 +70,12 @@ struct st_gltfPbr_Uniform {
     uvEmissiveExtra : vec4f,
     uvAnisotropy : vec4f,
     uvAnisotropyExtra : vec4f,
+
+    // === P-01：KHR_materials_specular 两纹理的 T·R·S（64 B） ===
+    uvSpecular : vec4f,
+    uvSpecularExtra : vec4f,
+    uvSpecularColor : vec4f,
+    uvSpecularColorExtra : vec4f,
 };
 
 // S2-E1：透射背景快照，group(2) binding12/13，由 GltfPBRMaterial 注入同号 layout/bindGroup；
@@ -78,6 +85,14 @@ struct st_gltfPbr_Uniform {
 // P-01：anisotropyTexture 的 RG 编码切线空间方向。
 @group(2) @binding(14) var u_texture_anisotropy : texture_2d<f32>;
 @group(2) @binding(15) var u_sampler_anisotropy : sampler;
+// P-01：specularTexture（A 线性）/ specularColorTexture（RGB sRGB→linear）。
+@group(2) @binding(16) var u_texture_specular : texture_2d<f32>;
+@group(2) @binding(17) var u_sampler_specular : sampler;
+@group(2) @binding(18) var u_texture_specularColor : texture_2d<f32>;
+@group(2) @binding(19) var u_sampler_specularColor : sampler;
+
+const V_SPECULAR_TEXTURE_FLAG : u32 = 1u;
+const V_SPECULAR_COLOR_TEXTURE_FLAG : u32 = 2u;
 
 // RFC-01 §3.2 冻结位表：core 0–4 纹理 + 批 B 8 项在 low 32 位。
 const V_BIT_BASE_COLOR_TEXTURE : u32 = 0u;
@@ -138,23 +153,35 @@ fn gltfPbrLight(
     ao : f32,
     color : vec4f,
     emissiveColor : vec3f,
-    emissiveIntensity : vec3f) -> vec4f
+    emissiveIntensity : vec3f,
+    specularA : f32,
+    specularColorTex : vec3f) -> vec4f
 {
     let pbr = u_gltfPbr_uniform;
     let wo = normalize(defaultCameraPosition - worldPosition);
     let NdotV = max(dot(normal, wo), 0.0);
+    let hasSpecular = gltfPbrHasFeature(V_BIT_SPECULAR) || gltfPbrHasFeature(V_BIT_IOR);
 
-    // 核心 MR 默认 F0；specular/ior 启用时改用 KHR 组合公式并 clamp 到 1。
+    // P-01：F0 拆成 f0Base（IOR×specularColor，先 clamp）与 specularWeight（factor×纹理 A）。
+    // 未启用扩展时 F0 仍按核心 MR 混合 metallic，数值路径逐字节不变。
     var F0 = gltfPbrF0(albedo, metallic);
-    if (gltfPbrHasFeature(V_BIT_SPECULAR) || gltfPbrHasFeature(V_BIT_IOR)) {
-        F0 = gltfPbrSpecularF0(
-            albedo, metallic, pbr.specularIor.x, pbr.specularColor.rgb,
-            pbr.specularIor.y, pbr.specularIor.z);
+    var f0Base = vec3f(0.04);
+    var specularWeight = 1.0;
+    var f90 = vec3f(1.0);
+    if (hasSpecular) {
+        let iorF0 = gltfPbrIorToF0(pbr.specularIor.y, pbr.specularIor.z);
+        f0Base = gltfPbrSpecularF0Base(iorF0, pbr.specularColor.rgb, specularColorTex);
+        specularWeight = pbr.specularIor.x * specularA;
+        f90 = vec3f(specularWeight);
     }
-    // 薄膜干涉在 F0 之上叠加；thickness 无纹理时取 maximum。
+    // 薄膜干涉在 dielectric F0 之上叠加；thickness 无纹理时取 maximum。
     if (gltfPbrHasFeature(V_BIT_IRIDESCENCE)) {
         let thickness = mix(pbr.iridescence.z, pbr.iridescence.w, 0.5);
-        F0 = gltfPbrApplyIridescence(F0, NdotV, thickness, pbr.iridescence.y, pbr.iridescence.x);
+        if (hasSpecular) {
+            f0Base = gltfPbrApplyIridescence(f0Base, NdotV, thickness, pbr.iridescence.y, pbr.iridescence.x);
+        } else {
+            F0 = gltfPbrApplyIridescence(F0, NdotV, thickness, pbr.iridescence.y, pbr.iridescence.x);
+        }
     }
 
     // anisotropy 启用时构造 TBN 与 α_t/α_b；未启用走核心 isotropic D。
@@ -195,14 +222,29 @@ fn gltfPbrLight(
             let NdotL = max(dot(normal, wi), 0.0);
             let radiance = light.color * attenuation * NdotL;
             let halfVector = normalize(wi + wo);
-            let F = fresnelSchlick(max(dot(halfVector, wo), 0.0), F0);
+            let VdotH = dot(halfVector, wo);
             var NDF = DistributionGGX(normal, halfVector, roughness);
             if (gltfPbrHasFeature(V_BIT_ANISOTROPY)) {
                 NDF = gltfPbrAnisotropicD(normal, tbn[0], tbn[1], halfVector, anisoAlphas.x, anisoAlphas.y);
             }
             let G = geometrySmithHeightCorrelated(normal, wo, wi, roughness);
-            let specular = (NDF * G * F) / max(4.0 * NdotV * NdotL, 0.0001);
-            var diffuse = gltfPbrDiffuse(F, albedo, metallic);
+            let specNoF = (NDF * G) / max(4.0 * NdotV * NdotL, 0.0001);
+            var diffuse : vec3f;
+            var specular : vec3f;
+            var metalLayer : vec3f;
+            if (hasSpecular) {
+                // O3 pbr.frag:261/266/315-334：介电与金属分别算 Fresnel，按 metallic 混贡献。
+                let Fd = gltfPbrSpecularFresnelSchlick(f0Base * specularWeight, f90, VdotH);
+                let Fm = gltfPbrSpecularFresnelSchlick(albedo, vec3f(1.0), VdotH);
+                diffuse = gltfPbrDiffuse(Fd, albedo, 0.0);
+                specular = specNoF * Fd;
+                metalLayer = specNoF * Fm;
+            } else {
+                let F = fresnelSchlick(max(VdotH, 0.0), F0);
+                diffuse = gltfPbrDiffuse(F, albedo, metallic);
+                specular = specNoF * F;
+                metalLayer = vec3f(0.0);
+            }
 
             // transmission：光学透射削减漫反射，baseColor 作 tint（不复用 alphaMode）。
             if (gltfPbrHasFeature(V_BIT_TRANSMISSION)) {
@@ -211,7 +253,8 @@ fn gltfPbrLight(
             }
 
             let visibility = getVisibilityOflight(light, worldPosition, normal);
-            var layerContribution = (diffuse + specular) * radiance * visibility;
+            let baseLayer = mix(diffuse + specular, metalLayer, metallic);
+            var layerContribution = baseLayer * radiance * visibility;
 
             // sheen：Charlie 分布覆盖在 base 之上。
             if (gltfPbrHasFeature(V_BIT_SHEEN)) {
@@ -253,15 +296,23 @@ fn gltfPbrLight(
             let bentNormal = normalize(mix(anisotropicNormal, normal, bendFactor4));
             reflection = normalize(reflect(-wo, bentNormal));
         }
-        let Fibl = fresnelSchlickRoughness(NdotV, F0, roughness);
         let mipLevel = roughness * f32(u_ibl_base_info.mip_level);
         let prefiltered = textureSampleLevel(
             u_ibl_prefiltered, u_sampler_ibl_prefiltered, reflection, mipLevel).rgb;
         let envBRDF = textureSample(
             u_ibl_dfg_lut, u_sampler_ibl_dfg_lut, vec2f(max(NdotV, 0.0), roughness)).rg;
         // transmission.z = IBL 强度（场景可配置，默认 1×，对齐官方 u_EnvIntensity 口径）。
-        specularIbl = prefiltered * gltfPbrEnvBRDF(Fibl, envBRDF) * pbr.transmission.z;
-        ambientIbl = gltfPbrIblDiffuse(Fibl, metallic, ambientIbl);
+        if (hasSpecular) {
+            // O3 pbr.frag:198-202/219：split-sum 多次散射 Fresnel 直接作 mix 权重（LUT 不再二次应用）。
+            let Fdi = gltfPbrIblGgxFresnel(NdotV, roughness, f0Base, specularWeight, envBRDF);
+            let Fme = gltfPbrIblGgxFresnel(NdotV, roughness, albedo, 1.0, envBRDF);
+            specularIbl = mix(prefiltered * Fdi, prefiltered * Fme, metallic) * pbr.transmission.z;
+            ambientIbl = gltfPbrIblDiffuse(Fdi, metallic, ambientIbl);
+        } else {
+            let Fibl = fresnelSchlickRoughness(NdotV, F0, roughness);
+            specularIbl = prefiltered * gltfPbrEnvBRDF(Fibl, envBRDF) * pbr.transmission.z;
+            ambientIbl = gltfPbrIblDiffuse(Fibl, metallic, ambientIbl);
+        }
     }
 
     // volume：Beer-Lambert 衰减透射/环境项；thickness=0 或 attenuationDistance=0（+∞）时无衰减。
@@ -320,6 +371,23 @@ fn gltfPbrLight(
             gltfPbrSelectUv(uv, uv1, pbr.uvEmissiveExtra.z),
             pbr.uvEmissive, pbr.uvEmissiveExtra);
         emissiveRGB = emissiveRGB * textureSample(u_texture_emissive, u_sampler_emissive, uvT).rgb;
+    }
+
+    // P-01：specularTexture 取线性 A，specularColorTexture 取 sRGB 解码后的 RGB；缺席分量恒 1。
+    let specularFlags = u32(pbr.specularIor.w + 0.5);
+    var specularA = 1.0;
+    if ((specularFlags & V_SPECULAR_TEXTURE_FLAG) != 0u) {
+        let uvT = gltfPbrTransformUv(
+            gltfPbrSelectUv(uv, uv1, pbr.uvSpecularExtra.z),
+            pbr.uvSpecular, pbr.uvSpecularExtra);
+        specularA = textureSample(u_texture_specular, u_sampler_specular, uvT).a;
+    }
+    var specularColorTex = vec3f(1.0);
+    if ((specularFlags & V_SPECULAR_COLOR_TEXTURE_FLAG) != 0u) {
+        let uvT = gltfPbrTransformUv(
+            gltfPbrSelectUv(uv, uv1, pbr.uvSpecularColorExtra.z),
+            pbr.uvSpecularColor, pbr.uvSpecularColorExtra);
+        specularColorTex = textureSample(u_texture_specularColor, u_sampler_specularColor, uvT).rgb;
     }
 
     let geometricNormal = normalize(fsInput.normal);
@@ -383,7 +451,8 @@ fn gltfPbrLight(
         if (pbr.shadingModel == 0u) {
             materialColor = gltfPbrLight(
                 fsInput.worldPosition, normal, geometricNormal, uvA, fsInput.tangent, anisotropyDir,
-                albedo, metallic, roughness, ao, materialColor, emissiveRGB, emissiveIntensity);
+                albedo, metallic, roughness, ao, materialColor, emissiveRGB, emissiveIntensity,
+                specularA, specularColorTex);
         } else {
             materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);
         }

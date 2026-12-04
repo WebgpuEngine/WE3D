@@ -29,9 +29,16 @@ export interface IV_GltfPBRMaterial extends IV_BaseMaterial {
     textures?: Partial<Record<T_GltfPbrTextureSlot, Texture>>;
 }
 
-/** 纹理槽：前 5 个核心槽 binding2..11；anisotropy 追加 binding14/15。 */
+/** 纹理槽：前 5 个核心槽 binding2..11；anisotropy 追加 binding14/15，specular 两槽追加 binding16..19。 */
 export type T_GltfPbrTextureSlot =
-    'baseColor' | 'metallicRoughness' | 'normal' | 'occlusion' | 'emissive' | 'anisotropy';
+    | 'baseColor'
+    | 'metallicRoughness'
+    | 'normal'
+    | 'occlusion'
+    | 'emissive'
+    | 'anisotropy'
+    | 'specular'
+    | 'specularColor';
 
 /** e2e 透射背景由场景注入；未注入时保持既有数值路径。 */
 interface I_SceneWithTransmissionBackground {
@@ -46,7 +53,11 @@ const V_GLTF_PBR_TEXTURE_SLOTS: readonly T_GltfPbrTextureSlot[] = [
     'occlusion',
     'emissive',
 ];
-const V_GLTF_PBR_EXTRA_TEXTURE_SLOTS: readonly T_GltfPbrTextureSlot[] = ['anisotropy'];
+const V_GLTF_PBR_EXTRA_TEXTURE_SLOTS: readonly T_GltfPbrTextureSlot[] = [
+    'anisotropy',
+    'specular',
+    'specularColor',
+];
 
 type T_GltfPbrUniformViews = {
     baseColorFactor: Float32Array;
@@ -80,6 +91,10 @@ type T_GltfPbrUniformViews = {
     uvEmissiveExtra: Float32Array;
     uvAnisotropy: Float32Array;
     uvAnisotropyExtra: Float32Array;
+    uvSpecular: Float32Array;
+    uvSpecularExtra: Float32Array;
+    uvSpecularColor: Float32Array;
+    uvSpecularColorExtra: Float32Array;
 };
 
 const V_ALPHA_MODE_CODE = { OPAQUE: 0, MASK: 1, BLEND: 2 } as const;
@@ -122,8 +137,8 @@ function writeUvTransformViews(
 export class GltfPBRMaterial extends BaseMaterial {
     declare inputValues: IV_GltfPBRMaterial;
 
-    /** 与 st_gltfPbr_Uniform 一一对应：core 80 B + 批 B 144 B + 纹理链 160 B + anisotropy UV 32 B = 416 B。 */
-    uniformGPUBufferSize = 416;
+    /** 与 st_gltfPbr_Uniform 一一对应：core 80 B + 批 B 144 B + 纹理链 160 B + anisotropy UV 32 B + specular UV 64 B = 480 B。 */
+    uniformGPUBufferSize = 480;
     uniformArrayBufferViews!: T_GltfPbrUniformViews;
 
     /** 5 个纹理槽：缺席槽用默认纹理 + 默认采样器占位，保证 binding 布局稳定。 */
@@ -134,6 +149,8 @@ export class GltfPBRMaterial extends BaseMaterial {
         occlusion: undefined,
         emissive: undefined,
         anisotropy: undefined,
+        specular: undefined,
+        specularColor: undefined,
     };
 
     constructor(input: IV_GltfPBRMaterial) {
@@ -210,6 +227,10 @@ export class GltfPBRMaterial extends BaseMaterial {
             uvEmissiveExtra: new Float32Array(cpuBuffer, offset + 368, 4),
             uvAnisotropy: new Float32Array(cpuBuffer, offset + 384, 4),
             uvAnisotropyExtra: new Float32Array(cpuBuffer, offset + 400, 4),
+            uvSpecular: new Float32Array(cpuBuffer, offset + 416, 4),
+            uvSpecularExtra: new Float32Array(cpuBuffer, offset + 432, 4),
+            uvSpecularColor: new Float32Array(cpuBuffer, offset + 448, 4),
+            uvSpecularColorExtra: new Float32Array(cpuBuffer, offset + 464, 4),
         };
     }
 
@@ -237,7 +258,13 @@ export class GltfPBRMaterial extends BaseMaterial {
         const strengthBlock = ext['KHR_materials_emissive_strength'] as
             { emissiveStrength?: number } | undefined;
         const specularBlock = ext['KHR_materials_specular'] as
-            { specularFactor?: number; specularColorFactor?: number[] } | undefined;
+            | {
+                  specularFactor?: number;
+                  specularColorFactor?: number[];
+                  specularTexture?: I_GltfTextureRef | null;
+                  specularColorTexture?: I_GltfTextureRef | null;
+              }
+            | undefined;
         const iorBlock = ext['KHR_materials_ior'] as
             { ior?: number; compatibilityMode?: boolean } | undefined;
         const clearcoatBlock = ext['KHR_materials_clearcoat'] as
@@ -286,11 +313,13 @@ export class GltfPBRMaterial extends BaseMaterial {
         views.shadingModel[0] = description.shadingModel === 'unlit' ? 1 : 0;
         views.doubleSided[0] = description.doubleSided ? 1 : 0;
 
-        // S2-D1：specular + ior（ior=0 → compatibilityMode=1）。
+        // S2-D1 + P-01：specular + ior（ior=0 → compatibilityMode=1）；w 为纹理存在 flag（bit0/bit1）。
         views.specularIor[0] = specularBlock?.specularFactor ?? 1;
         views.specularIor[1] = iorBlock?.ior ?? 1.5;
         views.specularIor[2] = iorBlock?.compatibilityMode ? 1 : 0;
-        views.specularIor[3] = 0;
+        views.specularIor[3] =
+            (specularBlock?.specularTexture ? 1 : 0) |
+            (specularBlock?.specularColorTexture ? 2 : 0);
         const specularColor = specularBlock?.specularColorFactor ?? [1, 1, 1];
         views.specularColor.set([specularColor[0], specularColor[1], specularColor[2], 0]);
 
@@ -364,6 +393,18 @@ export class GltfPBRMaterial extends BaseMaterial {
             views.uvAnisotropy,
             views.uvAnisotropyExtra,
             anisotropyBlock?.anisotropyTexture ?? null,
+            1,
+        );
+        writeUvTransformViews(
+            views.uvSpecular,
+            views.uvSpecularExtra,
+            specularBlock?.specularTexture ?? null,
+            1,
+        );
+        writeUvTransformViews(
+            views.uvSpecularColor,
+            views.uvSpecularColorExtra,
+            specularBlock?.specularColorTexture ?? null,
             1,
         );
 

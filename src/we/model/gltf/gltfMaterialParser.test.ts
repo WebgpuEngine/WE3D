@@ -393,6 +393,26 @@ describe('A4 · 批 B 扩展（O2 逐项）', () => {
         expect(result.features.featureIds).toContain('ext.specular');
     });
 
+    it('specular：两张 textureInfo 规范化为 TextureRef（A 线性 / RGB sRGB）', () => {
+        const result = parse({
+            extensions: {
+                KHR_materials_specular: {
+                    specularTexture: { index: 0 },
+                    specularColorTexture: { index: 0 },
+                },
+            },
+        });
+        const block = result.description.extensions['KHR_materials_specular'] as {
+            specularTexture: { channels: string; colorSpace: string } | null;
+            specularColorTexture: { channels: string; colorSpace: string } | null;
+        };
+        expect(block.specularTexture).toMatchObject({ channels: 'a-linear', colorSpace: 'linear' });
+        expect(block.specularColorTexture).toMatchObject({
+            channels: 'rgb-srgb',
+            colorSpace: 'srgb',
+        });
+    });
+
     it('ior：默认 1.5；ior=0 为 spec-gloss 兼容模式', () => {
         const def = parse({ extensions: { KHR_materials_ior: {} } });
         expect((def.description.extensions['KHR_materials_ior'] as { ior: number }).ior).toBe(1.5);

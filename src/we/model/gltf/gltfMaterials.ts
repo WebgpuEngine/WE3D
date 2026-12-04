@@ -64,6 +64,12 @@ export async function initMaterials(scope: GLTFModel) {
                         description.extensions['KHR_materials_anisotropy'] as
                             { anisotropyTexture?: { index: number } | null } | undefined
                     )?.anisotropyTexture ?? null;
+                const specularBlock = description.extensions['KHR_materials_specular'] as
+                    | {
+                          specularTexture?: { index: number } | null;
+                          specularColorTexture?: { index: number } | null;
+                      }
+                    | undefined;
                 const textures = {
                     baseColor: await loadTexture(
                         description.pbrMetallicRoughness.baseColorTexture,
@@ -77,6 +83,15 @@ export async function initMaterials(scope: GLTFModel) {
                     occlusion: await loadTexture(description.occlusionTexture, 'rgba8unorm'),
                     emissive: await loadTexture(description.emissiveTexture, 'rgba8unorm-srgb'),
                     anisotropy: await loadTexture(anisotropyTexture, 'rgba8unorm'),
+                    // P-01：A 通道线性，RGB 通道 sRGB→linear；同一 image 可按两种格式各加载一次。
+                    specular: await loadTexture(
+                        specularBlock?.specularTexture ?? null,
+                        'rgba8unorm',
+                    ),
+                    specularColor: await loadTexture(
+                        specularBlock?.specularColorTexture ?? null,
+                        'rgba8unorm-srgb',
+                    ),
                 };
                 scope.modelRes.material.set(
                     materialIndex,

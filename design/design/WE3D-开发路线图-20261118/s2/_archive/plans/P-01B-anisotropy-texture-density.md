@@ -91,7 +91,7 @@
 - 先 `npm run test:browser` 验证 WGSL 可编译；
 - examples 页面人工确认；
 - 用户确认后再同步 e2e，并只局部更新 `gltfPbr-ext-anisotropy.png`；
-- S2 全部收口前不跑完整 CI；收口 / 提交时按新约定跑完整门禁。
+- **涉及 `src/we` 的每次修正必须先跑完整 `npm run ci`（含 e2e）后才可提交**（2026-12-04 修订，原「S2 收口前不跑完整 CI」已作废）；`test:browser` 与人工复核只是过程自检，不替代完整门禁。
 
 ## 6. 验收标准
 

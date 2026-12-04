@@ -6,7 +6,7 @@ import { GltfPBRMaterial } from './GltfPBRMaterial';
 
 function makeMaterial(description: I_NormalizedMaterialDescription) {
     const material = Object.create(GltfPBRMaterial.prototype) as GltfPBRMaterial;
-    const buffer = new ArrayBuffer(416);
+    const buffer = new ArrayBuffer(480);
     material.inputValues = { description };
     material.bindGroupNumber = 2;
     material.uniformPointer = {} as GltfPBRMaterial['uniformPointer'];
@@ -43,6 +43,10 @@ function makeMaterial(description: I_NormalizedMaterialDescription) {
         uvEmissiveExtra: new Float32Array(buffer, 368, 4),
         uvAnisotropy: new Float32Array(buffer, 384, 4),
         uvAnisotropyExtra: new Float32Array(buffer, 400, 4),
+        uvSpecular: new Float32Array(buffer, 416, 4),
+        uvSpecularExtra: new Float32Array(buffer, 432, 4),
+        uvSpecularColor: new Float32Array(buffer, 448, 4),
+        uvSpecularColorExtra: new Float32Array(buffer, 464, 4),
     };
     return { material, buffer };
 }
@@ -186,6 +190,39 @@ describe('S2-B3 · GltfPBRMaterial 规范化描述 → group(2) uniform', () => 
         expect(f[slot(208)]).toBeCloseTo(0.4, 6);
         expect(f[slot(212)]).toBeCloseTo(0.5, 6);
         expect(f[slot(216)]).toBeCloseTo(0.6, 6);
+    });
+
+    it('P-01：两张 specular 纹理的存在 flag 与 T·R·S 写入 416..479', () => {
+        const description = createDefaultGltfMaterialDescription();
+        const ref = (offsetX: number) => ({
+            index: 1,
+            texCoord: 0,
+            channels: 'a-linear',
+            colorSpace: 'linear',
+            sampler: { wrapS: null, wrapT: null, magFilter: null, minFilter: null },
+            transform: {
+                offset: [offsetX, 0],
+                rotation: 0,
+                scale: [1, 1],
+                texCoordOverride: null,
+            },
+            sourceStatus: 'ok',
+        });
+        description.extensions['KHR_materials_specular'] = {
+            specularFactor: 1,
+            specularColorFactor: [10, 10, 10],
+            specularTexture: ref(0.25),
+            specularColorTexture: ref(0.75),
+        };
+        const { material, buffer } = makeMaterial(description);
+        material.writeUniformBuffer();
+        const f = new Float32Array(buffer);
+        const slot = (byteOffset: number) => byteOffset / 4;
+        expect(f[slot(92)]).toBe(3); // specularIor.w: bit0 + bit1
+        expect(f[slot(416)]).toBeCloseTo(0.25, 6); // uvSpecular.offset.x
+        expect(f[slot(448)]).toBeCloseTo(0.75, 6); // uvSpecularColor.offset.x
+        expect(f[slot(424)]).toBeCloseTo(1, 6); // scale.x 默认 1
+        expect(f[slot(456)]).toBeCloseTo(1, 6);
     });
 
     it('无扩展时 9 个 vec4 槽使用 RFC 默认值，不改变核心 MR 语义', () => {
