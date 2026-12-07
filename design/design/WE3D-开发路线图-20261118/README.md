@@ -8,15 +8,17 @@
 | 路径 | 内容 | 状态 |
 | --- | --- | --- |
 | `WE3D-下一步开发方向分析与建议-20261118.md` | 方向级决策建议 + §十 D1–D7 用户拍板 | ✅ 已定稿 |
-| `abuffer-oit-plan.md` | A-Buffer / OIT 演进规划（最小闭环 → 全 WE3D 透明合成底座） | 🆕 规划（2026-11-30，独立立项） |
+| `transparent/abuffer-oit-plan.md` | A-Buffer / OIT 演进规划（最小闭环 → 全 WE3D 透明合成底座） | 🆕 规划（2026-11-30，独立立项） |
 | `s0/` | 度量与门禁（P0）— 工作方案 + 实施记录 | 🔵 方案定稿，待实施（见 `s0/S0-工作方案.md`） |
 | `s1/` | 设计冻结（P0）— PBR v2 + 光照架构 RFC + 官方资料库规划 | 🔵 工作方案已定稿（见 `s1/S1-工作方案.md`、`s1/local-reference-library.md`） |
-| `s2/` | 材质主线 A（P1）— GltfPBR + 扩展批 A/B | 🔵 方案定稿 + 复核修订 + Q1–Q6 已拍板，可直接实施（见 `s2/S2-工作方案.md`、`s2/S2-方案复核报告.md`）；**2026-12-07 架构增补 5 份**：`gltfPbr架构增补方案-20261207.md`（总）、`s2/契约预留方案-defer与lobeGBuffer.md`（契约预留）、`透明三路径设计方案.md`（透明）、`gltfPbr设计缺陷补充方案.md`（缺陷清单）、`s2/plans/P-00-Gbuffer.md`（GBuffer 前置设计） |
-| `s3/` | **deferRender 主线**（P1，新增 2026-12-07）— IBL + gltfPbr 全屏光照 / GBuffer 扩展 | ⬜ 待制定方案（现状与改造清单见 `s2/plans/P-03-sheen.md` §12；前置输入见 `s3/README.md` 与 S2 两份子方案） |
+| `s2/` | 材质主线 A（P1）— GltfPBR + 扩展批 A/B | 🔵 方案定稿 + 复核修订 + Q1–Q6 已拍板，可直接实施（见 `s2/S2-工作方案.md`、`s2/S2-方案复核报告.md`）；**2026-12-07 架构增补已整合为两份唯一入口**：`gbuffer/README.md`（GBuffer / defer / lobe 透传）、`transparent/README.md`（透明 / 透射 / volume）；旧分散文档已删除 |
+| `s3/` | **deferRender 主线**（P1，新增 2026-12-07）— IBL + gltfPbr 全屏光照 / GBuffer 扩展 | 🔵 草案已登记，具体方案待制定（草案见 `s3/README.md`；前置输入只读 `gbuffer/README.md` 与 `transparent/README.md`，不再分散读取旧子方案） |
 | `s4/` | 性能主线 B（P1，原 S3）— 光剔除 / 特化 / perf | ⬜ 占位，待制定方案 |
 | `s5/` | glTF 扩展第二期补齐（P2，原 S4）— O2 第二期 13 项 / 批 C 收口 | ⬜ 占位，待制定方案 |
 | `s6/` | 能力补齐（P2，原 S5）— Rapier / BVH | ⬜ 占位，待制定方案 |
 | `s7/` | 上层与生态（P2/P3，原 S6）— 云 / 基准集 / 编辑器契约 | ⬜ 占位，待制定方案 |
+
+> **主题方案唯一入口**：`gbuffer/README.md`、`transparent/README.md`。此前分散的 GBuffer / 契约预留 / 三路径 / 透射链路 / 架构增补 / 缺陷补充文档已合并进这两份文件并删除，后续不要再按旧文件名检索或引用。
 
 ## 阶段依赖
 

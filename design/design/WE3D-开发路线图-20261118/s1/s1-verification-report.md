@@ -136,7 +136,7 @@
 
 ### 7.4 冻结决策不变声明
 
-上述 6 项均为**文档级计数、状态残留、修订登记与一致性口径**修补；P1–P9 与 6 项追加共 15 项拍板、D1–D7、Appendix B oracle、2/255·8/255 容差、22 位 feature 域、group0/1/2/3 布局、legacy 冻结清单**全部保持原值**。A-Buffer 规划为独立立项的 BLEND 合成后端，不修改 S1 冻结的 over 排序契约（`abuffer-oit-plan.md` §1/§7）。
+上述 6 项均为**文档级计数、状态残留、修订登记与一致性口径**修补；P1–P9 与 6 项追加共 15 项拍板、D1–D7、Appendix B oracle、2/255·8/255 容差、22 位 feature 域、group0/1/2/3 布局、legacy 冻结清单**全部保持原值**。A-Buffer 规划为独立立项的 BLEND 合成后端，不修改 S1 冻结的 over 排序契约（`../transparent/abuffer-oit-plan.md` §1/§7）。
 
 ### 7.5 门禁
 

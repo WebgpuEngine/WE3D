@@ -4,7 +4,7 @@
 
 **目标**：让标准 glTF 内容正确渲染。
 **核心交付**：`extensionsRequired` 校验 + 扩展唯一消费点、批 A 扩展、`GltfPBRMaterial` + 共享 BRDF include + 变体 key（`#ifFeature` 编译期特化归 S4-a，原 S3-a）、批 B 扩展、Khronos 样本 e2e 与 golden 数据快照。**defer 路径的 IBL / gltfPbr 接入移交新 S3（见 `plans/P-03-sheen.md` §12.2）**。
-**架构增补（2026-12-07）**：本目录新增 `../gltfPbr架构增补方案-20261207.md`（总方案）、`契约预留方案-defer与lobeGBuffer.md`（契约预留，独立成册，含 P-01/02/03 回填）、`../透明三路径设计方案.md`（透明，独立成册）、`../gltfPbr设计缺陷补充方案.md`（缺陷清单 + 处置 + 落点）、`plans/P-00-Gbuffer.md`（GBuffer 前置设计：shadow 合并 / 新 GBuffer 构造 / lobe 透传）；均经 `S2-工作方案.md` §二 S2-F 挂接，不改变 S1 冻结决策与 S2 退出条件。
+**架构增补（2026-12-07）**：已整合为两份唯一入口 —— `../gbuffer/README.md`（GBuffer / defer / lobe 透传 / 契约回填 / 缺陷登记）、`../transparent/README.md`（三路径 / copy 链路 / 透射链路 / 缺陷登记）；旧分散文档已删除，均经 `S2-工作方案.md` §二 S2-F 挂接，不改变 S1 冻结决策与 S2 退出条件。
 **退出条件**：新增用例有 GPU 基线、`e2e-index` 已刷新、**既有 90 张基线零改动**（2026-11-30 实测）、新公共 API 全入 barrel、`npm run ci` 全绿。
 
 > ⚠️ **必须遵守**：

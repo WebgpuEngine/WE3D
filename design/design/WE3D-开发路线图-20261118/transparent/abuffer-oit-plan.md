@@ -1,8 +1,8 @@
 # A-Buffer / OIT 规划（顺序无关透明 → 全引擎透明合成底座）
 
 > **状态**：规划（2026-11-30 新增）；不占 S0–S7 阶段编号，按独立渲染特性立项。
-> **上位文档**：`WE3D-下一步开发方向分析与建议-20261118.md` §五 8.11、§六「独立渲染特性序列」、§九第 5 条。
-> **目标形态**：先做最小闭环（交叉几何 / 多层半透明），**后期扩展为整个 WE3D 的统一透明合成底座**，覆盖所有需要透明叠加的渲染路径。
+> **上位文档**：`../WE3D-下一步开发方向分析与建议-20261118.md` §五 8.11、§六「独立渲染特性序列」、§九第 5 条。
+> **目标形态**：先做最小闭环（交叉几何 / 多层半透明），**后期扩展为整个 WE3D 的统一透明合成底座**，覆盖所有需要透明叠加的渲染路径。默认排序 over 路径上的 gltfPbr 透明 / 透射扩展以 `./README.md` 为唯一入口；本规划不与之冲突。
 
 ---
 
@@ -10,9 +10,9 @@
 
 | 项 | 现状 | 出处 |
 | --- | --- | --- |
-| README 声明 | 「物理透明 / A-Buffer」列为规划亮点、截图位空 | `README.md:147/190/217` |
+| README 声明 | 「物理透明 / A-Buffer」列为规划亮点、截图位空 | 项目根 `README.md:147/190/217` |
 | 实测落地 | **未实现**；`E_renderPassName.transparent` 是「透明层，按距离绘制」，实际为逐实例**原点距离**排序 over（详见 §7） | 独立评估 §4；`renderPassName.ts:133-135`；`renderManager.ts:519-520` |
-| glTF BLEND 契约 | over operator、直 alpha、depth write off、**按相机距离远→近排序** | RFC-04 D5 `rfc-04-extensions-and-alpha.md:199-208` |
+| glTF BLEND 契约 | over operator、直 alpha、depth write off、**按相机距离远→近排序** | RFC-04 D5 `../s1/rfc-04-extensions-and-alpha.md:199-208` |
 | 光学透明 | `transmission` / `volume` 是独立 pass，**不复用 BLEND** | RFC-04 D5 :114/:209 |
 
 **边界（关键）**：A-Buffer 是**排序无关的替代合成后端**，不改 D5 冻结的「WE3D 当前选择排序 over」这一实现决策。排序 over 保留为默认/回退路径与低配档；A-Buffer 不隐式替换它，须由显式开关 / feature 位切换。
@@ -62,7 +62,7 @@
 
 1. **不改 D5**：`BLEND` 的 over 混合因子、直 alpha、depth write off、排序回退全部保留；A-Buffer 作为可选合成后端通过显式开关切换。
 2. **不改 legacy**：`material.pbr.*` 5 别名、`materialKind=1`、`PBR.fs.wgsl` 既有输出冻结（RFC-05 E4 / P5）。
-3. **GBuffer 与 bindgroup**：按 `wgsl-authoring-guide.md` 手动布局契约；新增 storage buffer / 纹理须在 group0/1/2/3 中有明确归属，不与 IBL（group3）冲突。
+3. **GBuffer 与 bindgroup**：按 `../../../shaders/wgsl-authoring-guide.md` 手动布局契约；新增 storage buffer / 纹理须在 group0/1/2/3 中有明确归属，不与 IBL（group3）冲突。
 4. **度量**：复用 S0 perf harness（`gpuBufferStats` / `GpuProfiler`），A0 起就记录带宽/显存，作为是否推进 A1–A3 的判据。
 5. **回退**：排序 over 始终可用；A-Buffer 不可用时（低端设备 / 超出槽位上限）自动或显式回退，不得静默错渲染。
 
@@ -147,4 +147,4 @@
 - **分叉点应放在 `render()`（`renderManager.ts:348-352`）而不是 `renderTransParentDC` 内部**：抽成 `renderTransparentSortedOver()`（现实现原样搬移）与 `renderTransparentABuffer()`（gather + resolve）两个后端，由 scene 级 feature 位选择。这样 A0 只改一个调用点，回退路径逐字保留，`renderManager.test.ts` 不受影响。
 - A3 的「无第二套排序逻辑」在本仓库的落点因此非常具体：删除 `renderManagerTypes.ts` 的 `distance` 语义 + `renderManager.ts:519-520` 的排序 + `entityBundleMaterial.ts:618-620` 的距离计算，三者同批移除即为达成。
 
-> 本文件为方向级规划，不含实现代码；进入 A0 时按 `AGENTS.md` §三补基线 + 全量门禁。
+> 本文件为方向级规划，不含实现代码；进入 A0 时按 `../../../../AGENTS.md` §三补基线 + 全量门禁。

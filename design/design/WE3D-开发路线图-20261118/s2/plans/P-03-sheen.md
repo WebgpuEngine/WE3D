@@ -413,7 +413,7 @@ out       = f_sheenIBL + base · scalingIBL
 
 ## 13. 契约预留回填（2026-12-07）
 
-> 依据 `../契约预留方案-defer与lobeGBuffer.md` §4。本节**只补契约**，不重做实现、不改已验证的数值路径、不新增 GPU 基线（§11 的人工复核门槛仍生效）。
+> 依据 `../../gbuffer/README.md` §2。本节**只补契约**，不重做实现、不改已验证的数值路径、不新增 GPU 基线（§11 的人工复核门槛仍生效）。
 
 | 契约项 | 内容 | 状态 |
 | --- | --- | --- |
@@ -422,5 +422,5 @@ out       = f_sheenIBL + base · scalingIBL
 | defer 消费点 | IBL + `lambdaSheen` + Charlie LUT；**依赖 S3 把 group3 接入 defer 全屏 pass**（§12.1 / §12.2） | ⬜ S3 |
 | S2 侧验收 | 登记「LUT 门禁按 feature bit 而非贴图存在性」（§12.1 风险 4）；断言 defer 下 sheen 不外推；5 renderMode 编译 smoke | ⬜ 待实施 |
 
-- §12.2 登记的「GBuffer 无 sheen / featureMask」缺口已转入 `../契约预留方案-defer与lobeGBuffer.md` §2 的字段清单与通道选型；§12.1 的 LUT 归属决策保持不变。
+- §12.2 登记的「GBuffer 无 sheen / featureMask」缺口已转入 `../../gbuffer/README.md` §2 的字段清单与通道选型；§12.1 的 LUT 归属决策保持不变。
 - 涉及 S1 冻结契约的变更按 `../../s1/f2-review-record.md` §4 第 3 条走 RFC 修订登记；本节不改 `src/we`。
