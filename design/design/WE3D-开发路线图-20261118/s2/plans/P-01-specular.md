@@ -155,4 +155,17 @@ L_ibl    = mix(mix(L_diffuseIBL, prefiltered, F_ibl),
 - e2e 收口：新增 `e2e-cases/gltfPbr/ext_specular.{html,ts}`（与人工验证页同相机 / 光照 / tone mapping）。按用户「examples 人工复核通过后才可建对应 e2e」的约束，逐项确认后只保留 `ext_specular` / `gltfPbr_core_mr` / `gltfPbr_basic_mr` 三个已复核示例的 e2e；删除未复核的 `ext_anisotropy` / `gltfPbr_batch_b` 用例与基线，并删除非示例的 `tests/e2e/gltfPbr.spec.ts` 及其专用快照。`npm run e2e-index` 刷新至 **93 cases**；最终新增 GPU 基线 3 张，**未做全量更新**，legacy 的 `examples.spec.ts-snapshots/material-pbr-sphere.png` 未改。
 - 提交前门禁：`npm run ci` 全绿（lint / format:check / check:quality / typecheck / test:run / test:browser / check:exports / build:lib / test:e2e，e2e **94/94**）。本轮**未提交 git**，由人工按 §六 约定提交。
 
+## 10. 契约预留回填（2026-12-07）
+
+> 依据 `../契约预留方案-defer与lobeGBuffer.md` §4。本节**只补契约**，不重做实现、不改已验证的数值路径、不新增 GPU 基线。
+
+| 契约项 | 内容 | 状态 |
+| --- | --- | --- |
+| 字段清单 | `specularColorFactor`(3) / `specularFactor` / `ior` / compat flag；`featureMask` bit23 / bit24 | ✅ 已登记 |
+| 位宽 / 默认值 | `ior=1.5`、F0 clamp ≤ 1；`ior` / `specularWeight` 需 ≥ f16 或归一化后量化并登记容差（8bit 不足） | 🔵 待新 S3 定 lobe 通道格式 |
+| defer 消费点 | `deferRender.fs.wgsl` 的 F0 / dielectric Fresnel 分支（新 S3 独占文件） | ⬜ S3 |
+| S2 侧验收 | 数据契约测试补「F0 与 specularWeight 在 forward / defer 口径一致」断言；5 renderMode 编译 smoke | ⬜ 待实施 |
+
+- 涉及 S1 冻结契约的变更按 `../../s1/f2-review-record.md` §4 第 3 条走 RFC 修订登记；本节不改 `src/we`。
+
 

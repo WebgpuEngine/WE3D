@@ -119,3 +119,18 @@
 - **CRLF 勘误（2026-11-30 验证并修复）**：方向文档 §8.8「设计文档称依赖 CRLF」**属实**——`shader-register-mechanism.md` §5.4/§8 及 `design/workBuddy/` 两份手册确有旧表述。F1 原判「无对应声明、属失准提示」有误，已更正：源码 `splitByLine()` 为 `/\r?\n/`（双兼容，提交 `95a75d3` 修复），`.gitattributes` 统一 LF（提交 `940d142`）；RFC-01 §3.4、RFC-02 §B4 及上述 3 份项目既有文档均已同步为双兼容口径，**无剩余遗留项**。
 - `KHR_materials_scatter` 在线 main 有、O2 本地快照无；RFC-04 §D2 标「在线来源、本地待更新」，不阻塞冻结。
 - 本轮**未改生产代码**，无需跑 `test:baseline`；文档提交按 `AGENTS.md` §三走 `ci:no-e2e`。
+
+---
+
+## 7. 架构增补登记（2026-12-07，冻结后修订登记）
+
+> 本节**不改动 S1 已冻结的技术决策**（RFC-01~05 / F2 15 项拍板 / §5 不变量全部不变），只登记后续阶段新增的架构层方案，按 `f2-review-record.md` §4 第 3 条留痕。
+
+| 增补 | 内容 | 归属 | 文档 |
+| --- | --- | --- | --- |
+| 阶段顺序 | 新增 **S3 deferRender 主线**（defer 全屏 pass 消费 IBL + gltfPbr、GBuffer 扩展、forward/defer 统一）；原 S3→S4 性能、S4→S5 第二期、S5→S6、S6→S7 | `22f984f` | `../README.md`、`../WE3D-下一步开发方向分析与建议-20261118.md` §六 |
+| defer 契约预留 | 复核 `E_GBufferNames.pbr` = `rgba32uint` / 128bit / 16 个 8bit 字段（已满）；8 项 lobe 参数零进入 GBuffer；新增独立 lobe 数据通道的容量核算与字段清单；P-01/02/03 契约回填 | S2 定契约、S3 实现 | `../s2/契约预留方案-defer与lobeGBuffer.md` |
+| 透明三路径 | 不透明 / alpha 透明（coverage）/ 物理透明（BTDF）三路径表；alpha 与物理透明共用 `RC[transparent]` 按距离排序；每物理透明物体渲染前 copy GBuffer color；`rfc-04 §5.3` 补物理透明列 | S2（P-06 前置）+ S4（帧预算） | `../s2/透明三路径设计方案.md` |
+| 难度分级与覆盖率 | 8 项扩展 L/M/H 分级、O2 快照材质类 14 项口径 8/14≈57%、落地覆盖率 2/14≈14% | 方案级 | `../s2/gltfPbr架构增补方案-20261207.md` §3–§4 |
+
+**§5 不变量兼容性核对**：新增方案均不改 `src/we`、不改 legacy 5 别名 / `materialKind=1`、不新增游离导出、不重出既有 90 张 GPU 基线；`rfc-04 §5.3` 的三路径扩表属冻结后修订，已在透明方案 §7 登记；gltfPbr 新 e2e 用例仍受 `AGENTS.md` §三.5 人工复核门槛约束。

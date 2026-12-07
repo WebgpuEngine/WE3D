@@ -338,3 +338,16 @@ emissive *= (1 - weight)                                       // O2 non-normati
 - e2e 收口（用户确认示例后）：新增 `e2e-cases/gltfPbr/ext_clearcoat.{html,ts}`，与人工复核通过的示例**同相机 / IBL / 光照 / tone mapping**；`npm run e2e-index` 刷新索引至 **94 cases**（16 目录）；仅对该新用例执行 `npx playwright test --update-snapshots -g "ext_clearcoat"`，局部生成 GPU 基线 `tests/e2e/baseline/examples.spec.ts-snapshots/gltfPbr-ext-clearcoat.png`（600×600，三球完整入镜、第三球清漆高光可辨），**未做全量基线更新**，其余 93 张基线未改；`npm run ci` 全绿（e2e **95/95**）。
 - 示例 IBL 调整（2026-12-07 追加）：`examples/gltfPbr/extensions/ext_helper.ts` 的 IBL 从 `sky/golden_gate_hills` 换成 **`pine_attic_2k`**（SH 取 `public/IBL/pine_attic_2k/ktx1/sh.txt` 原值），并把该示例的 `gltfPbrIblIntensity` 设为 **8×**（引擎默认仍 1×）。单变量自检：仅换环境、保持 1× 时三球更暗（绿色区域 G 均值 26.8 / 27.7 / 31.3）；再单独把强度提到 8× 后环境反射可辨（49.4 / 72.1 / 78.0），第三球相对第二球仍有额外清漆贡献。仅改 `examples/`，e2e 用例与基线不受影响。
 - git：编码 + 示例 IBL 调整已提交 `5f25672`；本轮新增的 e2e 用例 / 索引 / 局部基线 / 方案记录待提交，由人工按仓库约定执行。
+
+## 11. 契约预留回填（2026-12-07）
+
+> 依据 `../契约预留方案-defer与lobeGBuffer.md` §4。本节**只补契约**，不重做实现、不改已验证的数值路径、不新增 GPU 基线。
+
+| 契约项 | 内容 | 状态 |
+| --- | --- | --- |
+| 字段清单 | `clearcoatFactor` / `clearcoatRoughness` / `clearcoatNormal`(3，可降级)；层序 `clearcoat > sheen > base` | ✅ 已登记 |
+| 位宽 / 默认值 | `factor=0` 关闭整层；roughness 需 ≥ f16；normal 缺席时回退几何法线 | 🔵 待新 S3 定 lobe 通道格式 |
+| defer 消费点 | 独立 GGX 层 + 层序覆盖（新 S3 独占文件） | ⬜ S3 |
+| S2 侧验收 | 断言 `factor=0` 在 defer 下同样关闭整层；层序默认值写进 `commonGBufferValue.wgsl`；5 renderMode 编译 smoke | ⬜ 待实施 |
+
+- 涉及 S1 冻结契约的变更按 `../../s1/f2-review-record.md` §4 第 3 条走 RFC 修订登记；本节不改 `src/we`。
