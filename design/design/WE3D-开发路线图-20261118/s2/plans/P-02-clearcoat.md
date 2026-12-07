@@ -328,13 +328,13 @@ emissive *= (1 - weight)                                       // O2 non-normati
 
 ## 10. 实施与验证记录（2026-12-07）
 
-- 已按 §4/§5 完成编码（**未提交 git**）：
+- 已按 §4/§5 完成编码（已提交 git：`5f25672`）：
   - `gltfMaterialParser.ts` 新增 `normalizeClearcoatTextures()`（R/G/RGB 线性，normal 默认 `scale=1`）并接入解析流程；`gltfMaterials.ts` 加载三张纹理。
   - `GltfPBRMaterial.ts` uniform **512 → 608 B**，新增 6 个 UV vec4（512..607）、`clearcoat.w` 纹理 flag bit0/1/2、`clearcoat.z` 取 normal scale；绑定 22/23、24/25、26/27。
   - `lobe_clearcoat.wgsl` 改写为 `gltfPbrClearcoatFresnel` + `gltfPbrClearcoatPunctualBRDF`（含 D9 短路，GGX 实参直接传 `ccRoughness`，避免双重平方）；`gltfPBR.fs.wgsl` 补三纹理采样、punctual/IBL 双 `mix(weight)`、emission 衰减，5 个 renderMode 复用同一别名。
   - 单测：parser 纹理规范化、uniform 608 B 写入与 flags、shaderRegister lobe 断言均已同步。
 - 门禁：`npm run ci:no-e2e` 全绿（lint / format:check / check:quality / typecheck / test:run 254/254 / test:browser 96/96 / check:exports / build:lib）；`npm run test:e2e` **94/94 全绿**，`git status` 中 `tests/e2e/baseline` 无变更 → 既有基线零漂移。
 - 浏览器自检：`examples/gltfPbr/extensions/ext_clearcoat.html`，900×600、真实 GPU WebGPU，三球完整入镜、白底、绿色可辨、无 NaN/黑屏；绿色像素 G 均值左/中/右 = **22.3 / 26.0 / 30.2**，第三球相对第二球有可测的额外清漆贡献。控制台仅 favicon 404，无 WebGPU / shader 错误。自检截图仅用于开发者核对，**已删除，不作为基线**。
-- 未创建 e2e 用例与 GPU 基线：`AGENTS.md` §三.5 要求对应示例先由用户人工复核通过；待用户对照官方 `screenshot_Large.jpg` 确认后，再按 §5 步骤 4 建用例并局部生成基线。
+- e2e 收口（用户确认示例后）：新增 `e2e-cases/gltfPbr/ext_clearcoat.{html,ts}`，与人工复核通过的示例**同相机 / IBL / 光照 / tone mapping**；`npm run e2e-index` 刷新索引至 **94 cases**（16 目录）；仅对该新用例执行 `npx playwright test --update-snapshots -g "ext_clearcoat"`，局部生成 GPU 基线 `tests/e2e/baseline/examples.spec.ts-snapshots/gltfPbr-ext-clearcoat.png`（600×600，三球完整入镜、第三球清漆高光可辨），**未做全量基线更新**，其余 93 张基线未改；`npm run ci` 全绿（e2e **95/95**）。
 - 示例 IBL 调整（2026-12-07 追加）：`examples/gltfPbr/extensions/ext_helper.ts` 的 IBL 从 `sky/golden_gate_hills` 换成 **`pine_attic_2k`**（SH 取 `public/IBL/pine_attic_2k/ktx1/sh.txt` 原值），并把该示例的 `gltfPbrIblIntensity` 设为 **8×**（引擎默认仍 1×）。单变量自检：仅换环境、保持 1× 时三球更暗（绿色区域 G 均值 26.8 / 27.7 / 31.3）；再单独把强度提到 8× 后环境反射可辨（49.4 / 72.1 / 78.0），第三球相对第二球仍有额外清漆贡献。仅改 `examples/`，e2e 用例与基线不受影响。
-- 未提交 git，由人工按仓库约定提交。
+- git：编码 + 示例 IBL 调整已提交 `5f25672`；本轮新增的 e2e 用例 / 索引 / 局部基线 / 方案记录待提交，由人工按仓库约定执行。
