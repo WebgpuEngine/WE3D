@@ -1,0 +1,331 @@
+# gltfPbr GBuffer 方案（唯一入口）
+
+> **状态**：S2 定契约 / S3 实施；2026-12-07 合并定稿。
+> **本文件已合并**：此前 GBuffer 前置、契约预留、架构增补、缺陷补充中所有 GBuffer、defer、lobe 透传相关文档。旧分散文件已删除，**任何引用请只指向本文件**。
+> **关联**：`../s2/S2-工作方案.md`、`../s3/README.md`、`../transparent/README.md`、`../../../gbuffer/gbuffer-design.md`（项目级现状底座）、`../../../../src/we/core/gbuffers/base.ts`。
+> **阅读顺序**：路线图总 README → S2 工作方案 → 本文件 / 透明方案 → S3 README。
+> **扩展理解**：`./关于lobePixel的扩展理解.md` 展开说明方案 A / B / B+、纯 `materialID` 的边界，以及多 lobe 组合下的 `lobePixel` 容量与分档建议。
+
+---
+
+## 0. 范围与阶段口径
+
+- **S2**：只冻结字段、位宽、默认值、精度、读取契约与验收断言；不改 `src/we`、不新增 GPU 基线。
+- **S3**：deferRender 主线，独占 `deferRender.fs.wgsl` / GBuffer 编码 / `DeferDrawCommandGenerator`，按本文件实施 GBuffer 扩容与 defer 全屏 lobe 聚合。
+- **透明 / 透射**：不进本文件；唯一入口为 `../transparent/README.md`。本文件只在交接面依赖「transparent 开始时 `gbuffers.color` 已是 defer 合成后的不透明结果」。
+- **S4（原 S3）**：承接共享透射 backdrop（每帧一次 copy）的帧预算评估；路线依据见 `../transparent/README.md` §2。
+
+阶段变更依据：`22f984f` 已将 S3 改为 deferRender 主线；S2 原 Q1–Q6 拍板、退出条件、legacy 冻结边界均不变。
+
+---
+
+## 1. 现状底座
+
+### 1.1 附件构成
+
+| render pass | getter | 附件 | 字节 |
+| --- | --- | --- | --- |
+| forward / defer | `getColorAttachmentTargetsOfForward()` | `color` rgba16float(8) + `id` r32uint(4) + `normal` rgba16float(8) + `pbr` rgba32uint(16) | **36 B / 4 attachments** |
+| MSAAinfo | `getColorAttachmentTargetsOfMSAAinfo()` | `id` + `normal` + `pbr` | 28 B / 3 |
+| MSAA | `getColorAttachmentTargetsOfMSAA()` | `color`（sampleCount=4） | 8 B/样本 |
+| blend / transparent | `getColorAttachmentTargetsOfBlend()` | `color` | 8 B |
+
+`depth32float` 是 depthStencil，**不计入** `maxColorAttachmentBytesPerSample`（`scene.ts:154-159`）。
+
+### 1.2 `pbr` 位表（改造前）
+
+`replace_gbuffer_output.fs.wgsl:15-19` 用 `encode_vec3f_and_u8_to_u32(rgb, u8)` = `(r<<24)|(g<<16)|(b<<8)|a`（`encodeAndDecode.wgsl:3-12`）：
+
+| 分量 | bit31..24 | bit23..16 | bit15..8 | bit7..0 |
+| --- | --- | --- | --- | --- |
+| `pbr.r` | roughness | metallic | ao | materialKind（3bit 有效：0=unlit / 1=PBR / 2=Phong） |
+| `pbr.g` | albedo.r | albedo.g | albedo.b | acceptlight（0/1，零消费） |
+| `pbr.b` | emissiveRGB.r | emissiveRGB.g | emissiveRGB.b | acceptShadow（0/1，零消费） |
+| `pbr.a` | emissiveIntensity.r | emissiveIntensity.g | emissiveIntensity.b | shadowKind（3bit，零消费） |
+
+- 默认值：`commonGBufferValue.wgsl:24-27` 为 `acceptShadow=1 / shadowKind=0 / acceptlight=1 / materialKind=0`。
+- 显式赋值仅 3 处：`PBR.fs.wgsl:238-241`、`phongcolor.fs.wgsl:92-95`、`gltfPBR.fs.wgsl:582-586`。
+- `materialKind` 是 S1 冻结契约（RFC-03 C4），**位置绝不可动**。
+- 已完成历史改造：`worldPosition` / 独立 `RMAO` / `albedo` / `emissiveIntensity` 弃用并合入 `pbr`；`normal` 改 `rgba16float`；36B 预算申请落地。
+
+### 1.3 缺口
+
+- `pbr` = `rgba32uint` = 128bit / 16B / 16 个 8bit 字段，**已占满**；8 项 lobe 参数零进入 GBuffer。
+- `featureMask`（64bit，当前有效位 19–26 / bit47）只在几何 pass 可读；defer 全屏 pass 无 `u_gltfPbr_uniform`，`gltfPbrHasFeature()` 不可用。
+- `deferRender.fs.wgsl` 仍是 legacy PBR/Phong + 纯 ambient；无 IBL、无 Charlie sheen、无 8 个 lobe。
+- `gltfPBR.fs.wgsl` 的 defer 分支只写 GBuffer，不调用 `gltfPbrLight()`（unlit 例外，直接写最终色，靠 `materialKind=0` 早退）。
+
+---
+
+## 2. lobe 参数契约（冻结）
+
+### 2.1 8 项参数量
+
+| 扩展 | 需进 defer 光照的参数 | 标量数 |
+| --- | --- | --- |
+| `specular` + `ior` F0 | `specularColorFactor`(3) / `specularWeight`(1) / `ior`(1) / compat flag(1) | 6 |
+| `clearcoat` | `factor`(1) / `roughness`(1) / `normal`(3，可降级) | 2–5 |
+| `sheen` | `color`(3) / `roughness`(1) / `sheenFlags`(1) | 5 |
+| `iridescence` | `factor`(1) / `ior`(1) / `thicknessMin` / `thicknessMax` | 4 |
+| `anisotropy` | `strength`(1) / `rotation`(1) | 2 |
+| `transmission` | `factor`(1)（背景采样见透明方案） | 1 |
+| `volume` | `thickness`(1) / `attenuationDistance`(1) / `attenuationColor`(3) | 5 |
+| 通用 | `featureMask`（64bit，有效位 17–31 / 47） + 层序 + 互斥清位 | 2 + 标志 |
+
+按用户决策裁剪后：**不透明 lobe 实际约 20–24 标量 + featureMask**。
+
+### 2.2 逐 lobe 透传清单
+
+| lobe | defer 透传判定 | 参数 / 说明 |
+| --- | --- | --- |
+| `specular` + `ior` | **必须** | `specularWeight`(= factor × specTex.a，兼作 f90 与 IBL split-sum 权重)、`f0Base`(= iorF0 × colorFactor × colorTex.rgb)、`iorF0`、`compat` |
+| `iridescence` | **必须** | `factor` / `iridescenceIor` / `thicknessMin` / `thicknessMax`（nm，8bit 不足，需 f16 或 10bit） |
+| `anisotropy` | **必须** | `strength` / `rotation`(弧度)、`anisotropyDir`(vec2 有符号)、`tangent` + `bitangent`（世界空间）、`geometricNormal` |
+| `clearcoat` | **必须** | `ccFactor`、`ccRoughness`、`ccNormal`（独立第二张法线贴图结果）；`ccF0` 复用 `iorF0` |
+| `sheen` | **必须** | `sheenColor`(vec3)、`sheenRoughness`、`sheenFlags`；法线复用 GBuffer `normal` |
+| `transmission` | **本体不进** | 仅 `applyTransmission=true`（blend/transmission）生效；factor / tex / eta / 背景采样全在透明方案 |
+| `volume` | **待裁决** | 当前 `gltfPBR.fs.wgsl:400` 把 `volumeAtten` 无条件乘 `direct`，forward 不透明也生效（规范偏离）。① 修为透射附属 → 不进；② 保持行为 → 透传 3 参数 |
+| `featureMask` | **必须** | 方案 A 逐像素透传低 32 位；方案 B 由 `materialID` 查表获得（bit19–26 覆盖 8 项，unlit bit18） |
+| `gltfPbrIblIntensity` | **必须** | 现借 `pbr.transmission.z` 槽，影响所有 lobe IBL；建议独立槽 |
+
+### 2.3 共享 / 派生 / 独立
+
+**可 defer 侧重算、不占槽**：`alphaT/alphaB`（由 roughness + strength 派生）、`f90`、`max3(sheenColor)`、`ccWeight`、UV 变换、iridescence 对 F0 的调制。
+
+**必须逐像素保存**：`ccNormal`、`anisotropyDir` + `tangent/bitangent` + `geometricNormal`、采样后的 specular/sheen 结果、`ccFactor/ccRoughness` 采样后结果。方案 A 进 `lobe0/lobe1`；方案 B 进最小 `lobePixel`。`iridescence` 4 个 nm 标量属 per-material 常量，方案 B 进 storage buffer。
+
+**复用关系**：`iorF0` 同时供 specular F0 / clearcoat ccF0 / transmission eta；`specularWeight` 同时是 f90 与 IBL split-sum 权重；`volumeAttenuation` 三参数被不透明 direct 与透射背景共用；`featureMask` 一个位图覆盖 8 lobe。
+
+### 2.4 纹理采样必须在几何 pass 完成
+
+`specular.a`、`specularColor.rgb`、`clearcoat.r/g/normal`、`sheenColor.rgb`、`sheenRoughness.a`、`anisotropy.rg` 共 8 类纹理：UV 变换只决定采样地址，**不透传**；透传的是与 factor 相乘后的世界空间结果。defer 全屏 pass 不重新采样材质纹理。
+
+### 2.5 精度硬要求
+
+- 8bit 量化仅用于 [0,1] 有界量；`sheenColor` / `attenuationColor` 线性色 8bit 须登记容差。
+- `iridescence.thickness`（100–1000nm）、`ior`、`specularWeight`、`rotation`、`attenuationDistance` 须 ≥ f16 或归一化后量化。
+- `featureMask` 必须与 lobe 参数同途径可达：方案 A 同 GBuffer 通道；方案 B 同 `materialID` 参数表。
+
+---
+
+## 3. 改造 A：合并 `acceptShadow` + `shadowKind`
+
+### 3.1 新位表
+
+| 分量 | bit31..24 | bit23..16 | bit15..8 | bit7..0 |
+| --- | --- | --- | --- | --- |
+| `pbr.r` | roughness | metallic | ao | materialKind（不动） |
+| `pbr.g` | albedo.r | albedo.g | albedo.b | acceptlight（不动） |
+| **`pbr.b`** | emissiveRGB.r | emissiveRGB.g | emissiveRGB.b | **`shadow`**（合并字段） |
+| **`pbr.a`** | emissiveIntensity.r | emissiveIntensity.g | emissiveIntensity.b | **`lobeFlags`**（新） |
+
+```text
+bit7      = acceptShadow
+bit6..4   = shadowKind
+bit3..0   = 保留
+打包: shadow = ((acceptShadow & 1u) << 7u) | ((shadowKind & 7u) << 4u)
+解包: acceptShadow = (p >> 7u) & 1u;  shadowKind = (p >> 4u) & 7u
+默认: acceptShadow=1, shadowKind=0 → shadow = 0x80
+```
+
+> 不得复用 `encodeLightAndShadowFromU8x4ToU8bit()`；它与现行 `pbr.r` / `pbr.g` 落位二义。只用上面的 a+s 专用表达式。
+
+### 3.2 全链路改动点
+
+1. `commonGBufferValue.wgsl:24-25`：新增 `shadow:u32 = 128u`。
+2. `replace_gbuffer_output.fs.wgsl:17-19`：`.b` 改 `shadow`，`.a` 改 `lobeFlags`。
+3. `replace_MSAAinfo_gbuffer_output.fs.wgsl:12-14`：同步。
+4. `deferRender.fs.wgsl:82,89`：`.b` 拆出 `acceptShadow`/`shadowKind`；`.a` 改名 `lobeFlags`。
+5. `encodeAndDecode.wgsl`：新增 `encodeShadowToU8bit()` / `decodeShadowFromU8bit()`。
+6. `PBR.fs.wgsl` / `phongcolor.fs.wgsl` / `gltfPBR.fs.wgsl`：赋 `shadow`，清理死代码 `defer_4xU8InF16`。
+7. S3 补 GBuffer 编解码契约单测（D-14）。
+
+**风险判定**：`acceptShadow` / `shadowKind` 在 defer 端零消费，此改造**像素零变化**；格式 / 字节预算 / pipeline layout 均不变。
+
+---
+
+## 4. GBuffer 改造方向（两种）
+
+> **方向判断**：方案 B（`storage buffer + materialID`）更符合当前 lobe 参数结构，**作为 S3 首选方向**；方案 A（GBuffer 全量透传）保留为对照 / 回退。
+> **关键前提**：方案 B 只承载 **per-material 常量**；纹理采样后的 **per-pixel 派生量**（`ccNormal`、anisotropy frame、采样后的 specular/sheen 结果等）仍必须逐像素保存，不能由 `materialID` 反推。
+
+### 4.1 方案 A · GBuffer 全量透传（历史默认 / 回退）
+
+把 §2 的 lobe 常量与派生量全部编码进新增 MRT，defer 全屏 pass 直接读纹理。
+
+| MRT 变体 | 增量 | forward 预算 | 判定 |
+| --- | --- | --- | --- |
+| A1 · 1 × `rgba32uint` | +16B | 52B | 槽位不足 |
+| A2 · 2 × `rgba16float` | +16B | 52B | 精度够、槽位更少 |
+| A3 · 2 × `rgba32uint` | +32B | 68B | 可表达全量，但顶到带宽预算 |
+
+预算推演（`depth32float` 不计入）：
+
+| 方案 | forward/defer | MSAAinfo | attachments |
+| --- | --- | --- | --- |
+| 现状 | 36 B | 28 B | 4 / 3 |
+| A1 | 52 B | 44 B | 5 / 4 |
+| **A3（历史默认）** | **68 B** | **60 B** | **6 / 5** |
+| A3 + 1 × `rgba16float` | 76 B | 68 B | 7 / 6 |
+
+`maxColorAttachments` 规范默认 8，现用 4，新增 2 张后为 6，不超限；但 `maxColorAttachmentBytesPerSample` 规范默认 32，68B 必须实测适配器支持（`scene.ts:473-479`）。优点是实现路径最短、不依赖 CPU 参数表；缺点是带宽高、8bit/f16 打包复杂、扩展新 lobe 仍要抢槽位。
+
+### 4.2 方案 B · `storage buffer + materialID`（S3 首选方向）
+
+把材质常量按 `materialID` 存入 storage buffer；defer 全屏 pass 从 GBuffer `id` 建立 `id → materialId` 映射后查表。逐像素派生量仍写一张**最小 lobePixel 通道**（具体格式 S3 定）。
+
+**storage buffer 承载（per-material）**：`featureMask`、`ior` / `iorF0` / `compat`、`specularColorFactor`、`specularWeight`、iridescence 4 项、anisotropy `strength`/`rotation`、clearcoat `factor`/`roughness`、sheen `color`/`roughness`、`gltfPbrIblIntensity`、volume 3 项（若裁决保留）。
+
+**最小 GBuffer 承载（per-pixel）**：纹理采样后的 `specularWeight` / `f0Base`、`ccFactor` / `ccRoughness` / `ccNormal`、sheen 采样结果、anisotropy `anisotropyDir` / `tangent` / `bitangent` / `geometricNormal`。`pbr` / `normal` 继续承载基础量。
+
+| 维度 | 方案 B 表现 |
+| --- | --- |
+| attachment 增量 | 材质表 **+0B**；逐像素通道预计 **+8~16B**，低于 A3 的 +32B |
+| 精度 | 材质常量可用 f32，避免 8bit / f16 量化妥协（尤其 nm、ior、rotation） |
+| 扩展 | 新 lobe 优先加字段到表，不必抢 color attachment 槽位 |
+| 带宽 | 材质常量不再每像素重复写入；只读一次表 |
+| 代价 | 需要 `id → materialId` 映射、CPU 上传与版本管理、storage bindGroup；逐像素派生量仍需 GBuffer |
+| 风险 | `id` 当前是拾取 id，不保证等于 materialId；动态实例 / per-object override 需用 materialInstanceId；逐像素 storage buffer 若替代 MRT 会变成大块带宽与同步风险，不建议 |
+
+### 4.3 方向结论
+
+**判断正确，但应表述为「B 为主、A 为备」**：
+
+- 对 **per-material 常量**，方案 B 明确优于方案 A：零 attachment 增长、精度更好、扩展更稳、带宽更低。
+- 对 **per-pixel 派生量**，方案 B 不能单独成立；必须保留最小逐像素通道，或退化为方案 A 的全量透传。
+- 推荐 S3 采用 **B+**：`storage buffer + materialID` 管常量 + 最小 `lobePixel` GBuffer 管派生量；A3 仅在 ID 映射 / 参数表机制来不及或适配器不支持 storage 方案时作为回退。
+
+---
+
+## 5. 目标态 GBuffer 构造（按方案分列）
+
+### 5.1 方案 A 附件表
+
+| key | format | 字节 | 改动 |
+| --- | --- | --- | --- |
+| `color` | rgba16float | 8 | 不变 |
+| `id` | r32uint | 4 | 不变 |
+| `normal` | rgba16float | 8 | 不变（扰动后法线；几何法线另在 lobe 区） |
+| `pbr` | rgba32uint | 16 | 位重编码：`.b.a` → `shadow`；`.a.a` → `lobeFlags` |
+| **`lobe0`** | **rgba32uint** | **16** | **新增**：featureMask + 共享参数池 |
+| **`lobe1`** | **rgba32uint** | **16** | **新增**：方向量 + 剩余 lobe 参数 |
+| **合计** | | **68 B / 6 attachments** | |
+
+`lobe0/lobe1` 槽位沿用原冻结表：`lobe0.x` = featureMask，`lobe0.y/z/w` + `lobe1.x/y/z/w` 分配 specular/ior、iridescence、clearcoat、sheen、anisotropy；方向量优先 octahedral 编码。MSAAinfo：`[id, normal, pbr, lobe0, lobe1]` = 60 B / 5 attachments。
+
+### 5.2 方案 B 附件表（首选方向）
+
+| key | format | 字节 | 改动 |
+| --- | --- | --- | --- |
+| `color` | rgba16float | 8 | 不变 |
+| `id` | r32uint | 4 | 不变，作为 `id → materialId` 查表键 |
+| `normal` | rgba16float | 8 | 不变 |
+| `pbr` | rgba32uint | 16 | 位重编码：`.b.a` → `shadow`；`.a.a` → `lobeFlags` |
+| **`lobePixel`** | **rgba16float / rgba32uint（S3 定）** | **8~16** | **新增**：仅逐像素派生量 |
+| 合计 | | **44~52 B / 5 attachments** | 低于 A3 的 68 B |
+
+storage buffer（非 color attachment）：按 `materialId` 索引，存 §4.2 的 per-material 常量。GBuffer `id` 到 `materialId` 的映射由 draw command 元数据 / CPU 表提供，**不在 shader 里猜**。
+
+### 5.3 写入 / 读取契约
+
+- **方案 A**：几何 pass 写 `output.lobe0/lobe1`；defer 全屏 pass 新增 binding 9/10 读取 `sampleType:'uint'` 纹理。
+- **方案 B**：几何 pass 只写 `lobePixel` 派生量；`DeferDrawCommandGenerator` 增加 storage buffer bindGroup，defer 全屏 pass 先由 `id` 查 `materialId`，再取材质常量 + `lobePixel`。
+- **共有**：`pbr.a` 低 8bit 仍作 `lobeFlags` 快速开关；`binding 8` 已被相机 uniform 占用，新增 binding 须顺延；MSAAinfo 同步；全链路同步清单不变。
+
+---
+
+## 6. defer lobe 聚合契约
+
+### 6.1 层序（参考 glTF-Sample-Renderer 1.1.0 `pbr.frag`）
+
+```text
+base = mix(dielectric, metal, metallic)
+base = sheen + base * albedoSheenScaling
+final = mix(base, clearcoat, clearcoatFactor * clearcoatFresnel)
+final = emissive * (1 - clearcoatFactor * clearcoatFresnel) + final
+```
+
+- sheen 必须做能量削减；clearcoat 用 `mix` 覆盖而非相加。
+- iridescence 在 Fresnel/F0 阶段接入；transmission 若未来接入，仍只削减 diffuse。
+- `materialKind=0` 的 unlit 早退；AO / 阴影既有位置保持不变。
+- 未启用 lobe 的数值路径必须与批次 2/3 一致（C5 退化契约）。
+
+### 6.2 资源与门控
+
+- `DeferDrawCommandGenerator` 必须接 group3(IBL)：SH / prefiltered / DFG / Charlie sheen LUT。
+- sheen LUT 归属 group3；门控按 **feature bit**，不按贴图存在性。
+- forward / defer 共用同一组 lobe 纯函数，defer 不另写一套公式；差异只在参数来源。
+
+### 6.3 范围边界
+
+聚合进 defer：base diffuse/specular、metal/dielectric、ior/specular、iridescence、anisotropy、clearcoat、sheen、emissive、unlit 早退。
+
+暂不聚合：transmission、volume（继续走 `../transparent/README.md` 的透明链；volume 是否作为透射附属由 S3 前裁决）。
+
+---
+
+## 7. 实施顺序与门禁（S3）
+
+| 步 | 内容 | 退出判据 |
+| --- | --- | --- |
+| A | shadow 合并（§3）：4 shader + 3 材质 fs + 契约单测 | 像素零变化，可独立提交 |
+| B | 方案 A：新增 `lobe0/lobe1` target + 36→68B limit；方案 B：建 `id → materialId` 映射 + material storage buffer + 最小 `lobePixel` 通道 | 按选定方向完成资源与 RPD/targets 派生 |
+| C | 几何 pass 写 lobe（§5.3） | forward 零漂移 |
+| D | defer 全屏 pass 接 group3(IBL) + lobe BRDF + sheen IBL | lobe parity 通过 |
+| E | 三模式回归（forward / defer / MSAA）+ 局部 GPU 基线 + `npm run ci` | 全绿；既有基线零改动 |
+
+- 任何 `src/we` 改动提交前 `npm run ci`（含 e2e）；渲染结果变更按 `AGENTS.md` §三.3 **只对受影响用例局部出 GPU 基线**。
+- gltfPbr 新 e2e 用例与 GPU 基线须先经用户人工复核 `examples/gltfPbr/`（`AGENTS.md` §三.5）。
+- 涉及 S1 冻结契约（feature 位表、bindgroup 布局、像素容差、E4 边界、`materialKind` 3bit）的变更走 RFC 修订登记（`f2-review-record.md` §4 第 3 条）。
+- S3 独占 `deferRender.fs.wgsl` / GBuffer 编码 / `DeferDrawCommandGenerator`；S2 不得并行改同一文件。
+
+---
+
+## 8. 缺陷登记（GBuffer / defer 相关）
+
+| # | 缺陷 | 严重度 | 处置 | 状态 |
+| --- | --- | --- | --- | --- |
+| D-01 | deferRender 未纳入 gltfPbr 设计 | 阻断 | S3 defer 主线 + S2 契约预留 | ✅ 阶段已定 |
+| D-04 | `pbr` GBuffer 容量口径错误（实为 128bit 全满） | 阻断 | 逐位复核 + 容量核算 + 选项 A/B/C/D | ✅ 已复核 |
+| D-05 | `acceptShadow` / `shadowKind` 各占 8bit 且零消费 | 中 | 合并为 1 字节 `shadow` | ✅ 设计定稿 |
+| D-06 | `featureMask` defer 全屏不可读 | 阻断 | 方案 A 逐像素透传低 32 位；方案 B 按 `materialID` 查表 | ✅ 契约已定 |
+| D-07 | `gltfPbrIblIntensity` 借 `pbr.transmission.z` 槽 | 中 | 登记公共量，建议独立槽 | ⬜ 待裁决 |
+| D-08 | `volumeAtten` 无条件乘 `direct` | 中 | 裁决为透射附属或透传 3 参数 | ⬜ 待用户裁决 |
+| D-09 | iridescence / volume 厚度纹理链缺失 | 中 | 登记缺口，补齐后重登记透传项 | ⬜ S3/S5 |
+| D-10 | lobe 参数复用关系未系统化 | 低 | 共享 / 派生 / 独立对照（§2.3） | ✅ 已补 |
+| D-11 | WebGPU 预算未前置 | 中 | 写清 32→128B 与 68B / 6 attachments | ✅ 已补；待实测 |
+| D-14 | GBuffer 编解码零回归保护 | 中 | 新增契约单测 | ⬜ S3 补 |
+| D-15 | forward / defer shader 分裂 | 阻断 | S3 统一 forward/defer | ⬜ S3 |
+| D-18 | P-01/02/03 无契约回填 | 中 | 三个 plan 补「契约预留回填」小节 | ✅ 已补 |
+
+透明路径相关缺陷 D-02 / D-12 / D-16 见 `../transparent/README.md`。
+
+---
+
+## 9. 待裁决
+
+1. **确认主方向**：S3 是否采用 §4.3 的 B+（storage buffer + materialID 管常量，最小 `lobePixel` 管派生量）；当前用户倾向“是”。
+2. `volume` 规范裁决（透射附属 → 不进 / 保持当前 direct 衰减 → 进材质表）。
+3. 方案 A 回退时才需实测 `adapter.limits.maxColorAttachmentBytesPerSample` 是否 ≥68B；方案 B 主路径无此阻塞。
+4. 方案 A 下 `iorF0` / `iridescence.thickness` / `rotation` 用 8bit 归一化还是 f16；方案 B 下材质常量默认 f32。
+5. 方案 A 下方向量 octahedral 精度是否够；方案 B 下 `lobePixel` 的格式 / 槽位待定。
+6. `gltfPbrIblIntensity` 是否从 `pbr.transmission.z` 借槽改为材质表独立字段（方案 B）或独立 GBuffer 槽（方案 A）。
+
+---
+
+## 附录 A · 8 项扩展难度与覆盖率口径
+
+8 项扩展难度分级（L/M/H）：
+
+| 扩展 | 难度 | 主要改动面 | 返工风险 |
+| --- | --- | --- | --- |
+| `specular`（含 ior F0） | L | pure lobe + F0 组合 | 低 |
+| `clearcoat` | L | 独立 GGX 层 + 层序 | 低 |
+| `sheen` | M | Charlie LUT + IBL group3 + uniform 608→688 B | 中 |
+| `iridescence` | M | 薄膜干涉 F0 + 厚度 nm 精度 | 中 |
+| `anisotropy` | M | TANGENT / TBN 方向链 | 中 |
+| `transmission` | H | 独立 BTDF + copy 链路 + 双 pass + 背景绑定 | 高 |
+| `ior`（透明语义 eta / compat） | H | 依赖 transmission 链路存在 | 高 |
+| `volume` | H | 强依赖 transmission；Beer-Lambert / 体积边界 | 高 |
+
+覆盖率口径（O2 快照 2026-11-30）：8/14 ≈ 57%（材质类第一期）、8/16 = 50%、10/14 ≈ 71%（含批 A）、8/27 ≈ 30%（全部 KHR）；按已提交算 2/14 ≈ 14%，按已编码算约 21%。缺的 4 项为 `diffuse_transmission` / `dispersion` / `retroreflection` / `variants`。e2e 覆盖不足项按 `AGENTS.md` §三.5 先人工复核再局部出基线。

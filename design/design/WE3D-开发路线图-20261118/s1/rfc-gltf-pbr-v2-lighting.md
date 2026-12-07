@@ -129,10 +129,10 @@
 | 增补 | 内容 | 归属 | 文档 |
 | --- | --- | --- | --- |
 | 阶段顺序 | 新增 **S3 deferRender 主线**（defer 全屏 pass 消费 IBL + gltfPbr、GBuffer 扩展、forward/defer 统一）；原 S3→S4 性能、S4→S5 第二期、S5→S6、S6→S7 | `22f984f` | `../README.md`、`../WE3D-下一步开发方向分析与建议-20261118.md` §六 |
-| defer 契约预留 | 复核 `E_GBufferNames.pbr` = `rgba32uint` / 128bit / 16 个 8bit 字段（已满）；8 项 lobe 参数零进入 GBuffer；新增独立 lobe 数据通道的容量核算与字段清单；P-01/02/03 契约回填 | S2 定契约、S3 实现 | `../s2/契约预留方案-defer与lobeGBuffer.md` |
-| 透明三路径 | 不透明 / alpha 透明（coverage）/ 物理透明（BTDF）三路径表；alpha 与物理透明共用 `RC[transparent]` 按距离排序；每物理透明物体渲染前 copy GBuffer color；`rfc-04 §5.3` 补物理透明列 | S2（P-06 前置）+ S4（帧预算） | `../透明三路径设计方案.md` |
-| 难度分级与覆盖率 | 8 项扩展 L/M/H 分级、O2 快照材质类 14 项口径 8/14≈57%、落地覆盖率 2/14≈14% | 方案级 | `../gltfPbr架构增补方案-20261207.md` §3–§4 |
-| GBuffer 前置设计 | `shadow` 合并（acceptShadow 1bit + shadowKind 3bit → 1 字节，腾出 `pbr.a` 低 8bit）、5 项 lobe 透传 + sheen IBL、36→68B 预算与新旧构造对照 | S3 实现；S2 定契约 | `../s2/plans/P-00-Gbuffer.md` |
-| 设计缺陷登记 | 18 项缺陷（6 阻断 / 10 中 / 2 低）、处置与落点、未决 6 项 | 方案级 | `../gltfPbr设计缺陷补充方案.md` |
+| defer 契约预留 | 复核 `E_GBufferNames.pbr` = `rgba32uint` / 128bit / 16 个 8bit 字段（已满）；8 项 lobe 参数零进入 GBuffer；新增独立 lobe 数据通道的容量核算与字段清单；P-01/02/03 契约回填 | S2 定契约、S3 实现 | `../gbuffer/README.md` §1–§2 |
+| 透明三路径 | 不透明 / alpha 透明（coverage）/ 物理透明（BTDF）三路径表；alpha 与物理透明共用 `RC[transparent]` 按距离排序；对齐 O3 的 transparent 前一次共享 backdrop copy；`rfc-04 §5.3` 补物理透明列 | S2（P-06 前置）+ S4（帧预算） | `../transparent/README.md` §1、§4 |
+| 难度分级与覆盖率 | 8 项扩展 L/M/H 分级、O2 快照材质类 14 项口径 8/14≈57%、落地覆盖率 2/14≈14% | 方案级 | `../gbuffer/README.md` 附录 A |
+| GBuffer 前置设计 | `shadow` 合并（acceptShadow 1bit + shadowKind 3bit → 1 字节，腾出 `pbr.a` 低 8bit）、5 项 lobe 透传 + sheen IBL、36→68B 预算与新旧构造对照 | S3 实现；S2 定契约 | `../gbuffer/README.md` §3–§5 |
+| 设计缺陷登记 | 18 项缺陷按主题并入两份唯一入口：GBuffer / defer 相关见 GBuffer 方案 §8，透明 / 透射相关见透明方案 §8 | 方案级 | `../gbuffer/README.md` §8、`../transparent/README.md` §8 |
 
-**§5 不变量兼容性核对**：新增方案均不改 `src/we`、不改 legacy 5 别名 / `materialKind=1`、不新增游离导出、不重出既有 90 张 GPU 基线；`rfc-04 §5.3` 的三路径扩表属冻结后修订，已在透明方案 §7 登记；gltfPbr 新 e2e 用例仍受 `AGENTS.md` §三.5 人工复核门槛约束。
+**§5 不变量兼容性核对**：新增方案均不改 `src/we`、不改 legacy 5 别名 / `materialKind=1`、不新增游离导出、不重出既有 90 张 GPU 基线；`rfc-04 §5.3` 的三路径扩表属冻结后修订，已在透明方案 §1 登记；gltfPbr 新 e2e 用例仍受 `AGENTS.md` §三.5 人工复核门槛约束。
