@@ -2,7 +2,7 @@
 
 > **状态**：实施级方案（定契约，不改生产代码）；S2 补充方案，新 S3 的前置输入。
 > **阶段口径**：`22f984f` 已把 S3 改为 deferRender 主线（IBL + gltfPbr 全屏光照 / GBuffer 扩展），原 S3→S4（性能）、S4→S5（扩展第二期）、S5→S6、S6→S7。
-> **关联**：`S2-工作方案.md`、`gltfPbr架构增补方案-20261207.md`、`透明三路径设计方案.md`、`../s1/rfc-01-material-schema.md`、`../s1/rfc-04-extensions-and-alpha.md`、`../s1/rfc-gltf-pbr-v2-lighting.md`、`plans/P-01-specular.md` / `P-02-clearcoat.md` / `P-03-sheen.md` §12、`design/gbuffer/gbuffer-design.md`、`src/we/core/gbuffers/base.ts`（裸路径均相对仓库根）。
+> **关联**：`S2-工作方案.md`、`../gltfPbr架构增补方案-20261207.md`、`../透明三路径设计方案.md`、`../s1/rfc-01-material-schema.md`、`../s1/rfc-04-extensions-and-alpha.md`、`../s1/rfc-gltf-pbr-v2-lighting.md`、`plans/P-01-specular.md` / `P-02-clearcoat.md` / `P-03-sheen.md` §12、`design/gbuffer/gbuffer-design.md`、`src/we/core/gbuffers/base.ts`（裸路径均相对仓库根）。
 > **定位**：只冻结「字段清单 / 位宽 / 默认值 / 读取契约 / 验收断言」。**不实现 GBuffer 扩容、不改 `deferRender.fs.wgsl` / `DeferDrawCommandGenerator.ts` / GBuffer 编码**——这三处由新 S3 独占（`S2-工作方案.md` §三「S2/S3/S4 边界」）。
 
 ---
@@ -48,7 +48,7 @@
 | `sheen` | `color`(3) / `roughness`(1) / `sheenFlags`(1) | 5 |
 | `iridescence` | `factor`(1) / `ior`(1) / `thicknessMin` / `thicknessMax` | 4 |
 | `anisotropy` | `strength`(1) / `rotation`(1) | 2 |
-| `transmission` | `factor`(1)（背景采样见 `透明三路径设计方案.md`） | 1 |
+| `transmission` | `factor`(1)（背景采样见 `../透明三路径设计方案.md`） | 1 |
 | `volume` | `thickness`(1) / `attenuationDistance`(1) / `attenuationColor`(3) | 5 |
 | 通用 | `featureMask`（64bit，有效位 17–31 / 47） + 层序 + 互斥清位 | 2 + 标志 |
 | **合计** | | **约 27–30 标量 + mask** |
@@ -166,7 +166,7 @@
 
 ### 4.1 P-04 ~ P-08 的预留要求（同样适用，开工前先补）
 
-每项 plan 的 §4 数据契约段须先列出：参数清单 → 位宽 / 量化误差 → 默认值 → 未启用 fallback → lobe 通道落位（§2 选型） → defer 消费点 → 互斥清位（`unlit > spec-gloss > 批 B > 批 A`）。`transmission` / `ior` 透明语义 / `volume` 三项另须先满足 `透明三路径设计方案.md` 的 copy 链路前置。
+每项 plan 的 §4 数据契约段须先列出：参数清单 → 位宽 / 量化误差 → 默认值 → 未启用 fallback → lobe 通道落位（§2 选型） → defer 消费点 → 互斥清位（`unlit > spec-gloss > 批 B > 批 A`）。`transmission` / `ior` 透明语义 / `volume` 三项另须先满足 `../透明三路径设计方案.md` 的 copy 链路前置。
 
 ---
 
