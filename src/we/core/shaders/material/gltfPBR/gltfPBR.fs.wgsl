@@ -26,9 +26,10 @@
 #includeFile "function/brdf/lobe_transmission.wgsl"
 #includeFile "function/brdf/lobe_volume.wgsl"
 
-// 与 GltfPBRMaterial.writeUniformBuffer() 一一对应，共 480 B。
+// 与 GltfPBRMaterial.writeUniformBuffer() 一一对应，共 608 B。
 // core 80 B（批次 2/3 冻结）+ 批 B 9×vec4f（批次 4）+ 纹理链 10×vec4f（S2-C1）
-// + anisotropy UV 2×vec4f + specular UV 4×vec4f（P-01）。
+// + anisotropy UV 2×vec4f + specular UV 4×vec4f（P-01）+ transmission UV 2×vec4f（P-07）
+// + clearcoat UV 6×vec4f（P-02）。
 // group(2) binding0 = u_common_base（注入），binding1 = u_gltfPbr_uniform（注入），
 // binding2..11 = 5 组 texture/sampler（baseColor / metallicRoughness / normal / occlusion / emissive）。
 struct st_gltfPbr_Uniform {
@@ -47,7 +48,7 @@ struct st_gltfPbr_Uniform {
     // === 批 B 扩展（144 B） ===
     specularIor : vec4f,       // x=specularFactor, y=ior, z=compatibilityMode, w=保留
     specularColor : vec4f,     // rgb=specularColorFactor
-    clearcoat : vec4f,         // x=factor, y=roughness, z=normalScale, w=保留
+    clearcoat : vec4f,         // x=factor, y=roughness, z=normalScale, w=纹理 flag(bit0/1/2)
     sheen : vec4f,             // rgb=sheenColorFactor, a=roughness
     iridescence : vec4f,       // x=factor, y=ior, z=thicknessMin, w=thicknessMax
     anisotropy : vec4f,        // x=strength, y=rotation(弧度), z=anisotropyTexture 启用, w=保留
@@ -80,6 +81,14 @@ struct st_gltfPbr_Uniform {
     // === P-07：KHR_materials_transmission 纹理的 T·R·S（32 B） ===
     uvTransmission : vec4f,
     uvTransmissionExtra : vec4f,
+
+    // === P-02：KHR_materials_clearcoat 三纹理的 T·R·S（96 B） ===
+    uvClearcoat : vec4f,
+    uvClearcoatExtra : vec4f,
+    uvClearcoatRoughness : vec4f,
+    uvClearcoatRoughnessExtra : vec4f,
+    uvClearcoatNormal : vec4f,
+    uvClearcoatNormalExtra : vec4f,
 };
 
 // S2-E1：透射背景快照，group(2) binding12/13，由 GltfPBRMaterial 注入同号 layout/bindGroup；
@@ -97,9 +106,19 @@ struct st_gltfPbr_Uniform {
 // P-07：transmissionTexture（R 线性，逐像素透射强度）。
 @group(2) @binding(20) var u_texture_transmission : texture_2d<f32>;
 @group(2) @binding(21) var u_sampler_transmission : sampler;
+// P-02：clearcoat 三张纹理均为线性空间（R / G / 切线空间 RGB）。
+@group(2) @binding(22) var u_texture_clearcoat : texture_2d<f32>;
+@group(2) @binding(23) var u_sampler_clearcoat : sampler;
+@group(2) @binding(24) var u_texture_clearcoatRoughness : texture_2d<f32>;
+@group(2) @binding(25) var u_sampler_clearcoatRoughness : sampler;
+@group(2) @binding(26) var u_texture_clearcoatNormal : texture_2d<f32>;
+@group(2) @binding(27) var u_sampler_clearcoatNormal : sampler;
 
 const V_SPECULAR_TEXTURE_FLAG : u32 = 1u;
 const V_SPECULAR_COLOR_TEXTURE_FLAG : u32 = 2u;
+const V_CLEARCOAT_TEXTURE_FLAG : u32 = 1u;
+const V_CLEARCOAT_ROUGHNESS_TEXTURE_FLAG : u32 = 2u;
+const V_CLEARCOAT_NORMAL_TEXTURE_FLAG : u32 = 4u;
 
 // RFC-01 §3.2 冻结位表：core 0–4 纹理 + 批 B 8 项在 low 32 位。
 const V_BIT_BASE_COLOR_TEXTURE : u32 = 0u;
@@ -164,12 +183,20 @@ fn gltfPbrLight(
     specularA : f32,
     specularColorTex : vec3f,
     transmissionTex : f32,
+    ccFactor : f32,
+    ccRoughness : f32,
+    ccNormal : vec3f,
     applyTransmission : bool) -> vec4f
 {
     let pbr = u_gltfPbr_uniform;
     let wo = normalize(defaultCameraPosition - worldPosition);
     let NdotV = max(dot(normal, wo), 0.0);
     let hasSpecular = gltfPbrHasFeature(V_BIT_SPECULAR) || gltfPbrHasFeature(V_BIT_IOR);
+    // P-02：F0 由原始 ior 推导（O3）；Fresnel 在片元级只算一次，点乘 ccNormal 与 V（非半角）。
+    let hasClearcoat = gltfPbrHasFeature(V_BIT_CLEARCOAT) && ccFactor > 0.0;
+    let ccF0 = gltfPbrIorToF0(pbr.specularIor.y, pbr.specularIor.z);
+    let ccFresnel = gltfPbrClearcoatFresnel(ccF0, 1.0, max(dot(ccNormal, wo), 0.0));
+    let ccWeight = select(0.0, ccFactor * ccFresnel, hasClearcoat);
 
     // P-01：F0 拆成 f0Base（IOR×specularColor，先 clamp）与 specularWeight（factor×纹理 A）。
     // 未启用扩展时 F0 仍按核心 MR 混合 metallic，数值路径逐字节不变。
@@ -273,12 +300,12 @@ fn gltfPbrLight(
                 let sheenLobe = gltfPbrSheenBRDF(normal, wo, wi, pbr.sheen.rgb, pbr.sheen.a);
                 layerContribution = layerContribution + sheenLobe * radiance * visibility;
             }
-            // clearcoat：独立 GGX 层叠加在最上（clearcoat > sheen > base）。
-            // P-02 D5：F0 由「原始 ior」推导（非 specularColor 调制后的 f0Base）；ior 缺省 1.5 → 0.04，compat → 1。
-            if (gltfPbrHasFeature(V_BIT_CLEARCOAT)) {
-                let clearcoatF0 = gltfPbrIorToF0(pbr.specularIor.y, pbr.specularIor.z);
-                let cc = gltfPbrClearcoatBRDF(normal, wo, wi, pbr.clearcoat.y, clearcoatF0);
-                layerContribution = layerContribution + vec3f(cc * pbr.clearcoat.x) * radiance * visibility;
+            // P-02：O3 pbr.frag:323-337 —— 清漆按 mix(weight) 覆盖在 base+sheen 之上，
+            // 而不是相加；lobe 内部不含 Fresnel，F 已计入 ccWeight。
+            if (hasClearcoat) {
+                let intensityCC = light.color * attenuation;
+                let lcc = intensityCC * gltfPbrClearcoatPunctualBRDF(ccNormal, wo, wi, ccRoughness) * visibility;
+                layerContribution = mix(layerContribution, vec3f(lcc), ccWeight);
             }
 
             Lo = Lo + layerContribution;
@@ -336,8 +363,20 @@ fn gltfPbrLight(
     }
 
     let ambient = u_lights.ambient.color * u_lights.ambient.intensity * albedo * ao + ambientIbl;
-    let direct = (ambient + Lo + specularIbl) * volumeAtten;
-    return vec4f(color.rgb * direct + emissiveColor * emissiveIntensity, 1.0);
+    var baseRadiance = ambient + specularIbl;
+    if (hasClearcoat && u_ibl_base_info.enable_ibl == 1) {
+        // P-02：O3 pbr.frag:210-221 —— 清漆用独立法线取 mip0 锐利环境反射，
+        // 再以同一 weight 覆盖 base+punctual 之外的环境项；lod 用感知粗糙度而非 α。
+        let ccReflection = reflect(-wo, ccNormal);
+        let ccLod = ccRoughness * f32(u_ibl_base_info.mip_level);
+        let ccIBL = textureSampleLevel(
+            u_ibl_prefiltered, u_sampler_ibl_prefiltered, ccReflection, ccLod).rgb * pbr.transmission.z;
+        baseRadiance = mix(baseRadiance, ccIBL, ccWeight);
+    }
+    let direct = (baseRadiance + Lo) * volumeAtten;
+    // O3 pbr.frag:356：清漆层在 emission 之上，emission 随 weight 衰减。
+    let emissiveFinal = emissiveColor * emissiveIntensity * (1.0 - ccWeight);
+    return vec4f(color.rgb * direct + emissiveFinal, 1.0);
 }
 
 #replace user_shader_function_code
@@ -416,6 +455,38 @@ fn gltfPbrLight(
     let geometricNormal = normalize(fsInput.normal);
     normal = geometricNormal;
 
+    // P-02：clearcoat 三张纹理逐像素调制 factor/roughness/normal；缺席分量恒 1 / 几何法线。
+    let ccFlags = u32(pbr.clearcoat.w + 0.5);
+    var ccFactor = pbr.clearcoat.x;
+    if ((ccFlags & V_CLEARCOAT_TEXTURE_FLAG) != 0u) {
+        let uvT = gltfPbrTransformUv(
+            gltfPbrSelectUv(uv, uv1, pbr.uvClearcoatExtra.z),
+            pbr.uvClearcoat, pbr.uvClearcoatExtra);
+        ccFactor = ccFactor * textureSample(u_texture_clearcoat, u_sampler_clearcoat, uvT).r;
+    }
+    var ccRough = pbr.clearcoat.y;
+    if ((ccFlags & V_CLEARCOAT_ROUGHNESS_TEXTURE_FLAG) != 0u) {
+        let uvT = gltfPbrTransformUv(
+            gltfPbrSelectUv(uv, uv1, pbr.uvClearcoatRoughnessExtra.z),
+            pbr.uvClearcoatRoughness, pbr.uvClearcoatRoughnessExtra);
+        ccRough = ccRough * textureSample(
+            u_texture_clearcoatRoughness, u_sampler_clearcoatRoughness, uvT).g;
+    }
+    // D5：清漆粗糙度独立 clamp[0,1]，不套基础层 max(...,1e-4)。
+    let ccRoughness = clamp(ccRough, 0.0, 1.0);
+    var ccNormal = geometricNormal;
+    if ((ccFlags & V_CLEARCOAT_NORMAL_TEXTURE_FLAG) != 0u) {
+        let uvT = gltfPbrTransformUv(
+            gltfPbrSelectUv(uv, uv1, pbr.uvClearcoatNormalExtra.z),
+            pbr.uvClearcoatNormal, pbr.uvClearcoatNormalExtra);
+        let mapNormal = textureSample(u_texture_clearcoatNormal, u_sampler_clearcoatNormal, uvT).rgb * 2.0 - vec3f(1.0);
+        let tbn = getTBN_ForNormalMapSafe(geometricNormal, fsInput.worldPosition, uvT, fsInput.tangent.xyz);
+        ccNormal = normalize(tbn * normalize(vec3f(mapNormal.xy * pbr.clearcoat.z, mapNormal.z)));
+    }
+    if (pbr.doubleSided == 1u && !frontFacing) {
+        ccNormal = -ccNormal;
+    }
+
     var uvA = uv;
     var anisotropyDir = vec2f(1.0, 0.0);
     let hasAnisotropyTexture =
@@ -487,7 +558,7 @@ fn gltfPbrLight(
             materialColor = gltfPbrLight(
                 fsInput.worldPosition, normal, geometricNormal, uvA, fsInput.tangent, anisotropyDir,
                 albedo, metallic, roughness, ao, materialColor, emissiveRGB, emissiveIntensity,
-                specularA, specularColorTex, transmissionTex, false);
+                specularA, specularColorTex, transmissionTex, ccFactor, ccRoughness, ccNormal, false);
         } else {
             materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);
         }
@@ -497,7 +568,7 @@ fn gltfPbrLight(
             materialColor = gltfPbrLight(
                 fsInput.worldPosition, normal, geometricNormal, uvA, fsInput.tangent, anisotropyDir,
                 albedo, metallic, roughness, ao, materialColor, emissiveRGB, emissiveIntensity,
-                specularA, specularColorTex, transmissionTex, true);
+                specularA, specularColorTex, transmissionTex, ccFactor, ccRoughness, ccNormal, true);
         } else {
             materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);
         }

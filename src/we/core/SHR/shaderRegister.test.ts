@@ -178,7 +178,8 @@ describe('ShaderRegister shader 合成', () => {
             expect(code).toContain('fn gltfPbrSpecularFresnelSchlick');
             expect(code).toContain('fn gltfPbrIorToF0');
             expect(code).toContain('fn gltfPbrIblGgxFresnel');
-            expect(code).toContain('fn gltfPbrClearcoatBRDF');
+            expect(code).toContain('fn gltfPbrClearcoatFresnel');
+            expect(code).toContain('fn gltfPbrClearcoatPunctualBRDF');
             expect(code).toContain('fn gltfPbrSheenBRDF');
             expect(code).toContain('fn gltfPbrApplyIridescence');
             expect(code).toContain('fn gltfPbrAnisotropicD');

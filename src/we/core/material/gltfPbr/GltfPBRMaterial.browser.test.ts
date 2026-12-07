@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { E_materialTypeForBindGroup } from '../base';
 import { createDefaultGltfMaterialDescription } from '../../../model/gltf/gltfMaterialParser';
-import type { I_NormalizedMaterialDescription } from '../../../model/gltf/gltfMaterialTypes';
+import type {
+    I_GltfTextureRef,
+    I_NormalizedMaterialDescription,
+} from '../../../model/gltf/gltfMaterialTypes';
 import { GltfPBRMaterial } from './GltfPBRMaterial';
 
 function makeMaterial(description: I_NormalizedMaterialDescription) {
     const material = Object.create(GltfPBRMaterial.prototype) as GltfPBRMaterial;
-    const buffer = new ArrayBuffer(512);
+    const buffer = new ArrayBuffer(608);
     material.inputValues = { description };
     material.bindGroupNumber = 2;
     material.uniformPointer = {} as GltfPBRMaterial['uniformPointer'];
@@ -49,6 +52,12 @@ function makeMaterial(description: I_NormalizedMaterialDescription) {
         uvSpecularColorExtra: new Float32Array(buffer, 464, 4),
         uvTransmission: new Float32Array(buffer, 480, 4),
         uvTransmissionExtra: new Float32Array(buffer, 496, 4),
+        uvClearcoat: new Float32Array(buffer, 512, 4),
+        uvClearcoatExtra: new Float32Array(buffer, 528, 4),
+        uvClearcoatRoughness: new Float32Array(buffer, 544, 4),
+        uvClearcoatRoughnessExtra: new Float32Array(buffer, 560, 4),
+        uvClearcoatNormal: new Float32Array(buffer, 576, 4),
+        uvClearcoatNormalExtra: new Float32Array(buffer, 592, 4),
     };
     return { material, buffer };
 }
@@ -269,5 +278,42 @@ describe('S2-B3 · GltfPBRMaterial 规范化描述 → group(2) uniform', () => 
         expect(f[44]).toBeCloseTo(0, 6); // transmission.factor
         expect(f[48]).toBeCloseTo(0, 6); // volume.thickness
         expect(f[52]).toBeCloseTo(1, 6); // volumeColor.r
+    });
+
+    it('P-02：clearcoat factor/roughness/flags 与三纹理 UV 写入 512..607', () => {
+        const ref = (offsetX: number, scale?: number): I_GltfTextureRef => ({
+            index: 0,
+            texCoord: 0,
+            channels: 'r-linear',
+            colorSpace: 'linear',
+            sampler: { wrapS: null, wrapT: null, magFilter: null, minFilter: null },
+            transform: {
+                offset: [offsetX, 0],
+                rotation: 0,
+                scale: [1, 1],
+                texCoordOverride: null,
+            },
+            sourceStatus: 'ok',
+            ...(scale === undefined ? {} : { scale }),
+        });
+        const description = createDefaultGltfMaterialDescription();
+        description.extensions['KHR_materials_clearcoat'] = {
+            clearcoatFactor: 1,
+            clearcoatRoughnessFactor: 0.4,
+            clearcoatTexture: ref(0.25),
+            clearcoatRoughnessTexture: ref(0.5),
+            clearcoatNormalTexture: ref(0.75, 2),
+        };
+        const { material, buffer } = makeMaterial(description);
+        material.writeUniformBuffer();
+        const f = new Float32Array(buffer);
+        const slot = (byteOffset: number) => byteOffset / 4;
+        expect(f[slot(112)]).toBeCloseTo(1, 6); // clearcoat.factor
+        expect(f[slot(116)]).toBeCloseTo(0.4, 6); // clearcoat.roughness
+        expect(f[slot(120)]).toBeCloseTo(2, 6); // clearcoat.normalScale
+        expect(f[slot(124)]).toBe(7); // clearcoat.w: bit0 + bit1 + bit2
+        expect(f[slot(512)]).toBeCloseTo(0.25, 6); // uvClearcoat.offset.x
+        expect(f[slot(544)]).toBeCloseTo(0.5, 6); // uvClearcoatRoughness.offset.x
+        expect(f[slot(576)]).toBeCloseTo(0.75, 6); // uvClearcoatNormal.offset.x
     });
 });

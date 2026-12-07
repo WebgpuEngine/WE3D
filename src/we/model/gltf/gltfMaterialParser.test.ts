@@ -413,6 +413,37 @@ describe('A4 · 批 B 扩展（O2 逐项）', () => {
         });
     });
 
+    it('clearcoat：三张 textureInfo 规范化为 TextureRef（R/G/RGB 线性，normal 默认 scale=1）', () => {
+        const result = parse({
+            extensions: {
+                KHR_materials_clearcoat: {
+                    clearcoatFactor: 1,
+                    clearcoatTexture: { index: 0 },
+                    clearcoatRoughnessTexture: { index: 0 },
+                    clearcoatNormalTexture: { index: 0 },
+                },
+            },
+        });
+        const block = result.description.extensions['KHR_materials_clearcoat'] as {
+            clearcoatTexture: { channels: string; colorSpace: string } | null;
+            clearcoatRoughnessTexture: { channels: string; colorSpace: string } | null;
+            clearcoatNormalTexture: { channels: string; colorSpace: string; scale?: number } | null;
+        };
+        expect(block.clearcoatTexture).toMatchObject({
+            channels: 'r-linear',
+            colorSpace: 'linear',
+        });
+        expect(block.clearcoatRoughnessTexture).toMatchObject({
+            channels: 'g-linear',
+            colorSpace: 'linear',
+        });
+        expect(block.clearcoatNormalTexture).toMatchObject({
+            channels: 'rgb-linear',
+            colorSpace: 'linear',
+            scale: 1,
+        });
+    });
+
     it('ior：默认 1.5；ior=0 为 spec-gloss 兼容模式', () => {
         const def = parse({ extensions: { KHR_materials_ior: {} } });
         expect((def.description.extensions['KHR_materials_ior'] as { ior: number }).ior).toBe(1.5);

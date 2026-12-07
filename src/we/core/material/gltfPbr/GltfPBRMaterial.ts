@@ -6,6 +6,7 @@
  * S2-C1（纹理链）：binding2..11 固定 5 组 texture/sampler（baseColor / metallicRoughness /
  * normal / occlusion / emissive），缺席槽用默认纹理+采样器占位，按 feature 位门控消费。
  * S2-D1/D2/D3：uniform 224 B 承载批 B 8 项 lobe 参数（ior 折入 specular 块）；纹理链再扩到 384 B。
+ * P-02：clearcoat 三纹理 UV 再扩 96 B（512 → 608 B），binding22..27。
  */
 import { E_MaterialType, E_materialTypeForBindGroup, IV_BaseMaterial } from '../base';
 import { BaseMaterial } from '../baseMaterial';
@@ -29,7 +30,7 @@ export interface IV_GltfPBRMaterial extends IV_BaseMaterial {
     textures?: Partial<Record<T_GltfPbrTextureSlot, Texture>>;
 }
 
-/** 纹理槽：前 5 个核心槽 binding2..11；anisotropy 追加 binding14/15，specular 两槽 binding16..19，transmission 追加 binding20/21。 */
+/** 纹理槽：前 5 个核心槽 binding2..11；anisotropy 14/15，specular 16..19，transmission 20/21，clearcoat 22..27。 */
 export type T_GltfPbrTextureSlot =
     | 'baseColor'
     | 'metallicRoughness'
@@ -39,7 +40,10 @@ export type T_GltfPbrTextureSlot =
     | 'anisotropy'
     | 'specular'
     | 'specularColor'
-    | 'transmission';
+    | 'transmission'
+    | 'clearcoat'
+    | 'clearcoatRoughness'
+    | 'clearcoatNormal';
 
 /** e2e 透射背景由场景注入；未注入时保持既有数值路径。 */
 interface I_SceneWithTransmissionBackground {
@@ -59,6 +63,9 @@ const V_GLTF_PBR_EXTRA_TEXTURE_SLOTS: readonly T_GltfPbrTextureSlot[] = [
     'specular',
     'specularColor',
     'transmission',
+    'clearcoat',
+    'clearcoatRoughness',
+    'clearcoatNormal',
 ];
 
 type T_GltfPbrUniformViews = {
@@ -99,6 +106,12 @@ type T_GltfPbrUniformViews = {
     uvSpecularColorExtra: Float32Array;
     uvTransmission: Float32Array;
     uvTransmissionExtra: Float32Array;
+    uvClearcoat: Float32Array;
+    uvClearcoatExtra: Float32Array;
+    uvClearcoatRoughness: Float32Array;
+    uvClearcoatRoughnessExtra: Float32Array;
+    uvClearcoatNormal: Float32Array;
+    uvClearcoatNormalExtra: Float32Array;
 };
 
 const V_ALPHA_MODE_CODE = { OPAQUE: 0, MASK: 1, BLEND: 2 } as const;
@@ -141,8 +154,8 @@ function writeUvTransformViews(
 export class GltfPBRMaterial extends BaseMaterial {
     declare inputValues: IV_GltfPBRMaterial;
 
-    /** 与 st_gltfPbr_Uniform 一一对应：core 80 B + 批 B 144 B + 纹理链 160 B + anisotropy UV 32 B + specular UV 64 B + transmission UV 32 B = 512 B。 */
-    uniformGPUBufferSize = 512;
+    /** 与 st_gltfPbr_Uniform 一一对应：core 80 B + 批 B 144 B + 纹理链 160 B + anisotropy UV 32 B + specular UV 64 B + transmission UV 32 B + clearcoat UV 96 B = 608 B。 */
+    uniformGPUBufferSize = 608;
     uniformArrayBufferViews!: T_GltfPbrUniformViews;
 
     /** P-07：transmission 材质需在 transparent 之外追加一个 forward DC 画不透明部分（logo）。 */
@@ -159,6 +172,9 @@ export class GltfPBRMaterial extends BaseMaterial {
         specular: undefined,
         specularColor: undefined,
         transmission: undefined,
+        clearcoat: undefined,
+        clearcoatRoughness: undefined,
+        clearcoatNormal: undefined,
     };
 
     constructor(input: IV_GltfPBRMaterial) {
@@ -247,6 +263,12 @@ export class GltfPBRMaterial extends BaseMaterial {
             uvSpecularColorExtra: new Float32Array(cpuBuffer, offset + 464, 4),
             uvTransmission: new Float32Array(cpuBuffer, offset + 480, 4),
             uvTransmissionExtra: new Float32Array(cpuBuffer, offset + 496, 4),
+            uvClearcoat: new Float32Array(cpuBuffer, offset + 512, 4),
+            uvClearcoatExtra: new Float32Array(cpuBuffer, offset + 528, 4),
+            uvClearcoatRoughness: new Float32Array(cpuBuffer, offset + 544, 4),
+            uvClearcoatRoughnessExtra: new Float32Array(cpuBuffer, offset + 560, 4),
+            uvClearcoatNormal: new Float32Array(cpuBuffer, offset + 576, 4),
+            uvClearcoatNormalExtra: new Float32Array(cpuBuffer, offset + 592, 4),
         };
     }
 
@@ -284,7 +306,14 @@ export class GltfPBRMaterial extends BaseMaterial {
         const iorBlock = ext['KHR_materials_ior'] as
             { ior?: number; compatibilityMode?: boolean } | undefined;
         const clearcoatBlock = ext['KHR_materials_clearcoat'] as
-            { clearcoatFactor?: number; clearcoatRoughnessFactor?: number } | undefined;
+            | {
+                  clearcoatFactor?: number;
+                  clearcoatRoughnessFactor?: number;
+                  clearcoatTexture?: I_GltfTextureRef | null;
+                  clearcoatRoughnessTexture?: I_GltfTextureRef | null;
+                  clearcoatNormalTexture?: I_GltfTextureRef | null;
+              }
+            | undefined;
         const sheenBlock = ext['KHR_materials_sheen'] as
             { sheenColorFactor?: number[]; sheenRoughnessFactor?: number } | undefined;
         const iridescenceBlock = ext['KHR_materials_iridescence'] as
@@ -343,8 +372,11 @@ export class GltfPBRMaterial extends BaseMaterial {
         // S2-D2：clearcoat / sheen / iridescence / anisotropy。
         views.clearcoat[0] = clearcoatBlock?.clearcoatFactor ?? 0;
         views.clearcoat[1] = clearcoatBlock?.clearcoatRoughnessFactor ?? 0;
-        views.clearcoat[2] = 1; // normalScale，本阶段无 normal texture 采样。
-        views.clearcoat[3] = 0;
+        views.clearcoat[2] = clearcoatBlock?.clearcoatNormalTexture?.scale ?? 1;
+        views.clearcoat[3] =
+            (clearcoatBlock?.clearcoatTexture ? 1 : 0) |
+            (clearcoatBlock?.clearcoatRoughnessTexture ? 2 : 0) |
+            (clearcoatBlock?.clearcoatNormalTexture ? 4 : 0);
         const sheenColor = sheenBlock?.sheenColorFactor ?? [0, 0, 0];
         views.sheen.set([
             sheenColor[0],
@@ -430,6 +462,25 @@ export class GltfPBRMaterial extends BaseMaterial {
             views.uvTransmissionExtra,
             transmissionBlock?.transmissionTexture ?? null,
             0.5,
+        );
+        // P-02：clearcoat 三纹理各自独立的 T·R·S；normal 槽的 scale 写入 clearcoat.z。
+        writeUvTransformViews(
+            views.uvClearcoat,
+            views.uvClearcoatExtra,
+            clearcoatBlock?.clearcoatTexture ?? null,
+            1,
+        );
+        writeUvTransformViews(
+            views.uvClearcoatRoughness,
+            views.uvClearcoatRoughnessExtra,
+            clearcoatBlock?.clearcoatRoughnessTexture ?? null,
+            1,
+        );
+        writeUvTransformViews(
+            views.uvClearcoatNormal,
+            views.uvClearcoatNormalExtra,
+            clearcoatBlock?.clearcoatNormalTexture ?? null,
+            1,
         );
 
         this.scene.pointers.updatePointerWriteTime(this.uniformPointer);

@@ -72,6 +72,13 @@ export async function initMaterials(scope: GLTFModel) {
                     | undefined;
                 const transmissionBlock = description.extensions['KHR_materials_transmission'] as
                     { transmissionTexture?: { index: number } | null } | undefined;
+                const clearcoatBlock = description.extensions['KHR_materials_clearcoat'] as
+                    | {
+                          clearcoatTexture?: { index: number } | null;
+                          clearcoatRoughnessTexture?: { index: number } | null;
+                          clearcoatNormalTexture?: { index: number } | null;
+                      }
+                    | undefined;
                 const textures = {
                     baseColor: await loadTexture(
                         description.pbrMetallicRoughness.baseColorTexture,
@@ -97,6 +104,19 @@ export async function initMaterials(scope: GLTFModel) {
                     // P-07：transmissionTexture 的 R 通道为线性透射强度。
                     transmission: await loadTexture(
                         transmissionBlock?.transmissionTexture ?? null,
+                        'rgba8unorm',
+                    ),
+                    // P-02：clearcoat 三张纹理均为线性空间（R / G / 切线空间 RGB）。
+                    clearcoat: await loadTexture(
+                        clearcoatBlock?.clearcoatTexture ?? null,
+                        'rgba8unorm',
+                    ),
+                    clearcoatRoughness: await loadTexture(
+                        clearcoatBlock?.clearcoatRoughnessTexture ?? null,
+                        'rgba8unorm',
+                    ),
+                    clearcoatNormal: await loadTexture(
+                        clearcoatBlock?.clearcoatNormalTexture ?? null,
                         'rgba8unorm',
                     ),
                 };

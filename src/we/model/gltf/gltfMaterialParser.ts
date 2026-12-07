@@ -139,6 +139,7 @@ export class GltfMaterialParser {
             );
             this.normalizeAnisotropyTexture(material, input.gltf, description, featureIds, report);
             this.normalizeSpecularTextures(material, input.gltf, description, featureIds, report);
+            this.normalizeClearcoatTextures(material, input.gltf, description, featureIds, report);
         }
 
         this.parsePrimitiveContext(input, description, featureIds, report);
@@ -456,6 +457,46 @@ export class GltfMaterialParser {
             if (raw == null) continue;
             const ref = this.parseTextureRef(raw, gltf, channels, colorSpace, report);
             if (!ref) continue;
+            block[key] = ref;
+            this.trackTextureFeatures(ref, featureIds);
+        }
+    }
+
+    /** P-02 · KHR_materials_clearcoat 的三张 textureInfo 统一规范化为 TextureRef。 */
+    private normalizeClearcoatTextures(
+        material: GLTF.IMaterial,
+        gltf: GLTF.IGLTF,
+        description: I_NormalizedMaterialDescription,
+        featureIds: Set<string>,
+        report: (
+            code: E_GltfDiagnosticCode,
+            severity: E_GltfDiagnosticSeverity,
+            message: string,
+            fallback: string,
+            path?: string,
+        ) => void,
+    ): void {
+        const materialExt = readRecord(material.extensions);
+        if (!materialExt?.['KHR_materials_clearcoat']) return;
+        const block = description.extensions['KHR_materials_clearcoat'] as
+            | {
+                  clearcoatTexture?: unknown;
+                  clearcoatRoughnessTexture?: unknown;
+                  clearcoatNormalTexture?: unknown;
+              }
+            | undefined;
+        if (!block) return;
+        const slots: ReadonlyArray<[keyof typeof block, string, string]> = [
+            ['clearcoatTexture', 'r-linear', 'linear'],
+            ['clearcoatRoughnessTexture', 'g-linear', 'linear'],
+            ['clearcoatNormalTexture', 'rgb-linear', 'linear'],
+        ];
+        for (const [key, channels, colorSpace] of slots) {
+            const raw = block[key];
+            if (raw == null) continue;
+            const ref = this.parseTextureRef(raw, gltf, channels, colorSpace, report);
+            if (!ref) continue;
+            if (key === 'clearcoatNormalTexture' && ref.scale === undefined) ref.scale = 1;
             block[key] = ref;
             this.trackTextureFeatures(ref, featureIds);
         }
