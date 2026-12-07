@@ -51,8 +51,8 @@ interface I_FrameStatsSnapshot {
 
 | 项 | 方法 | 当前结果 |
 | --- | --- | --- |
-| 同机两次 GPU 采样误差 | harness 3 帧循环，`passTimings[].ms` 逐次记录 | 字段产出正常；误差区间待 S3 实测场景填入 |
+| 同机两次 GPU 采样误差 | harness 3 帧循环，`passTimings[].ms` 逐次记录 | 字段产出正常；误差区间待 S4 实测场景填入 |
 | 无 feature 机器 | 另起不含 `timestamp-query` 的 device | 4/4 browser 测试通过（含降级用例） |
 | 基线漂移 | profiler 默认关闭，不改任何绘制/纹理/相机 | `npm run test:e2e` **90 passed**，GPU 基线零漂移 ✅ |
 
-> 注：本表「误差区间」列刻意留空为 `待 S3 实测` —— 在 D3 口径拍板前填具体数字会造成「无口径的阈值」，违背用户决策。
+> 注：本表「误差区间」列刻意留空为 `待 S4 实测` —— 在 D3 口径拍板前填具体数字会造成「无口径的阈值」，违背用户决策。

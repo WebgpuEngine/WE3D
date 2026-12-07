@@ -1,10 +1,10 @@
-# S4 · glTF 扩展第二期补齐（P2，待启动）
+# S4 · 性能主线 B（P1，待启动）
 
 > 本目录尚无工作方案。启动时按 `../WE3D-下一步开发方向分析与建议-20261118.md` §六 S4 行制定。
-> **阶段调整（2026-11-30）**：应 D9「扩展取舍逐项做完 + 分两期」，在 S3 之后插入本阶段；原 S4「能力补齐」顺延为 S5，原 S5「上层与生态」顺延为 S6。
+> **阶段调整（2026-12-07）**：原 S3 顺延为 S4；新增 S3 deferRender 主线排在 S2 与本阶段之间。子阶段 S3-a/b/c/d 同步改为 S4-a/b/c/d。
 
-**目标**：把 D2 取舍表第二期从「逐项判定」推进到「可验证支持矩阵」。
-**核心交付**：O2 本地快照非材质 13 项逐项（动画/节点/纹理/压缩/交互等，见 `../s1/rfc-04-extensions-and-alpha.md` §2.3）；批 C 结构性扩展（`KHR_materials_variants` / `EXT_mesh_gpu_instancing` / `KHR_animation_pointer`）；`scatter` 待本地 README 更新；每项补 feature / 消费点 / 参考模型 / 验收口径。
-**退出条件**：13 项逐项无空项；每「支持」项有 e2e 与 GPU 基线、`e2e-index` 已刷新；`scatter` / Unsupported 项有明确标注；与 S2/S3 的批次边界无重叠。
-**降级规则**：D1 required 未支持 → 拒载；used 未知 / Unsupported → warn 并忽略。
-**前置**：S1 取舍表 + S2/S3 主批完成或错峰（同一时刻最多一条渲染改动主线）。
+**目标**：把主线收益兑现为可度量的帧时间。
+**核心交付**：clustered/tiled light culling（compute，前/延迟共用）、光源语义统一、PCSS 与 shadowmap 动态化、IBL-only / 动态光双配置、perf 门槛。
+**退出条件**：同口径对照报告、1024 光源场景实测帧时间、渲染改动按 `AGENTS.md` §三.3 同步 GPU 基线。
+**用户拍板约束**：D3 —— 性能对照口径推迟到 demo 对比阶段结合 PBR 材质优化确定，S4 的对照报告按届时定下的口径出。
+**前置**：S0 度量能力 + S1 设计冻结 + S2 材质主线 + S3 deferRender 主线。

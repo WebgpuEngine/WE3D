@@ -29,7 +29,7 @@
 
 ### 1.1.1 序列化形态
 
-`NormalizedMaterialDescription` 的 JSON 形状在本册冻结；**P1 已拍板（2026-11-30）：TS 为源、JSON 后置生成；AI 提前维护 glTF 样本数据**。S6 编辑器 Inspector 以该 JSON 为反射来源（J6）。
+`NormalizedMaterialDescription` 的 JSON 形状在本册冻结；**P1 已拍板（2026-11-30）：TS 为源、JSON 后置生成；AI 提前维护 glTF 样本数据**。S7 编辑器 Inspector 以该 JSON 为反射来源（J6）。
 
 ```json
 {
@@ -296,7 +296,7 @@
 | 每字段默认值 / 范围 / 色彩空间 | §1.2、§1.4、§1.3 表 | ✅ |
 | §3.9 数值口径全覆盖 | §1.2.1 | ✅ |
 | 批 B 扩展进 schema | §1.4 | ✅ 9 项 + Archived 1 项 |
-| 可 JSON 序列化（供 S6 反射） | §1.1.1、§1.5 | ✅ 形状冻结；P1 已拍板（TS 为源、JSON 后置生成） |
+| 可 JSON 序列化（供 S7 反射） | §1.1.1、§1.5 | ✅ 形状冻结；P1 已拍板（TS 为源、JSON 后置生成） |
 
 **P1 已拍板（2026-11-30）**：TS 为源、JSON 后置生成；AI 提前维护 glTF 样本数据。本册 JSON 形状不变。
 
@@ -526,7 +526,7 @@ flowchart LR
 
 | 项 | 冻结内容 | 供谁消费 |
 | --- | --- | --- |
-| A1 | §1 的 `NormalizedMaterialDescription` JSON 形状、11 字段勾稽、§3.9 数值口径、批 B + Archived schema | S2 `GltfPBRMaterial`、S6 Inspector、B3 BRDF 核对 |
+| A1 | §1 的 `NormalizedMaterialDescription` JSON 形状、11 字段勾稽、§3.9 数值口径、批 B + Archived schema | S2 `GltfPBRMaterial`、S7 Inspector、B3 BRDF 核对 |
 | A2 | §2 的唯一消费点、输入/输出、诊断码、核心规范路径 | S2 实现、D1 扩展校验、C1 光源 |
 | A3 | §3 的 64-bit 位表、互斥清位规则、hex + FNV-1a hash | B1 变体 key、B2 矩阵、B4 SHR 复核 |
 
@@ -545,7 +545,7 @@ flowchart LR
 
 | # | 本册状态（已拍板） | 影响面 |
 | --- | --- | --- |
-| P1 | ✅ TS 为源、JSON 后置生成；AI 提前维护 glTF 样本数据；JSON 形状不变 | 只影响 S2/S6 生成方式，不影响描述内容 |
+| P1 | ✅ TS 为源、JSON 后置生成；AI 提前维护 glTF 样本数据；JSON 形状不变 | 只影响 S2/S7 生成方式，不影响描述内容 |
 | P4 | ✅ `materialKind` 不在 A3 分配；C4 已拍板新族复用 1 | 新族不靠 kind 分支 |
 | P6 | ✅ OpenPBR 位已预留、零实现 | 不得提前实现 |
 | P7 | ✅ core 特性与 KHR 扩展分表；批 A = 4 项 KHR | S2 实施边界 |

@@ -38,7 +38,7 @@
 | `KHR_materials_sheen` | O2 `KHR_materials_sheen` | sheenColorFactor 默认黑、roughness 默认 0；Charlie 分布 | `CompareSheen` |
 | `KHR_materials_iridescence` | O2 `KHR_materials_iridescence` | factor 默认 0、ior 默认 1.3；thickness min>max 允许 | `CompareIridescence` |
 | `KHR_materials_anisotropy` | O2 `KHR_materials_anisotropy` | strength 默认 0、rotation 默认 0；方向 RG×2−1；需 NORMAL/TANGENT 或 base normal texture | `CompareAnisotropy` |
-| `KHR_materials_transmission` | O2 `KHR_materials_transmission` | transmissionFactor 默认 0；光学透明不复用 alphaMode；官方 BTDF 独立 pass（WE3D 当前标量近似，S3 尾补齐） | `CompareTransmission` |
+| `KHR_materials_transmission` | O2 `KHR_materials_transmission` | transmissionFactor 默认 0；光学透明不复用 alphaMode；官方 BTDF 独立 pass（WE3D 当前标量近似，S4 尾补齐） | `CompareTransmission` |
 | `KHR_materials_volume` | O2 `KHR_materials_volume` | thickness/attenuationDistance/attenuationColor；无透射时告警不推断；非零厚度时 doubleSided 无效 | `CompareVolume` |
 
 **互斥与降级**（RFC-01 §1.4 / §3.2 / RFC-04 §3.2）：
@@ -55,10 +55,10 @@
 
 | # | 偏离项 | 官方口径 | WE3D 现状 | 理由 / 补齐时点 |
 | --- | --- | --- | --- | --- |
-| 1 | 透射 BTDF 独立 pass | O2 `KHR_materials_transmission` 官方独立 pass | Fresnel 调制的标量近似（削减 diffuse） | Q1 拍板 S2 先实现 lobe、复杂度阻塞延 S3 尾；E3 视觉核对差异须归因此项 |
+| 1 | 透射 BTDF 独立 pass | O2 `KHR_materials_transmission` 官方独立 pass | Fresnel 调制的标量近似（削减 diffuse） | Q1 拍板 S2 先实现 lobe、复杂度阻塞延 S4 尾；E3 视觉核对差异须归因此项 |
 | 2 | 官方截图相机/曝光 | O5 截图由 Babylon.js Sandbox 生成，相机/HDRI 与模型 README 绑定 | WE3D E1 用固定相机/光照（`ext_helper.ts`） | 截图仅参考；E3 按 S2-E3 口径记录相机/曝光来源差异，不强制像素对齐 |
 | 3 | GLB 变体选择 | O5 每模型多变体（glTF / glTF-Binary / glTF-Draco 等） | 仅取 `glTF-Binary` 单模型 <2 MB | Q3 拍板轻量入库；大体积模型本地 only |
-| 4 | Archived pbrSpecularGlossiness | O2 Archived Ratified | 不实现、required 拒载 | RFC-04 §2.2 判定推迟到 S4；与 specular 明确互斥 |
+| 4 | Archived pbrSpecularGlossiness | O2 Archived Ratified | 不实现、required 拒载 | RFC-04 §2.2 判定推迟到 S5（原 S4）；与 specular 明确互斥 |
 
 **无出处项计数：0**。所有批 A/B 扩展、核心 schema 字段与互斥规则均有 O1/O2 精确出处；冲突项已按官方为准并登记偏离。
 

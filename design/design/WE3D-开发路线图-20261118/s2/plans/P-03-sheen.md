@@ -94,6 +94,7 @@ out       = f_sheenIBL + base · scalingIBL
 | D9 | O3 `punctual.glsl` 的 `l_sheen` 已含 `NdotL`，BRDF 函数不含 | `gltfPbrSheenBRDF` 返回 `sheenColor·D·ν`，`NdotL` 在调用处乘（与 O3 一致）；当前 WGSL 在 BRDF 内部乘 `NdotL`，新方案仅把乘子移到调用处 | 统一接口便于单测；数值不变 |
 | D10（实施期登记） | O3 IBL sheen 用 `u_CharlieEnvSampler`（Charlie 分布预滤波环境，cmgen `--ibl-dfg-cloth` 产物） | **复用现有 `u_ibl_prefiltered`（GGX 预滤波 cubemap）** 作 sheen 环境采样；Charlie LUT 仍用官方资源，lod/brdf/E 口径不变 | 系统无 cmgen，项目仅有 GGX 预滤波 KTX1 产物（`output_ibl.ktx`），无 Charlie cubemap 源；低粗糙度下两者视觉接近，且保持单变量（不引入新环境资源）。这是 IBL sheen 亮边的可用近似，不是精确复现；若后续获得 Charlie cubemap，只需替换 `sheenEnv` 采样源 |
 | D11（实施期登记） | P-01/P-02 全量绑定 9 个扩展纹理 + 5 核心 + 透射背景 = 15，P-03 再加 2 个 → 19，超过 WebGPU 默认 `maxSampledTexturesPerShaderStage=16`，`CreatePipelineLayout` 报错 | **按需绑定**：只为材质实际加载的扩展纹理声明 + 绑定 texture/sampler；WGSL 用 `//#ifTexture` 标记采样块，`GltfPBRMaterial.composeShaderBundle()` 按 active 集合裁剪 | 用户 console 实测报错；专用纹理必须按需绑定。CompareSheen 无 sheen 贴图 → active=[] → 纹理绑定 15→6，validation error 消失；语义与 `PBRMaterial` 既有按需绑定范式一致 |
+| D12（架构决策，2026-12-07） | sheen LUT 是 sheen 专属资源，其他材质模型不采样；是否从 group3(IBL) 拆到 group2（材质按需）？ | **保留在 group3**，理由与量化见 §12.1 | defer 全屏 pass 既无 group2 也无 group3，不构成迁移理由；sheen 只在几何 pass 的 `gltfPbrLight()` 计算，该 pass 已绑定 group3；迁移到 group2 须按 **feature bit** 而非贴图存在性判定 on-demand，否则 CompareSheen（有 feature、无贴图）会「shader 采样 LUT 但 layout 无 LUT」触发 validation error |
 
 ## 3. GLSL → WGSL 逐行对照（编码前必填）
 
@@ -362,4 +363,50 @@ out       = f_sheenIBL + base · scalingIBL
 - 运行时自检（agent-browser + headless Chrome WebGPU）：`ext_sheen.html` 无 WebGPU / shader / pipeline 错误；网络确认 `/IBL/sheen/charlie_lut.hdr` 与 `CompareSheen.glb` 均 HTTP 200；`window.ibl.sheenLUT.inputValues.source` 正确。headless 截图对 WebGPU canvas 捕获为空白（对照 `ext_clearcoat.html` 同样空白），属环境限制，**不能据此做视觉判定**。
 - **e2e 已跑（收口新规）**：按新增的 gltfPbr 收口硬门槛（`WGSL编码硬性流程.md` §4 / `AGENTS.md` §三.1），执行 `npm run test:e2e` **95/95 全绿、既有基线零漂移**。首轮曾失败：`ext_specular` 截图 30% 像素差异——根因是按需绑定 `_activeExtraBindings()` binding 步长误用 `++`（每槽应占 texture+sampler 两个 binding），已改 `+= 2` 修复；此 bug 正是 e2e 抓出、`ci:no-e2e` 未发现的。
 - **未创建 sheen e2e 用例与 GPU 基线**：`AGENTS.md` §三.5 要求对应示例先由用户人工复核通过。待用户对照官方 `screenshot_Large.jpg` 确认「右球有可辨红绒边 + 中心暗化」后，再按 §5 步骤 5 建 sheen 用例并局部生成基线。
-- 未提交 git，由人工按仓库约定提交。
+- **已提交 git**：`dbe7953 feat(gltf): 实现 KHR_materials_sheen 绒感层并收紧收口门禁`（15 文件，671+/80-）；提交前 `npm run ci` 全绿 exit 0（e2e 95/95）。§12 的架构决策记录随本次回写一并提交。
+
+## 12. 架构决策记录（2026-12-07）
+
+### 12.1 sheen LUT 归属：group3(IBL) vs group2(材质按需)
+
+**结论：保留在 group3（IBL），不迁移到 group2。** 这是用户问答后确认的架构决策，登记为 §2.4 D12。
+
+理由（按重要性）：
+
+1. **deferRender 不构成迁移理由**：defer 全屏光照 pass 的 pipeline layout 只有 group0(system) + group1(GBuffer+相机 uniform)（`DeferDrawCommandGenerator.ts:204-207` 的 `bindGroupLayouts: [uniform0.bindGroupLayout, uniform1_bindGroupLayout]`；`BaseDrawCommand.doDraw()` 只 set 这两个）。`deferRender.fs.wgsl:4` 虽 include 了 `bindgroup3.wgsl`，但全文无 `u_ibl_*` 引用，声明被编译器静态消除。**defer 全屏 pass 既无 group2 也无 group3**——LUT 放哪它都访问不到。
+
+2. **sheen 只在几何 pass 计算**：`gltfPbrLight()`（含全部 sheen 数学）只在 `#renderMode forward Msaa`（`gltfPBR.fs.wgsl:616-626`）与 `#renderMode blend transmission`（`:627-637`）调用；`#renderMode defer`（`:638-642`）只写 GBuffer，不调用它。GBuffer 的 4 个 u32（roughness/metallic/ao/materialKind、albedo/emissive 等）**没有 sheenColor/sheenRoughness/featureMask**，defer 全屏 pass 无法恢复 sheen。
+
+3. **纹理预算无收益**（FRAGMENT 可见 texture binding 数，含阴影）：
+
+   | 场景 | LUT 在 group3 | 移到 group2（按 feature） | 差异 |
+   | --- | --- | --- | --- |
+   | CompareSheen 几何 pass | 1+6+3 = **10** | 1+7+2 = **10** | 0 |
+   | 无 sheen 的 gltfPbr 材质 | **10** | **9** | −1 |
+   | 全扩展材质（含 sheen 贴图） | **19** | **19** | 0 |
+   | defer 全屏 pass | **5**（group3 不在 layout） | **5** | 0 |
+
+   对目标用例 CompareSheen 零收益；对最坏情况无改善。
+
+4. **⚠️ 迁移风险（必须记录）**：sheen LUT 的采样由 `hasSheen = gltfPbrHasFeature(V_BIT_SHEEN)` 门控（`gltfPBR.fs.wgsl:195-199, 369-372`），**与是否有 sheen 贴图无关**。CompareSheen 有 `KHR_materials_sheen` 扩展（factor）但无 sheen 贴图 → feature bit21 置位、`active=[]`。若按「有贴图才绑定」的 on-demand 语义把 LUT 移到 group2，会出现「shader 采样 LUT 但 layout 无 LUT」→ WebGPU validation error。**未来若真要迁移，on-demand 判定必须按 feature bit，而不是贴图存在性。**
+
+5. **生命周期**：group3 是场景级共享资源，`IBL` 统一加载 + 1×1 零占位 fallback，几何 pass 已为所有 PBR/GltfPBR 材质绑定 group3；移到 group2 会把全局资源变成逐材质注入项，需改 layout/bindGroup/声明三处映射（`GltfPBRMaterial.ts:615-724`）并处理生命周期与 variant 缓存。
+
+### 12.2 IBL 当前不参与 deferRender 流程（截至 2026-12-07）
+
+**状态登记：IBL 在目前实现中只在几何 pass（forward / Msaa / blend / transmission）参与光照；deferRender 全屏光照 pass 完全没有 IBL 流程。** 这是引擎现状，不是 P-03 引入的缺陷。
+
+事实依据：
+
+| 项 | 现状 | 证据 |
+| --- | --- | --- |
+| defer 全屏 pass 的 bindGroup | 只有 group0(system) + group1(GBuffer+相机 uniform)，**无 group3(IBL)** | `DeferDrawCommandGenerator.ts:204-207`、`BaseDrawCommand.doDraw():216-218` |
+| `deferRender.fs.wgsl` 的 IBL 使用 | include 了 `bindgroup3.wgsl` 但无任何 `u_ibl_*` 引用（静态消除） | 文件全文 280 行，无 IBL 采样 |
+| defer 全屏光照函数 | `calcLightAndShadow()` 仅 legacy Schlick-GGX / Phong，`get_ambient_color()` 为纯 ambient，无 IBL | `deferRender.fs.wgsl:165-278`、`PBRfunction.wgsl:5-8` |
+| gltfPbr 的 defer 分支 | 只写 GBuffer，不调用 `gltfPbrLight()`（IBL / sheen / clearcoat 全部不参与） | `gltfPBR.fs.wgsl:638-642` |
+| GBuffer 容量 | 4 个 u32 只编码 roughness/metallic/ao/materialKind、albedo/emissive 等；无 sheen / featureMask | `st_gbuffer.fs.wgsl:3-13`、`replace_gbuffer_output.fs.wgsl:15-19` |
+
+影响与后续：
+- 官方 `CompareSheen` 截图（无灯光、靠 IBL）在 defer 路径下**必然无法复现** sheen 亮边；P-03 的视觉验收与 e2e 均在 **forward** 路径（`examples/gltfPbr/extensions/ext_helper.ts` 的 forwardRender）完成。
+- 若未来要让 defer 路径支持 IBL / sheen，需：① 给 `DeferDrawCommandGenerator` 增加 group3(IBL) bindGroup 与 layout；② 扩 GBuffer 编码 sheenColor/sheenRoughness/featureMask（至少 2 个 target 或重编码）；③ 在 `deferRender.fs.wgsl` 增加 IBL + Charlie sheen 光照分支。这是独立的引擎级改造，与 P-03 的 LUT 归属决策无关。
+- 示例侧已有相关注释：`examples/gltfPbr/index.html` 的 LittlestTokyo/fox/hen 示例说明「当前 deferRender 全屏光照 pass 不消费 gltfPbr 的 IBL，因此使用 forwardRender；待 defer 路径接入 IBL 后可切回以降低 GPU 占用」。

@@ -109,7 +109,7 @@ spot:     attenuation = intensity * attenuationByDistance(d) * spotCone(L)
 
 ## 2.5 C2 验收
 
-选型与理由 ✅；compute pass 产出/消费方明确、前向延迟共用一份 ✅；1024 门槛路径明确 ✅。属 S3-b 实施范围，S1 只定契约。
+选型与理由 ✅；compute pass 产出/消费方明确、前向延迟共用一份 ✅；1024 门槛路径明确 ✅。属 S4-b 实施范围，S1 只定契约。
 
 ---
 
@@ -177,9 +177,9 @@ materialKind: 3 bit (0..7)   // 当前 8 值上限
 
 | 项 | 冻结内容 | 下游消费 |
 | --- | --- | --- |
-| C1 | `st_light` 字段映射、三光源统一公式 | S2 glTF 光源解析；S3 统一光照函数 |
-| C2 | clustered 选型、CPU/GPU 分界、compute 产出/消费、1024 门槛 | S3-b 剔除 pass |
-| C3 | shadow 绑定冻结、PCSS 参数化、分辨率/层数演进与回滚 | S3-c 阴影动态化 |
+| C1 | `st_light` 字段映射、三光源统一公式 | S2 glTF 光源解析；S3 defer 全屏光照统一、S4 统一光照函数 |
+| C2 | clustered 选型、CPU/GPU 分界、compute 产出/消费、1024 门槛 | S4-b 剔除 pass |
+| C3 | shadow 绑定冻结、PCSS 参数化、分辨率/层数演进与回滚 | S4-c 阴影动态化 |
 | C4 | `materialKind` 3 bit 分配、新族复用 1 | S2 deferRender 消费、E3 基线 |
 
 **F2 已拍板（2026-11-30）**：P2 Clustered + CPU BVH/GPU compute；P4 复用 `kind=1`；`range` 四次平滑截断；cluster 单格上限 256。详见 `f2-review-record.md`。

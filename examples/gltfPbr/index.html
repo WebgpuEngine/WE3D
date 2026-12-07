@@ -41,10 +41,83 @@
                 font-size: 14px;
                 line-height: 1.6;
             }
+            .stage-guide {
+                margin: 16px 0 24px;
+                padding: 16px 20px;
+                border: 1px solid #d0d7de;
+                border-radius: 8px;
+                background: #ffffff;
+            }
+            .stage-guide h2 {
+                margin: 0 0 8px;
+            }
+            .stage-guide ul {
+                margin: 4px 0;
+            }
+            .stage-guide .note {
+                margin: 0 0 8px;
+            }
         </style>
     </head>
     <body>
         <h1>glTF PBR 示例目录</h1>
+
+        <div class="stage-guide">
+            <h2>按开发阶段（S1–S7）查看可用示例</h2>
+            <p class="note">
+                本区按路线图阶段归类本目录当前可用示例，便于对照阶段职责。下方通用目录按主题组织，内容不变。
+                阶段定义见 <code>design/design/WE3D-开发路线图-20261118/README.md</code>。
+            </p>
+            <ul>
+                <li>
+                    <strong>S1 设计冻结</strong>：无运行示例（产出为 RFC / schema，见 <code>design/.../s1/</code>）。
+                </li>
+                <li>
+                    <strong>S2 材质主线 A</strong>：
+                    <ul>
+                        <li><a href="./material/gltfPbr_core_mr.html">核心 metallic-roughness</a></li>
+                        <li><a href="./material/gltfPbr_basic_mr.html">普通 GLB · gltfPbr 基础 MR</a></li>
+                        <li><a href="./material/pbr_basic_mr_legacy.html">普通 GLB · legacy 路径对照</a></li>
+                        <li><a href="./material/gltfPbr_texture_chain.html">纹理链</a></li>
+                        <li><a href="./material/gltfPbr_batch_b.html">批次 B 材质能力</a></li>
+                        <li><a href="./ibl_gltfPbr.html">IBL 验证</a></li>
+                        <li>
+                            扩展 P-01～P-08：
+                            <a href="./extensions/ext_specular.html">specular</a> /
+                            <a href="./extensions/ext_clearcoat.html">clearcoat</a> /
+                            <a href="./extensions/ext_sheen.html">sheen</a> /
+                            <a href="./extensions/ext_iridescence.html">iridescence</a> /
+                            <a href="./extensions/ext_anisotropy.html">anisotropy</a> /
+                            <a href="./extensions/ext_transmission.html">transmission</a> /
+                            <a href="./extensions/ext_ior.html">ior</a> /
+                            <a href="./extensions/ext_volume.html">volume</a>
+                        </li>
+                    </ul>
+                </li>
+                <li>
+                    <strong>S3 deferRender 主线</strong>：暂无可用示例；待 defer 全屏光照接入 IBL + gltfPbr 后补充
+                    （现状见 <code>s2/plans/P-03-sheen.md</code> §12.2）。
+                </li>
+                <li>
+                    <strong>S4 性能主线 B</strong>：暂无专用示例（度量 / 剔除能力，不产出 gltfPbr 示例）。
+                </li>
+                <li>
+                    <strong>S5 glTF 扩展第二期补齐</strong>：暂无可用示例（13 项非材质扩展 + 批 C 尚未补齐）。
+                </li>
+                <li>
+                    <strong>S6 能力补齐</strong>：暂无可用示例（Rapier / BVH）。
+                </li>
+                <li>
+                    <strong>S7 上层与生态</strong>（基准场景集，仅示例、非 e2e 基线）：
+                    <ul>
+                        <li><a href="./LittlestTokyo_glb.html">LittlestTokyo</a></li>
+                        <li><a href="./hen_gltfPbr.html">hen</a></li>
+                        <li><a href="./fox_gltfPbr.html">Fox</a></li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+
         <p class="note">
             本目录的示例程序与 <code>e2e-cases/</code> 中的 gltfPbr 用例一一对应。
             8 项扩展按「先不透明、后透明」实施顺序编号（P-01～P-08）：不透明基础与 lobe 先行，

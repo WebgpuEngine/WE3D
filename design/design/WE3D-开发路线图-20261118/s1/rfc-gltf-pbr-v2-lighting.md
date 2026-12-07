@@ -107,7 +107,7 @@
 | 文档 | 核对结论 | 落点 |
 | --- | --- | --- |
 | `WE3D-下一步开发方向分析与建议.md` J3/J5/J6 | 新材质族 + 共享 BRDF + 编译期特化；光照与 PBR v2 同步设计；编辑器契约前置 | RFC-01/02/03 无矛盾；J5 的「四件事」全部落到 RFC-03/05 |
-| 同文档 §四 方向2/3、§八 8.2/8.8 | S3-b/c/e；clustered 剔除、shadow 动态化、SHR 行尾复核 | RFC-03 §C2/§C3、RFC-02 §B4 无矛盾 |
+| 同文档 §四 方向2/3、§八 8.2/8.8 | S4-b/c/e（原 S3）；clustered 剔除、shadow 动态化、SHR 行尾复核；defer 全屏光照归新 S3 | RFC-03 §C2/§C3、RFC-02 §B4 无矛盾 |
 | `design/gbuffer/gbuffer-design.md` | GBuffer 4 attachments、`materialKind` 位域 | RFC-03 §C4 沿用 3 bit 编码，无冲突 |
 | `design/shaders/shader-register-mechanism.md` | `#` 指令处理、`splitByLine()` | ✅ 该文档 §5.4/§8 旧表述（要求 CRLF）已于 2026-11-30 更新为 `/\r?\n/` 双兼容，与源码一致（RFC-02 §B4 勘误） |
 | `design/shaders/wgsl-authoring-guide.md` | group0/1/2/3 与手动 layout、§6 discard、§11 全屏 pass | RFC-05 §E1、RFC-04 §D5 一致 |

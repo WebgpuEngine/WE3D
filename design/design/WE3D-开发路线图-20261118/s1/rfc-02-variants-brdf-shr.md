@@ -165,11 +165,11 @@ BRDF 逐项有官方出处或有意偏离说明 ✅；include 纯函数、无 bi
 
 | 项 | 冻结内容 | 下游消费 |
 | --- | --- | --- |
-| B1 | 变体 seed、FNV-1a 分离、`computeVariantKey` 边界 | S2/S3 变体生成与缓存 |
-| B2 | 变体矩阵维度、K/G/H 阈值、fallback、LRU 交互 | S3 编译期特化 |
+| B1 | 变体 seed、FNV-1a 分离、`computeVariantKey` 边界 | S2/S4 变体生成与缓存 |
+| B2 | 变体矩阵维度、K/G/H 阈值、fallback、LRU 交互 | S4 编译期特化 |
 | B3 | `brdf/` include 目录、Appendix B 勾稽表、二义消除 | S2 共享 BRDF + deferRender |
-| B4 | 行尾结论、`#ifFeature` 指令规划 | S2/S3 SHR 扩展 |
+| B4 | 行尾结论、`#ifFeature` 指令规划 | S2/S4 SHR 扩展 |
 
-**F2 已拍板（2026-11-30）**：`lightingMode` 冻结 `{forward, defer}`；`K=16 / G=128 / H≤60` 阈值（P3）；`#ifFeature` 归 S3-a。详见 `f2-review-record.md`。**遗留实施项（非待决）**：阈值的 S3 实测调参按 P3 口径进行，不改变冻结值。
+**F2 已拍板（2026-11-30）**：`lightingMode` 冻结 `{forward, defer}`；`K=16 / G=128 / H≤60` 阈值（P3）；`#ifFeature` 归 S4-a。详见 `f2-review-record.md`。**遗留实施项（非待决）**：阈值的 S4 实测调参按 P3 口径进行，不改变冻结值。
 
 **一致性核对**：本册未改 `src/we`；与 RFC-01 §3.2/§3.3（feature 位表、seed、FNV-1a）、RFC-04（D1/D5）、`shader-register-mechanism.md`/`wgsl-authoring-guide.md` 无冲突；`geometrySchlickGGXUncorrelated` 保留给 legacy 冻结路径，新材质以 Appendix B.2 为验收。全量 O1–O5 + 项目内文档交叉核对归 F1。

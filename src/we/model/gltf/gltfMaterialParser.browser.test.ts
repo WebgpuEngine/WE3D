@@ -12,7 +12,7 @@ import {
  * 批次 1 · 数据契约（Gate 0）浏览器侧验证。
  *
  * 与 `gltfMaterialParser.test.ts`（node 环境）共用同一套断言口径，但在真实浏览器运行时验证：
- * ① TS 数据形状可 JSON 序列化（S6 Inspector 反射来源，RFC-01 §1.1.1）；
+ * ① TS 数据形状可 JSON 序列化（S7 Inspector 反射来源，RFC-01 §1.1.1）；
  * ② TextEncoder / BigInt 路径在浏览器中与 node 一致（variantKey FNV-1a）；
  * ③ 解析 + 校验 + 变体 key 三段数据流端到端自洽。
  * 本测试不依赖 GPU 基线、不改像素（A 组边界）。

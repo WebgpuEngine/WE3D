@@ -5,7 +5,7 @@
  * RFC-02 §B1（seed/hash 分离、权威 key = seed 字符串、hash 仅作短 id）；F2 拍板（lightingMode ∈ {forward, defer}）。
  *
  * S2 范围边界（工作方案 A3）：只落地编码 / seed / hash 工具；key 在 S2 仅作材质实例的稳定标识与日志短 id，
- * 不驱动 WGSL 特化（`#ifFeature` 归 S3-a）。`VariantResolver` 的完整实现与 key 消费归 S3-a。
+ * 不驱动 WGSL 特化（`#ifFeature` 归 S4-a）。`VariantResolver` 的完整实现与 key 消费归 S4-a。
  */
 
 /** 64-bit feature 位表：featureId → bit。预留位（core 10–15 / 56–63 / openpbr 48–55）不注册，恒不可置位。 */

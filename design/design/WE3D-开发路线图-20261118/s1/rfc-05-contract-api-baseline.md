@@ -119,7 +119,7 @@
 禁止：为新扩展加分支、改参数语义、改 `renderMode` 分支、改 `materialKind`、重出 legacy 基线。
 白名单外的改动一律走新材质族 `GltfPBRMaterial`。
 
-## 4.3 与 S2/S3 关系
+## 4.3 与 S2/S3/S4 关系
 
 legacy 继续服务非 glTF 与既有基线；新族承担 glTF 扩展、feature mask 特化、clustered 剔除与 shadow 动态化。两条路径**不共享编译期变体 key**（RFC-02 B1），但**共用纯函数 BRDF include**（RFC-02 B3）。
 
@@ -135,9 +135,9 @@ legacy 继续服务非 glTF 与既有基线；新族承担 glTF 扩展、feature
 | --- | --- | --- |
 | E1 | group0/1/2/3 布局、新族动态 group2、全屏 pass 独立布局 | S2 shader 注册与 pipeline |
 | E2 | 新增导出清单、barrel + ratchet | S2 公共 API 实施 |
-| E3 | 官方截图 vs 自产基线、90 基线零改动、局部更新 | S2/S3 新用例与门禁 |
+| E3 | 官方截图 vs 自产基线、90 基线零改动、局部更新 | S2/S3/S4 新用例与门禁 |
 | E4 | legacy 冻结清单与 bugfix 白名单 | S2 新族隔离、E3 基线保护 |
 
-**F2 已拍板（2026-11-30）**：E3 像素容差均值 ≤ 2/255、最大 ≤ 8/255；E2 命名 `GltfPBRMaterial` / `GltfMaterialParser` / `ExtensionValidator`。详见 `f2-review-record.md`。**遗留实施项（非设计待决，不阻塞冻结）**：cluster storage buffer 在 group0 的具体 binding 序号与 C2 联动，归 S3-b 定。
+**F2 已拍板（2026-11-30）**：E3 像素容差均值 ≤ 2/255、最大 ≤ 8/255；E2 命名 `GltfPBRMaterial` / `GltfMaterialParser` / `ExtensionValidator`。详见 `f2-review-record.md`。**遗留实施项（非设计待决，不阻塞冻结）**：cluster storage buffer 在 group0 的具体 binding 序号与 C2 联动，归 S4-b 定。
 
 **一致性核对**：本册未改 `src/we`；与 `wgsl-authoring-guide.md` §2/§5/§11、`AGENTS.md` §三/§四、RFC-01~04 无冲突；90 用例/90 基线为实测值。全量交叉核对归 F1。
