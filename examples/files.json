@@ -467,6 +467,11 @@
     "performance/perf-harness/perfHarness"
   ],
   "gltfPbr": [
+    "gltfPbr/.tmp_probe",
+    "gltfPbr/.tmp_tokyo_legacy",
+    "gltfPbr/LittlestTokyo_glb",
+    "gltfPbr/fox_gltfPbr",
+    "gltfPbr/hen_gltfPbr",
     "gltfPbr/ibl_gltfPbr"
   ],
   "gltfPbr / extensions": [

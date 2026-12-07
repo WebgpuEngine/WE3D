@@ -57,6 +57,18 @@
             <li><a href="./ibl_gltfPbr.html">IBL 验证（ibl_gltfPbr.html）</a></li>
         </ul>
 
+        <h2>完整 GLB 模型（gltfPbr 路径，仅示例）</h2>
+        <p class="note">
+            这三个示例照明仅用 IBL + skybox（pine_attic_2k），无 punctual / ambient 光源。
+            当前引擎的 <code>deferRender</code> 全屏光照 pass 不消费 gltfPbr 的 IBL，因此这些示例使用
+            <code>forwardRender</code>；待 defer 路径接入 IBL 后可切回以降低 GPU 占用。
+        </p>
+        <ul>
+            <li><a href="./LittlestTokyo_glb.html">LittlestTokyo（skin + animation；.glb 的 Draco+skin 组合暂不可渲染，示例用同名 .gltf）</a></li>
+            <li><a href="./hen_gltfPbr.html">hen（从 model/gltf/base/mesh 迁移，GLB + skin 动画）</a></li>
+            <li><a href="./fox_gltfPbr.html">Fox（从 model/gltf/base/mesh 迁移，GLB + skin 动画）</a></li>
+        </ul>
+
         <h2>扩展（KHR_materials_*）</h2>
         <ul>
             <li><a href="./extensions/ext_specular.html">P-01 · specular（高光）— D1，含 ior 的 F0/数据契约</a></li>
