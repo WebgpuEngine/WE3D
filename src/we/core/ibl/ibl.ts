@@ -15,6 +15,8 @@ export interface IV_IBL {
     enable: boolean;
     // iblCount: number;
     dfgLutUrl?: string;
+    /** P-03：Charlie sheen LUT URL，覆盖 `/IBL/sheen/charlie_lut.hdr`。 */
+    sheenLutUrl?: string;
     use_ibl?: number;
     ibl: {
         sh: [
@@ -60,6 +62,8 @@ export class IBL {
     // iblArray!: iblItem[];
     /** 默认取全局运行时资产配置（`configureRuntimeAssets({ iblDfgLutUrl })`），可被 `input.dfgLutUrl` 逐实例覆盖 */
     dfgLutUrl: string = getRuntimeAssetsConfig().iblDfgLutUrl;
+    /** P-03：Charlie sheen LUT（R=E(x)、B=IBL brdf），来自官方 glTF-Sample-Renderer 资产；可被 `input.sheenLutUrl` 覆盖。 */
+    sheenLutUrl: string = '/IBL/sheen/charlie_lut.hdr';
 
     enable_ibl: boolean = false;
     use_ibl: number = 0;
@@ -80,12 +84,17 @@ export class IBL {
     bufferGPU!: GPUBuffer;
 
     brdfLUT!: HDRTexture;
+    /** P-03：Charlie sheen LUT（R=E(x)、B=IBL brdf）。 */
+    sheenLUT!: HDRTexture;
     prefilteredCubeMap!: PrefilteredCubemap;
     //临时使用，后期替换为对应Texture
     _brdfLUT!: GPUTexture;
     _brdfLutSampler!: GPUSampler;
     _prefilteredCubeMap!: GPUTexture;
     _prefilteredCubeMapSampler!: GPUSampler;
+    /** P-03：sheen LUT 占位纹理/采样器（加载后由 sheenLUT 取代），保证 bindGroup 布局稳定。 */
+    _sheenLUT!: GPUTexture;
+    _sheenLutSampler!: GPUSampler;
 
     _bindGroupLayout!: GPUBindGroupLayout;
     _bindGroup!: GPUBindGroup;
@@ -103,6 +112,7 @@ export class IBL {
         //这个两个需要后期替换为对应Texture
         if (this._brdfLUT) this._brdfLUT.destroy();
         if (this.prefilteredCubeMap) this.prefilteredCubeMap.destroy();
+        if (this._sheenLUT) this._sheenLUT.destroy();
     }
     _init() {
         this.initStorageBuffer();
@@ -128,6 +138,16 @@ export class IBL {
             });
             this._prefilteredCubeMapSampler = this.scene.resourcesGPU.defaults.getSampler('cube');
         }
+        if (this._sheenLUT == undefined) {
+            this._sheenLUT = this.device.createTexture({
+                label: 'defaultSheenLUT-1x1',
+                format: 'rgba32float',
+                size: [1, 1],
+                usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING,
+                dimension: '2d',
+            });
+            this._sheenLutSampler = this.scene.resourcesGPU.defaults.getSampler('nearest');
+        }
         this.initBindGroup();
     }
     async init() {
@@ -145,6 +165,9 @@ export class IBL {
             }
             if (this.input.dfgLutUrl) {
                 this.dfgLutUrl = this.input.dfgLutUrl;
+            }
+            if (this.input.sheenLutUrl) {
+                this.sheenLutUrl = this.input.sheenLutUrl;
             }
             if (this.input.shAlreadyPreMultiplyConst !== undefined) {
                 this.shAlreadyPreMultiplyConst = this.input.shAlreadyPreMultiplyConst;
@@ -201,6 +224,18 @@ export class IBL {
                 this.scene,
             );
             await this.brdfLUT.init();
+        }
+
+        // P-03：Charlie sheen LUT 与 DFG LUT 同为运行时资产，无 input 时也加载（默认 URL）。
+        if (this.sheenLUT == undefined) {
+            this.sheenLUT = new HDRTexture(
+                {
+                    source: this.sheenLutUrl,
+                },
+                this.device,
+                this.scene,
+            );
+            await this.sheenLUT.init();
         }
 
         if (input && this.prefilteredCubeMap == undefined) {
@@ -269,6 +304,25 @@ export class IBL {
                         // type: this.brdfLUT.samplerLayout.type,
                     },
                 },
+                // P-03：Charlie sheen LUT（R=E(x)、B=IBL brdf），格式与 DFG LUT 同为 rgba32float。
+                {
+                    binding: 5,
+                    visibility: GPUShaderStage.FRAGMENT,
+                    texture: this.sheenLUT
+                        ? this.sheenLUT.textureLayout
+                        : {
+                              sampleType: 'unfilterable-float',
+                              viewDimension: '2d',
+                              multisampled: false,
+                          },
+                },
+                {
+                    binding: 6,
+                    visibility: GPUShaderStage.FRAGMENT,
+                    sampler: {
+                        type: this.sheenLUT ? this.sheenLUT.samplerLayout.type : 'non-filtering',
+                    },
+                },
             ],
         });
         this._bindGroup = this.device.createBindGroup({
@@ -300,6 +354,14 @@ export class IBL {
                 {
                     binding: 4,
                     resource: this.getBrdfLUTSampler(),
+                },
+                {
+                    binding: 5,
+                    resource: this.getSheenLUT(),
+                },
+                {
+                    binding: 6,
+                    resource: this.getSheenLUTSampler(),
                 },
             ],
         });
@@ -339,6 +401,15 @@ export class IBL {
             // console.log("使用内置brdfLUTSampler");
             return this._brdfLutSampler;
         }
+    }
+
+    getSheenLUT(): GPUTexture {
+        if (this.sheenLUT) return this.sheenLUT.texture;
+        return this._sheenLUT;
+    }
+    getSheenLUTSampler(): GPUSampler {
+        if (this.sheenLUT) return this.sheenLUT.sampler;
+        return this._sheenLutSampler;
     }
 
     bindGroupLayout(): GPUBindGroupLayout {

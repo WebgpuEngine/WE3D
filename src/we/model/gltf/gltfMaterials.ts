@@ -79,6 +79,12 @@ export async function initMaterials(scope: GLTFModel) {
                           clearcoatNormalTexture?: { index: number } | null;
                       }
                     | undefined;
+                const sheenBlock = description.extensions['KHR_materials_sheen'] as
+                    | {
+                          sheenColorTexture?: { index: number } | null;
+                          sheenRoughnessTexture?: { index: number } | null;
+                      }
+                    | undefined;
                 const textures = {
                     baseColor: await loadTexture(
                         description.pbrMetallicRoughness.baseColorTexture,
@@ -117,6 +123,15 @@ export async function initMaterials(scope: GLTFModel) {
                     ),
                     clearcoatNormal: await loadTexture(
                         clearcoatBlock?.clearcoatNormalTexture ?? null,
+                        'rgba8unorm',
+                    ),
+                    // P-03：sheenColorTexture 为 sRGB RGB；sheenRoughnessTexture 的 A 通道线性。
+                    sheenColor: await loadTexture(
+                        sheenBlock?.sheenColorTexture ?? null,
+                        'rgba8unorm-srgb',
+                    ),
+                    sheenRoughness: await loadTexture(
+                        sheenBlock?.sheenRoughnessTexture ?? null,
                         'rgba8unorm',
                     ),
                 };

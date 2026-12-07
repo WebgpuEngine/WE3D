@@ -30,7 +30,7 @@ export interface IV_GltfPBRMaterial extends IV_BaseMaterial {
     textures?: Partial<Record<T_GltfPbrTextureSlot, Texture>>;
 }
 
-/** 纹理槽：前 5 个核心槽 binding2..11；anisotropy 14/15，specular 16..19，transmission 20/21，clearcoat 22..27。 */
+/** 纹理槽：前 5 个核心槽 binding2..11；anisotropy 14/15，specular 16..19，transmission 20/21，clearcoat 22..27，sheen 28..31。 */
 export type T_GltfPbrTextureSlot =
     | 'baseColor'
     | 'metallicRoughness'
@@ -43,7 +43,9 @@ export type T_GltfPbrTextureSlot =
     | 'transmission'
     | 'clearcoat'
     | 'clearcoatRoughness'
-    | 'clearcoatNormal';
+    | 'clearcoatNormal'
+    | 'sheenColor'
+    | 'sheenRoughness';
 
 /** e2e 透射背景由场景注入；未注入时保持既有数值路径。 */
 interface I_SceneWithTransmissionBackground {
@@ -66,6 +68,8 @@ const V_GLTF_PBR_EXTRA_TEXTURE_SLOTS: readonly T_GltfPbrTextureSlot[] = [
     'clearcoat',
     'clearcoatRoughness',
     'clearcoatNormal',
+    'sheenColor',
+    'sheenRoughness',
 ];
 
 type T_GltfPbrUniformViews = {
@@ -112,6 +116,13 @@ type T_GltfPbrUniformViews = {
     uvClearcoatRoughnessExtra: Float32Array;
     uvClearcoatNormal: Float32Array;
     uvClearcoatNormalExtra: Float32Array;
+    // P-03：sheen 两纹理的 T·R·S（uv*.w 存纹理 flag）。
+    uvSheenColor: Float32Array;
+    uvSheenColorExtra: Float32Array;
+    uvSheenRoughness: Float32Array;
+    uvSheenRoughnessExtra: Float32Array;
+    /** P-03 Q2：sheen 纹理 flag（bit0=sheenColorTexture、bit1=sheenRoughnessTexture）。 */
+    sheenFlags: Uint32Array;
 };
 
 const V_ALPHA_MODE_CODE = { OPAQUE: 0, MASK: 1, BLEND: 2 } as const;
@@ -154,12 +165,19 @@ function writeUvTransformViews(
 export class GltfPBRMaterial extends BaseMaterial {
     declare inputValues: IV_GltfPBRMaterial;
 
-    /** 与 st_gltfPbr_Uniform 一一对应：core 80 B + 批 B 144 B + 纹理链 160 B + anisotropy UV 32 B + specular UV 64 B + transmission UV 32 B + clearcoat UV 96 B = 608 B。 */
-    uniformGPUBufferSize = 608;
+    /** 与 st_gltfPbr_Uniform 一一对应：core 80 B + 批 B 144 B + 纹理链 160 B + anisotropy UV 32 B + specular UV 64 B + transmission UV 32 B + clearcoat UV 96 B + sheen UV 64 B + sheenFlags 16 B = 688 B。 */
+    uniformGPUBufferSize = 688;
     uniformArrayBufferViews!: T_GltfPbrUniformViews;
 
     /** P-07：transmission 材质需在 transparent 之外追加一个 forward DC 画不透明部分（logo）。 */
     needDualPassOfTransmission = false;
+
+    /**
+     * P-03 按需绑定：只为本材质实际加载了 GPU 纹理的扩展槽声明 / 绑定 texture+sampler。
+     * WebGPU 默认 maxSampledTexturesPerShaderStage=16，全量 9 扩展槽 + 5 核心 + 透射背景 + IBL=19 会超限。
+     * 缺席槽的 uniform flag 恒 0，采样分支在 WGSL 里由 #ifTexture 预处理裁剪，数值路径不变。
+     */
+    private _activeExtraTextureSlots: T_GltfPbrTextureSlot[] = [];
 
     /** 5 个纹理槽：缺席槽用默认纹理 + 默认采样器占位，保证 binding 布局稳定。 */
     private _textureSlots: Record<T_GltfPbrTextureSlot, Texture | undefined> = {
@@ -175,6 +193,8 @@ export class GltfPBRMaterial extends BaseMaterial {
         clearcoat: undefined,
         clearcoatRoughness: undefined,
         clearcoatNormal: undefined,
+        sheenColor: undefined,
+        sheenRoughness: undefined,
     };
 
     constructor(input: IV_GltfPBRMaterial) {
@@ -212,6 +232,11 @@ export class GltfPBRMaterial extends BaseMaterial {
         for (const slot of [...V_GLTF_PBR_TEXTURE_SLOTS, ...V_GLTF_PBR_EXTRA_TEXTURE_SLOTS]) {
             this._textureSlots[slot] = input.textures?.[slot];
         }
+        // 只为真实加载的扩展纹理建立绑定；feature 启用但纹理缺席时 uniform flag 恒 0，
+        // WGSL 采样分支被 #ifTexture 裁掉，无需占用 sampled texture 槽。
+        this._activeExtraTextureSlots = V_GLTF_PBR_EXTRA_TEXTURE_SLOTS.filter(
+            (slot) => input.textures?.[slot] !== undefined,
+        );
     }
 
     _writeUniformCommon(): void {}
@@ -269,6 +294,11 @@ export class GltfPBRMaterial extends BaseMaterial {
             uvClearcoatRoughnessExtra: new Float32Array(cpuBuffer, offset + 560, 4),
             uvClearcoatNormal: new Float32Array(cpuBuffer, offset + 576, 4),
             uvClearcoatNormalExtra: new Float32Array(cpuBuffer, offset + 592, 4),
+            uvSheenColor: new Float32Array(cpuBuffer, offset + 608, 4),
+            uvSheenColorExtra: new Float32Array(cpuBuffer, offset + 624, 4),
+            uvSheenRoughness: new Float32Array(cpuBuffer, offset + 640, 4),
+            uvSheenRoughnessExtra: new Float32Array(cpuBuffer, offset + 656, 4),
+            sheenFlags: new Uint32Array(cpuBuffer, offset + 672, 1),
         };
     }
 
@@ -315,7 +345,13 @@ export class GltfPBRMaterial extends BaseMaterial {
               }
             | undefined;
         const sheenBlock = ext['KHR_materials_sheen'] as
-            { sheenColorFactor?: number[]; sheenRoughnessFactor?: number } | undefined;
+            | {
+                  sheenColorFactor?: number[];
+                  sheenRoughnessFactor?: number;
+                  sheenColorTexture?: I_GltfTextureRef | null;
+                  sheenRoughnessTexture?: I_GltfTextureRef | null;
+              }
+            | undefined;
         const iridescenceBlock = ext['KHR_materials_iridescence'] as
             | {
                   iridescenceFactor?: number;
@@ -384,6 +420,9 @@ export class GltfPBRMaterial extends BaseMaterial {
             sheenColor[2],
             sheenBlock?.sheenRoughnessFactor ?? 0,
         ]);
+        // P-03 Q2：flag 独立于 sheen vec4，不占用 roughness 精度。
+        views.sheenFlags[0] =
+            (sheenBlock?.sheenColorTexture ? 1 : 0) | (sheenBlock?.sheenRoughnessTexture ? 2 : 0);
         views.iridescence[0] = iridescenceBlock?.iridescenceFactor ?? 0;
         views.iridescence[1] = iridescenceBlock?.iridescenceIor ?? 1.3;
         views.iridescence[2] = iridescenceBlock?.iridescenceThicknessMinimum ?? 100;
@@ -482,6 +521,19 @@ export class GltfPBRMaterial extends BaseMaterial {
             clearcoatBlock?.clearcoatNormalTexture ?? null,
             1,
         );
+        // P-03：sheen 两纹理各自独立的 T·R·S（roughness 取 A 通道、线性）。
+        writeUvTransformViews(
+            views.uvSheenColor,
+            views.uvSheenColorExtra,
+            sheenBlock?.sheenColorTexture ?? null,
+            1,
+        );
+        writeUvTransformViews(
+            views.uvSheenRoughness,
+            views.uvSheenRoughnessExtra,
+            sheenBlock?.sheenRoughnessTexture ?? null,
+            1,
+        );
 
         this.scene.pointers.updatePointerWriteTime(this.uniformPointer);
     }
@@ -510,6 +562,54 @@ export class GltfPBRMaterial extends BaseMaterial {
             };
         }
         return { sampler: this.defaultSampler, type: this.defaultSamplerBindingType };
+    }
+
+    /**
+     * P-03 按需绑定：扩展纹理 binding 从 14 起按 active 槽顺序连续分配。
+     * 核心 binding2..11 + 透射背景 12/13 固定不变；缺席扩展槽不占 binding 号。
+     * shader 声明（getGroupAndBindingString）与 layout/bindGroup 共用此映射，保证一致。
+     */
+    private _activeExtraBindings(): Map<T_GltfPbrTextureSlot, number> {
+        const map = new Map<T_GltfPbrTextureSlot, number>();
+        let binding = 14;
+        for (const slot of this._activeExtraTextureSlots ?? []) {
+            map.set(slot, binding);
+            binding += 2; // 每槽占 texture + sampler 两个 binding
+        }
+        return map;
+    }
+
+    /**
+     * P-03：裁剪 shader code 中未激活扩展纹理的采样块（//#ifTexture <slot> ... //#endif）。
+     * 注释标记本身保留在 WGSL 中无副作用，块内引用未声明变量，必须删除。
+     */
+    private _filterInactiveTextureBlocks(code: string): string {
+        const active = new Set(this._activeExtraTextureSlots ?? []);
+        const lines = code.split('\n');
+        const out: string[] = [];
+        let skip = false;
+        for (const line of lines) {
+            const trimmed = line.trimStart();
+            if (trimmed.startsWith('//#ifTexture ')) {
+                const slot = trimmed.slice('//#ifTexture '.length).trim() as T_GltfPbrTextureSlot;
+                skip = !active.has(slot);
+                continue;
+            }
+            if (trimmed.startsWith('//#endif')) {
+                skip = false;
+                continue;
+            }
+            if (!skip) out.push(line);
+        }
+        return out.join('\n');
+    }
+
+    override composeShaderBundle(
+        aliasName: string,
+        materialType: E_materialTypeForBindGroup = E_materialTypeForBindGroup.opacityForward,
+    ) {
+        const bundle = super.composeShaderBundle(aliasName, materialType);
+        return { ...bundle, code: this._filterInactiveTextureBlocks(bundle.code) };
     }
 
     getEntriesOfBindGroupLayout(
@@ -550,14 +650,16 @@ export class GltfPBRMaterial extends BaseMaterial {
             visibility: GPUShaderStage.FRAGMENT,
             sampler: { type: this._samplerOf('baseColor').type },
         });
-        for (const slot of V_GLTF_PBR_EXTRA_TEXTURE_SLOTS) {
+        const activeBindings = this._activeExtraBindings();
+        for (const slot of this._activeExtraTextureSlots ?? []) {
+            const b = activeBindings.get(slot)!;
             entries.push({
-                binding: binding++,
+                binding: b,
                 visibility: GPUShaderStage.FRAGMENT,
                 texture: this._textureOf(slot).defaultTextureLayout(),
             });
             entries.push({
-                binding: binding++,
+                binding: b + 1,
                 visibility: GPUShaderStage.FRAGMENT,
                 sampler: { type: this._samplerOf(slot).type },
             });
@@ -587,12 +689,14 @@ export class GltfPBRMaterial extends BaseMaterial {
         const bgTexture = background.texture ?? fallback.texture;
         entries.push({ binding: binding++, resource: bgTexture.createView() });
         entries.push({ binding: binding++, resource: this._samplerOf('baseColor').sampler });
-        for (const slot of V_GLTF_PBR_EXTRA_TEXTURE_SLOTS) {
+        const activeBindings = this._activeExtraBindings();
+        for (const slot of this._activeExtraTextureSlots ?? []) {
+            const b = activeBindings.get(slot)!;
             entries.push({
-                binding: binding++,
+                binding: b,
                 resource: this._textureOf(slot).texture.createView(),
             });
-            entries.push({ binding: binding++, resource: this._samplerOf(slot).sampler });
+            entries.push({ binding: b + 1, resource: this._samplerOf(slot).sampler });
         }
         return entries;
     }
@@ -606,6 +710,16 @@ export class GltfPBRMaterial extends BaseMaterial {
         for (const slot of V_GLTF_PBR_TEXTURE_SLOTS) {
             code += ` @group(${this.bindGroupNumber}) @binding(${binding++}) var u_texture_${slot} : texture_2d<f32>;\n`;
             code += ` @group(${this.bindGroupNumber}) @binding(${binding++}) var u_sampler_${slot} : sampler;\n`;
+        }
+        // 透射背景 12/13 常驻（无背景时用 baseColor 占位，少 1 个纹理，不参与 on-demand）。
+        code += ` @group(${this.bindGroupNumber}) @binding(12) var u_transmissionBackground : texture_2d<f32>;\n`;
+        code += ` @group(${this.bindGroupNumber}) @binding(13) var u_samplerTransmission : sampler;\n`;
+        // P-03 按需绑定：只声明 active 扩展纹理，binding 与 layout/bindGroup 共用映射。
+        const activeBindings = this._activeExtraBindings();
+        for (const slot of this._activeExtraTextureSlots ?? []) {
+            const b = activeBindings.get(slot)!;
+            code += ` @group(${this.bindGroupNumber}) @binding(${b}) var u_texture_${slot} : texture_2d<f32>;\n`;
+            code += ` @group(${this.bindGroupNumber}) @binding(${b + 1}) var u_sampler_${slot} : sampler;\n`;
         }
         return code;
     }

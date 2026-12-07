@@ -140,6 +140,7 @@ export class GltfMaterialParser {
             this.normalizeAnisotropyTexture(material, input.gltf, description, featureIds, report);
             this.normalizeSpecularTextures(material, input.gltf, description, featureIds, report);
             this.normalizeClearcoatTextures(material, input.gltf, description, featureIds, report);
+            this.normalizeSheenTextures(material, input.gltf, description, featureIds, report);
         }
 
         this.parsePrimitiveContext(input, description, featureIds, report);
@@ -497,6 +498,39 @@ export class GltfMaterialParser {
             const ref = this.parseTextureRef(raw, gltf, channels, colorSpace, report);
             if (!ref) continue;
             if (key === 'clearcoatNormalTexture' && ref.scale === undefined) ref.scale = 1;
+            block[key] = ref;
+            this.trackTextureFeatures(ref, featureIds);
+        }
+    }
+
+    /** P-03 · KHR_materials_sheen 的两张 textureInfo 统一规范化为 TextureRef。 */
+    private normalizeSheenTextures(
+        material: GLTF.IMaterial,
+        gltf: GLTF.IGLTF,
+        description: I_NormalizedMaterialDescription,
+        featureIds: Set<string>,
+        report: (
+            code: E_GltfDiagnosticCode,
+            severity: E_GltfDiagnosticSeverity,
+            message: string,
+            fallback: string,
+            path?: string,
+        ) => void,
+    ): void {
+        const materialExt = readRecord(material.extensions);
+        if (!materialExt?.['KHR_materials_sheen']) return;
+        const block = description.extensions['KHR_materials_sheen'] as
+            { sheenColorTexture?: unknown; sheenRoughnessTexture?: unknown } | undefined;
+        if (!block) return;
+        const slots: ReadonlyArray<[keyof typeof block, string, string]> = [
+            ['sheenColorTexture', 'rgb-srgb', 'srgb'],
+            ['sheenRoughnessTexture', 'a-linear', 'linear'],
+        ];
+        for (const [key, channels, colorSpace] of slots) {
+            const raw = block[key];
+            if (raw == null) continue;
+            const ref = this.parseTextureRef(raw, gltf, channels, colorSpace, report);
+            if (!ref) continue;
             block[key] = ref;
             this.trackTextureFeatures(ref, featureIds);
         }

@@ -20,6 +20,26 @@ const V_GROUP2_DECL = `
 @group(2) @binding(9) var u_sampler_occlusion : sampler;
 @group(2) @binding(10) var u_texture_emissive : texture_2d<f32>;
 @group(2) @binding(11) var u_sampler_emissive : sampler;
+@group(2) @binding(12) var u_transmissionBackground : texture_2d<f32>;
+@group(2) @binding(13) var u_samplerTransmission : sampler;
+@group(2) @binding(14) var u_texture_anisotropy : texture_2d<f32>;
+@group(2) @binding(15) var u_sampler_anisotropy : sampler;
+@group(2) @binding(16) var u_texture_specular : texture_2d<f32>;
+@group(2) @binding(17) var u_sampler_specular : sampler;
+@group(2) @binding(18) var u_texture_specularColor : texture_2d<f32>;
+@group(2) @binding(19) var u_sampler_specularColor : sampler;
+@group(2) @binding(20) var u_texture_transmission : texture_2d<f32>;
+@group(2) @binding(21) var u_sampler_transmission : sampler;
+@group(2) @binding(22) var u_texture_clearcoat : texture_2d<f32>;
+@group(2) @binding(23) var u_sampler_clearcoat : sampler;
+@group(2) @binding(24) var u_texture_clearcoatRoughness : texture_2d<f32>;
+@group(2) @binding(25) var u_sampler_clearcoatRoughness : sampler;
+@group(2) @binding(26) var u_texture_clearcoatNormal : texture_2d<f32>;
+@group(2) @binding(27) var u_sampler_clearcoatNormal : sampler;
+@group(2) @binding(28) var u_texture_sheenColor : texture_2d<f32>;
+@group(2) @binding(29) var u_sampler_sheenColor : sampler;
+@group(2) @binding(30) var u_texture_sheenRoughness : texture_2d<f32>;
+@group(2) @binding(31) var u_sampler_sheenRoughness : sampler;
 `;
 
 describe('S2-B2 · 新 glTF PBR FS 五渲染模式编译', () => {

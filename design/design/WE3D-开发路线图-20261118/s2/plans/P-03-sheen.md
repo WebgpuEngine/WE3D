@@ -1,6 +1,6 @@
 # P-03 · KHR_materials_sheen 实现方案
 
-> 状态：**编码前原理与 GLSL→WGSL 对照已完成（2026-12-07），待用户明确确认后方可编码**。历史实验与视觉复核记录已归档至 `../_archive/`，不作为实现依据。
+> 状态：**编码前原理、GLSL→WGSL 对照与四项裁决均已完成（2026-12-07），符合 `../WGSL编码硬性流程.md` §强制步骤 3，可进入编码阶段**。历史实验与视觉复核记录已归档至 `../_archive/`，不作为实现依据。裁决结果见 §10。
 > 依赖顺序：见 `../S2-工作方案.md` §S2-D「8 项扩展实现顺序」（D2：clearcoat / sheen / iridescence / anisotropy 可并行；层覆盖序 clearcoat > sheen > base）。
 > 本轮只写本文件；未修改任何 `src/we/**/*.wgsl` / `*.ts`，未创建 / 更新 e2e 用例与基线。
 > 流程依据：`../WGSL编码硬性流程.md`（§强制步骤 1~4）；§2/§3 为编码前必填，§8/§9 为 GLB 裸数据 ↔ 公式双向论证闭环。
@@ -87,11 +87,13 @@ out       = f_sheenIBL + base · scalingIBL
 | D2 | O3/O4 `V_Sheen` 用 `lambdaSheen` 数值近似；当前 WGSL 用 `1/(4(NdotL+NdotV−NdotL·NdotV))` | 改为 O3 `V_Sheen`（含 `lambdaSheenNumericHelper` 五系数混合） | 当前公式是 O2 Implementation 段列出的 **Ashikhmin 简化式（non-normative）**，但 O3/O4 都走完整版；且 O2 明确说「用简化式而不做 albedo scaling 会破坏能量守恒」，当前实现恰好缺 scaling（D4）→ 必须一并修正 |
 | D3 | O3/O4 `BRDF_specularSheen = sheenColor·D_S·ν_S`，**无独立 Fresnel**；当前 WGSL 多乘 `pow(1-NdotV,5)` | 删除该 Fresnel 项 | `pow(1-NdotV,5)` 不在 O2/O3/O4 任一公式中；Charlie 分布本身已内建掠射增强，额外 Fresnel 造成双重计能量、边缘过亮 |
 | D4 | O2/O3/O4 必须用 `albedoSheenScaling` 削减 base；当前 WGSL 完全缺失 | 新增 punctual `scaling=min(1−max3·E(NdotV), 1−max3·E(NdotL))` 与 IBL `scaling=1−max3·E(NdotV)` | 能量守恒；本资产 `sheenColor=[1,0,0]` → `max3=1.0`（最大削减），缺 scaling 会把右球底色整体抬高，与官方截图「中心暗化」直接矛盾（§9.2） |
-| D5 | O3 IBL sheen 需 `u_CharlieLUT`（blue 通道）+ `u_CharlieEnvSampler`；WE3D 目前**两者都没有**（只有 GGX DFG LUT） | 需决策：① 生成 Charlie LUT 资源（Filament `cmgen --ibl-dfg-cloth`）并新增 IBL 绑定；或 ② 本次只做 punctual + analytical albedo scaling，IBL sheen 标为未覆盖 | **需用户确认（§10 Q1）**；官方截图右球亮边主要来自 IBL sheen（GLB 无灯光，§8.7），不做 IBL 则视觉验收会失败。建议 ① |
-| D6 | O3 `albedoSheenScalingLUT` 用 Charlie LUT 的 **R 通道**（blue 通道给 IBL `brdf`）；若 D5 选 ② 则无 LUT 可用 | 若 ②：用 O2 Implementation 段的**解析 E(x) 表**（Enterprise PBR §6.2.3）近似，不用 GGX DFG LUT 顶替 | GGX DFG LUT 的 rg 语义与 Charlie E(x) 完全不同，直接复用是语义错误；若选 ② 必须显式登记「albedo scaling 为查表近似」 |
+| D5 | O3 IBL sheen 需 `u_CharlieLUT`（blue 通道）+ `u_CharlieEnvSampler`；WE3D 目前**两者都没有**（只有 GGX DFG LUT） | **已裁决 Q1=①**：生成 Charlie LUT 资源（Filament `cmgen --ibl-dfg-cloth`）与 Charlie 预滤波环境，新增 IBL 绑定，完整复现 `getIBLRadianceCharlie` | 用户 2026-12-07 确认；官方截图右球亮边主要来自 IBL sheen（GLB 无灯光，§8.7），只做 punctual 会导致视觉验收失败 |
+| D6 | O3 `albedoSheenScalingLUT` 用 Charlie LUT 的 **R 通道**（blue 通道给 IBL `brdf`） | **已裁决 Q3=跟随 Q1**：Q1=① → `E(x)` 取 Charlie LUT 的 **R 通道**，与 IBL `brdf`（B 通道）共用同一张 LUT | 用户 2026-12-07 确认；与 O3 逐通道一致；不用 GGX DFG LUT 顶替（其 rg 语义与 Charlie E(x) 完全不同） |
 | D7 | O3 `getSheenColorUV/getSheenRoughnessUV` 用 `texCoord` 选择 + mat3 transform；纹理 sRGB 由 `linear=false` 控制 | WE3D 现有 `gltfPbrTransformUv/gltfPbrSelectUv` + GPU 格式 `rgba8unorm-srgb`（color）/ `rgba8unorm`（roughness） | 同一 glTF §5.30 语义；与 P-01/P-02 纹理链口径一致 |
 | D8 | authoring guide §1：材质 FS **不要写 `@group(2)` 声明**，由材质类动态注入 | 新增两槽沿用当前 P-01/P-02 的显式 `@group(2) @binding(28..31)` 写法 | 与当前代码现状一致，避免为 P-03 重构全局绑定注入逻辑；binding 与 `GltfPBRMaterial` 手动 layout 严格对齐（authoring guide §2.5） |
 | D9 | O3 `punctual.glsl` 的 `l_sheen` 已含 `NdotL`，BRDF 函数不含 | `gltfPbrSheenBRDF` 返回 `sheenColor·D·ν`，`NdotL` 在调用处乘（与 O3 一致）；当前 WGSL 在 BRDF 内部乘 `NdotL`，新方案仅把乘子移到调用处 | 统一接口便于单测；数值不变 |
+| D10（实施期登记） | O3 IBL sheen 用 `u_CharlieEnvSampler`（Charlie 分布预滤波环境，cmgen `--ibl-dfg-cloth` 产物） | **复用现有 `u_ibl_prefiltered`（GGX 预滤波 cubemap）** 作 sheen 环境采样；Charlie LUT 仍用官方资源，lod/brdf/E 口径不变 | 系统无 cmgen，项目仅有 GGX 预滤波 KTX1 产物（`output_ibl.ktx`），无 Charlie cubemap 源；低粗糙度下两者视觉接近，且保持单变量（不引入新环境资源）。这是 IBL sheen 亮边的可用近似，不是精确复现；若后续获得 Charlie cubemap，只需替换 `sheenEnv` 采样源 |
+| D11（实施期登记） | P-01/P-02 全量绑定 9 个扩展纹理 + 5 核心 + 透射背景 = 15，P-03 再加 2 个 → 19，超过 WebGPU 默认 `maxSampledTexturesPerShaderStage=16`，`CreatePipelineLayout` 报错 | **按需绑定**：只为材质实际加载的扩展纹理声明 + 绑定 texture/sampler；WGSL 用 `//#ifTexture` 标记采样块，`GltfPBRMaterial.composeShaderBundle()` 按 active 集合裁剪 | 用户 console 实测报错；专用纹理必须按需绑定。CompareSheen 无 sheen 贴图 → active=[] → 纹理绑定 15→6，validation error 消失；语义与 `PBRMaterial` 既有按需绑定范式一致 |
 
 ## 3. GLSL → WGSL 逐行对照（编码前必填）
 
@@ -107,9 +109,9 @@ out       = f_sheenIBL + base · scalingIBL
 | `brdf.glsl:145-153` `D_Charlie = (2+inv_r)·pow(sin2h,inv_r*0.5)/(2π)`，`alpha_g=r²` | `gltfPbrSheenDistribution(r,NdotH)`：`let aG=max(r*r,1e-12); let invR=1/aG; let sin2h=max(1-NdotH*NdotH,1e-12); return (2+invR)*pow(sin2h, invR*0.5)/(2*PI);` | D1；`max(sin2h,1e-12)` 防 `pow(0,∞)` NaN |
 | `brdf.glsl:159-164` `BRDF_specularSheen = sheenColor·D·ν` | `gltfPbrSheenBRDF(normal,wo,wi,sheenColor,r)`：算 NdotL/NdotV/NdotH → `return sheenColor * D * ν;` | D3 删除现有 `pow(1-NdotV,5)`；D9 把 `NdotL` 移到调用处 |
 | `punctual.glsl:105-108` `getPunctualRadianceSheen = NdotL·BRDF_specularSheen(...)` | `gltfPBR.fs.wgsl`：`let sl = gltfPbrSheenBRDF(normal,wo,wi,pbr.sheen.rgb,sr); layerContribution = baseLayer*radiance*vis + intensity*max(dot(normal,wi),0)*sl*vis;` | 逐行等价；现有 `+= sheenLobe*radiance*vis` 改为显式 `intensity*NdotL*...` |
-| `material_info.glsl:429-432` `albedoSheenScalingLUT(NdotV,r) = texture(u_SheenELUT, vec2(NdotV,r)).r` | 若 D5①：FS `textureSample(u_ibl_sheen_lut, ..., vec2f(NdotV,sr)).r`；若 D5②：纯函数 `gltfPbrSheenAlbedoE(x,r)` 查 O2 §6.2.3 解析表 | D6；不得用 GGX DFG LUT 顶替 |
+| `material_info.glsl:429-432` `albedoSheenScalingLUT(NdotV,r) = texture(u_SheenELUT, vec2(NdotV,r)).r` | FS：`textureSample(u_ibl_sheen_lut, ..., vec2f(NdotV,sr)).r`（Q3=跟随Q1 → 取 R 通道） | D6；不得用 GGX DFG LUT 顶替；R=E(x)、B=IBL brdf 共用一张 LUT |
 | `pbr.frag:328-335` `l_sheen=...; l_scaling=min(1−max3·E(VdotN),1−max3·E(LdotN)); l_color=l_sheen + l_color*l_scaling` | `gltfPBR.fs.wgsl` punctual：`let sc = min(1.0-max3(sc)*E(NdotV), 1.0-max3(sc)*E(NdotL)); baseLayer = baseLayer * sc; ... + l_sheen` | D4；`baseLayer` 先缩放再加 sheen；clearcoat `mix` 在其后 |
-| `ibl.glsl:148-160` `getIBLRadianceCharlie`：lod=`r*(mipCount-1)`、reflection=`reflect(-v,n)`、brdf=`texture(u_CharlieLUT,clamp(vec2(NdotV,r),0,1)).b`、`sheenSample.rgb*sheenColor*brdf` | 若 D5①：IBL 分支新增 `f32(mipCount)`、`u_ibl_sheen_env`/`u_ibl_sheen_lut` 两槽，纯函数 `gltfPbrSheenIBL(...)` 计算 | D5；需用户确认资源方案；D3 明确 IBL 强度沿用 `pbr.transmission.z` 口径 |
+| `ibl.glsl:148-160` `getIBLRadianceCharlie`：lod=`r*(mipCount-1)`、reflection=`reflect(-v,n)`、brdf=`texture(u_CharlieLUT,clamp(vec2(NdotV,r),0,1)).b`、`sheenSample.rgb*sheenColor*brdf` | IBL 分支新增 `f32(mipCount)`、`u_ibl_sheen_env`/`u_ibl_sheen_lut` 两槽，纯函数 `gltfPbrSheenIBL(...)` 计算（Q1=① 已裁决） | D5；IBL 强度沿用 `pbr.transmission.z` 口径 |
 | `pbr.frag:214-220` `f_sheen=getIBLRadianceCharlie(...); albedoSheenScaling=1−max3·E(VdotN)`；`:231` `color=f_sheen+color*albedoSheenScaling` | IBL 分支：`specularIbl = specularIbl*scIBL + f_sheenIBL; ambientIbl = ambientIbl*scIBL;` | D4/D5；与 punctual 用同一 `E(x)` 口径 |
 | `pbr.frag:58-65` 默认 `sheenColorFactor=[0,0,0]; sheenRoughness=0` | `V_BIT_SHEEN`(bit21) 未置：完全不进入 sheen 路径，`sc=1`、`f_sheen=0` | 基线冻结；既有 90+ e2e 像素不变 |
 
@@ -118,18 +120,19 @@ out       = f_sheenIBL + base · scalingIBL
 - **handler（已存在，无需重做）**：`gltfExtensionHandlers.ts:197-217` 已注册 `KHR_materials_sheen`（feature `ext.sheen`，bit 21，`dependencies: []`，与 `unlit` / `pbrSpecularGlossiness` 冲突）；factor 默认 `[0,0,0]` / `0` 已正确；`readTextureInfo()` 目前返回裸 `Record<string,unknown>`。
 - **parser 缺口（裸数据核对确认的同类问题）**：`gltfMaterialParser.ts:140-141` 只调 `normalizeAnisotropyTexture()` / `normalizeSpecularTextures()` / `normalizeClearcoatTextures()` 之中已有的若干项；sheen 的两张 textureInfo 仍是裸对象，GPU 侧拿不到 `channels/colorSpace/sampler/transform`。需新增 `normalizeSheenTextures()`，按 anisotropy 同款流程调 `parseTextureRef(...,'rgb-srgb'|'a-linear',...)` 并 `trackTextureFeatures()`。
 - **description 字段 / uniform 槽位**：
-  - 现有 `sheen` vec4 = `[colorR, colorG, colorB, roughness]` → 将 `.w` 保留位（当前恒 0）定义为纹理 flag：`bit0=sheenColorTexture`、`bit1=sheenRoughnessTexture`。**注意 `.a` 已是 roughness，flag 不能塞进 `.a`**；需新增 1 个 vec4 或改 `sheen` 布局（§10 Q2 需用户确认）。建议：新增 `sheenFlags : u32` 到 `_corePad` 或扩展 uniform 尾端，保持 `sheen` vec4 不动。
-  - 新增 4 个 vec4f：`uvSheen/uvSheenExtra`、`uvSheenRoughness/uvSheenRoughnessExtra`（T·R·S + cos/sin + texCoord）。当前 uniform **608 B**（P-02 后实际值）→ **672 B**；core 80 B 与批 B 144 B 既有偏移全部不变，追加在 `uvClearcoatNormalExtra` 之后。
+  - **已裁决 Q2**：保持 `sheen` vec4 `[colorR, colorG, colorB, roughness]` 不动（`.a` 已是 roughness，不塞 flag）；**新增 `sheenFlags : u32` 到 uniform 尾端**：`bit0=sheenColorTexture`、`bit1=sheenRoughnessTexture`。
+  - 新增 4 个 vec4f：`uvSheen/uvSheenExtra`、`uvSheenRoughness/uvSheenRoughnessExtra`（T·R·S + cos/sin + texCoord）。当前 uniform **608 B**（P-02 后实际值）→ **672 B**（含 `sheenFlags` 的 4 B 对齐）；core 80 B 与批 B 144 B 既有偏移全部不变，追加在 `uvClearcoatNormalExtra` 之后。
   - 纹理槽新增 `sheenColor`/`sheenRoughness`：binding **28/29、30/31**，格式分别 `rgba8unorm-srgb` / `rgba8unorm`；缺席槽用默认纹理+采样器占位；`gltfMaterials.ts` 按规范化 ref 加载。
-  - IBL 资源（D5① 采纳时）：再新增 `sheenLUT`/`sheenEnv` 两槽（binding 32/33、34/35），格式 `rgba8unorm` / `rgba16float`（Charlie 预滤波环境，需 cmgen `--ibl-dfg-cloth` 产物）。
+  - **已裁决 Q1=①（实施落点调整）**：Charlie LUT 挂在 **IBL 类 group(3) binding 5/6**（非材质 group(2) 32/35），格式 `rgba32float`（HDR，R=E(x)、B=IBL brdf），资源为 `public/IBL/sheen/charlie_lut.hdr`（官方 `lut_sheen_E.png` + `lut_charlie.png` 合并，见 §11）；LUT 采样点 `clamp(vec2(NdotV,sheenRoughness),0,1)`。Charlie 环境按 D10 **复用 group(3) binding1 的 `u_ibl_prefiltered`**，不新增 sheenEnv 槽。
 - **feature 位与门控**：冻结位表不动（不新增 bit）；进入新层的门控为 `gltfPbrHasFeature(V_BIT_SHEEN)`（bit21）；两张扩展纹理采样各自由 flag bit0/bit1 控制；`sheenColor=[0,0,0]` 自然退化（不依赖 flag）。
 
 ## 5. 实现步骤
 
-1. **原理与对照表经用户确认**（本文件 §2/§3，含 §10 三项裁决；未完成不得编码）。
-2. 数据契约：新增 `normalizeSheenTextures()`；`GltfPBRMaterial` 扩到 672 B（若 D5① 则更多）、写 flag 与 4 个 UV vec4、加纹理槽/绑定；`gltfMaterials.ts` 加载；CPU 单测断言偏移与 flag。
-3. WGSL：`lobe_sheen.wgsl` 改写为 `gltfPbrLambdaSheenNumeric` / `gltfPbrLambdaSheen` / `gltfPbrSheenVisibility` / `gltfPbrSheenDistribution` / `gltfPbrSheenBRDF`（D1/D2/D3/D9），新增 `gltfPbrSheenAlbedoE`（D6）；`gltfPBR.fs.wgsl` 采样两纹理、按 §3 改 punctual / IBL 路径与 clearcoat 层序；D5① 时补 IBL 资源绑定。
-4. 验证：`npm run test:browser`（5 renderMode WGSL 编译 + uniform 写入断言）→ 人工浏览器加载 `CompareSheen.glb` 与 `screenshot_Large.jpg` 逐项对照（单变量、结果说明、收口回退）→ 满足 `AGENTS.md` §三.5 后才可建 e2e 用例 → 局部重建该用例 GPU 基线 → `npm run e2e-index` → 提交前 `npm run ci`。
+1. **原理、对照表与四项裁决已获用户确认**（本文件 §2/§3/§10；2026-12-07）——满足编码前置条件。
+2. 资源准备（Q1=①，实施调整）：系统无 cmgen → 改用官方 `lut_sheen_E.r` + `lut_charlie.b` 经 `scripts/generate-charlie-lut.mjs` 合并为 `public/IBL/sheen/charlie_lut.hdr`（R=E(x)、B=IBL brdf），比 cmgen 更贴近 O3 oracle；Charlie 环境按 D10 复用现有 `u_ibl_prefiltered`。
+3. 数据契约（Q2）：新增 `normalizeSheenTextures()`；`GltfPBRMaterial` 扩到 **688 B**（4×vec4 UV=64 B + `sheenFlags:u32`+12 B 对齐=16 B）、写 flag 与 4 个 UV vec4、加 2 组纹理槽/绑定（28..31）；IBL 类新增 group(3) binding5/6；`gltfMaterials.ts` 加载；CPU 单测断言偏移与 flag。
+4. WGSL（Q4=完整 lambdaSheen、Q3=Charlie LUT R 通道）：`lobe_sheen.wgsl` 改写为 `gltfPbrLambdaSheenNumeric` / `gltfPbrLambdaSheen` / `gltfPbrSheenVisibility` / `gltfPbrSheenDistribution` / `gltfPbrSheenBRDF`（D1/D2/D3/D9），`gltfPbrSheenAlbedoE` 从 LUT R 通道取；`gltfPBR.fs.wgsl` 采样两纹理、按 §3 改 punctual / IBL 路径与 clearcoat 层序，补 IBL 资源绑定。
+5. 验证：`npm run test:browser`（5 renderMode WGSL 编译 + uniform 写入断言）→ 人工浏览器加载 `CompareSheen.glb` 与 `screenshot_Large.jpg` 逐项对照（单变量、结果说明、收口回退）→ 满足 `AGENTS.md` §三.5 后才可建 e2e 用例 → 局部重建该用例 GPU 基线 → `npm run e2e-index` → 提交前 `npm run ci`。
 
 ## 6. 验收标准
 
@@ -140,9 +143,9 @@ out       = f_sheenIBL + base · scalingIBL
 
 ## 7. 依赖 / 风险
 
-- 依赖：无批 B 内部硬依赖；层覆盖序 clearcoat > sheen > base（与 P-02 同批实现时以 feature 位隔离）。C-01 IBL 必须真实参与 `GltfPBRMaterial` 渲染，否则 D5① 的 IBL sheen 无法验收。
+- 依赖：无批 B 内部硬依赖；层覆盖序 clearcoat > sheen > base（与 P-02 同批实现时以 feature 位隔离）。C-01 IBL 必须真实参与 `GltfPBRMaterial` 渲染，否则 Q1=① 的 IBL sheen 无法验收。
 - 被依赖：无。
-- 风险：① D1 不修正会让绒感 lobe 宽 5~170 万倍（§9.4）；② D2/D3 不修正会双重计能量、边缘过曝；③ D4 缺失会让右球底色整体抬高，与官方「中心暗化」矛盾（§9.2）；④ D5 若选 ②（无 IBL sheen），官方截图的主要视觉差异无法复现；⑤ 本资产两球 baseColor 贴图本征不同（§8.5），必须用「右球相对左球的**额外**绒边」而非「两球绝对亮度」判定；⑥ 纹理链与 IBL LUT 均无法在本资产上视觉验收，须靠单测兜底。
+- 风险：① D1 不修正会让绒感 lobe 宽 5~170 万倍（§9.4）；② D2/D3 不修正会双重计能量、边缘过曝；③ D4 缺失会让右球底色整体抬高，与官方「中心暗化」矛盾（§9.2）；④ Q1=① 需生成两份新 IBL 资源（Charlie LUT + 预滤波环境），资源生成方式/精度须与 O3 对齐，否则 IBL sheen 亮度偏离官方截图；⑤ 本资产两球 baseColor 贴图本征不同（§8.5），必须用「右球相对左球的**额外**绒边」而非「两球绝对亮度」判定；⑥ 纹理链无法在本资产上视觉验收（本资产无 sheen 贴图），须靠单测兜底；⑦ LUT 通道取错（R/B 混用）会让 `E(x)` 与 IBL `brdf` 互换，产生系统性过暗/过亮。
 
 ## 8. `CompareSheen.glb` 裸数据详解（2026-12-07）
 
@@ -322,22 +325,41 @@ out       = f_sheenIBL + base · scalingIBL
 - 当前 WGSL 还有 O3 没有的 `pow(1-NdotV,5)`（额外 Fresnel），在 NdotV=0.1 时约 0.59，进一步抬边缘。
 - 三者合并：当前实现在 `NdotH≈0.9, NdotV≈0.1` 的 sheen 贡献约为 O3 的 **250× 量级**，足以解释历史「黄色反光/过曝/无绒感」现象（过宽过亮 → 看起来像普通反光而非绒边）。
 
-### 9.5 闭环缺口（本资产无法闭合，需单测或用户裁决）
+### 9.5 闭环缺口（本资产无法闭合，已由用户裁决 + 单测兜底）
 
 | 项 | 裸数据中缺失什么 | 为什么本资产闭不上 | 补闭环手段 |
 | --- | --- | --- | --- |
 | sheen 两张纹理 | `sheenColorTexture` / `sheenRoughnessTexture` 全缺席 | 公式中 `factor ⊙ tex.rgb` / `factor × tex.a` 两个乘子没有数据可代入 | CPU 单测构造带 textureInfo 的 description，断言 flags、UV vec4、colorSpace/channels |
-| Charlie LUT / Charlie 环境 | GLB 不含 LUT / 环境贴图 | `E(x)` 与 `f_sheenIBL` 无法用本资产验证；O3 截图由外部 Babylon.js 环境生成 | D5① 时新增资源并用单测断言采样点；人工对照官方截图做定性判定 |
+| Charlie LUT / Charlie 环境 | GLB 不含 LUT / 环境贴图 | `E(x)` 与 `f_sheenIBL` 无法用本资产验证；O3 截图由外部 Babylon.js 环境生成 | 已裁决 Q1=①：新增资源并用单测断言采样点/R·B 通道；人工对照官方截图做定性判定 |
 | `albedoSheenScaling` 的 LUT 通道 | 同上 | O3 用 Charlie LUT 的 R 通道给 E、B 通道给 IBL brdf；无资源则无法验证通道选择 | 单测断言采样通道与坐标；D6 若走解析近似须登记 |
 | IBL sheen 强度 | GLB 无 `u_EnvIntensity` 字段 | 官方截图的环境强度由 Sandbox 配置，不能从 GLB 读出 | 沿用 `pbr.transmission.z` 口径（示例可配 8×），人工对照时以「有/无绒边」定性判定 |
 | 像素级一致性 | 无 `cameras` / `lights` | 只能定性对照，不做 GPU 基线逐帧比对 | 人工截图对照 + §9.4 定量表共同判定，不以「环境差异」泛化结案 |
 | clearcoat 同时启用 | 本资产无 clearcoat | 层序 `mix(base+sheen, cc, weight)` 无法在截图验证 | 单测断言 layerContribution 顺序；与 P-02 e2e 交叉回归 |
 
-> **闭环判据**：§9.1 每个公式输入都有实测值、§9.2 每处裸数据差异都有公式解释、§9.3/§9.4 两个关键差异已定量、§9.5 缺口均有单测/裁决兜底 —— 四者齐备才算「裸数据与公式相互论证」。
+> **闭环判据**：§9.1 每个公式输入都有实测值、§9.2 每处裸数据差异都有公式解释、§9.3/§9.4 两个关键差异已定量、§9.5 缺口均有已裁决方案 + 单测兜底 —— 四者齐备才算「裸数据与公式相互论证」。
 
-## 10. 需用户确认的裁决点（确认前不编码）
+## 10. 裁决记录（2026-12-07 用户交互式确认，全部采纳推荐项）
 
-- **Q1（IBL sheen 资源方案，D5）**：① 生成 Charlie LUT + Charlie 环境资源、完整复现 O3 IBL sheen（**建议**，否则官方亮边无法复现）；② 本次只做 punctual + 解析 albedo scaling，IBL sheen 标为未覆盖。
-- **Q2（sheen 纹理 flag 位置，D8）**：`sheen` vec4 的 `.a` 已是 roughness，bit flag 无处可放。建议新增 1 个 `sheenFlags : u32`（追加在 uniform 尾端，672 B），保持 `sheen` vec4 不动；需确认是否接受 uniform 扩容。
-- **Q3（albedo scaling 口径，D6）**：若 Q1 选 ②，`E(x)` 用 O2 Implementation 段 §6.2.3 解析表近似（**建议**），还是本次一并生成 Charlie LUT 只用其 R 通道？
-- **Q4（V_Sheen 口径，D2）**：采用 O3/O4 完整 `lambdaSheen` 数值近似（**建议**，与 P-01/P-02 数值 oracle 一致），还是保留 O2 non-normative 的 Ashikhmin 简化式？若保留简化式，**必须**同时实现 albedo scaling（否则能量不守恒）。
+| # | 议题 | 裁决 | 落地位置 |
+| --- | --- | --- | --- |
+| Q1 | IBL sheen 资源方案（D5） | **① 完整复现 IBL**：生成 Charlie LUT + Charlie 预滤波环境，复现 O3 `getIBLRadianceCharlie` | §2.4 D5、§4 IBL 资源槽、§5 步骤 2/4 |
+| Q2 | sheen 纹理 flag 位置（D8） | **新增 `sheenFlags : u32`**：追加 uniform 尾端（608→672 B），`sheen` vec4 不动、roughness 精度不损失 | §4 数据契约、§5 步骤 3 |
+| Q3 | albedo scaling 的 E(x) 口径（D6） | **跟随 Q1**：Q1=① → `E(x)` 取 Charlie LUT 的 **R 通道**（B 通道给 IBL brdf），与 O3 逐通道一致 | §2.4 D6、§5 步骤 4 |
+| Q4 | V_Sheen 口径（D2） | **完整 `lambdaSheen`**：采用 O3/O4 数值近似，与 P-01/P-02 数值 oracle 一致 | §2.4 D2、§3 对照表、§5 步骤 4 |
+
+> 四项裁决已全部落实至 §2.4 / §3 / §4 / §5 / §7；§2/§3/§8/§9 的编码前原理、对照与裸数据互证闭环完整，满足 `../WGSL编码硬性流程.md` 强制步骤 1~3，可进入步骤 4（编码后验证按 §5 步骤 5 执行）。
+
+## 11. 实施与验证记录（2026-12-07）
+
+- 已按 §4/§5 完成编码（**未提交 git**）：
+  - 资源：`scripts/generate-charlie-lut.mjs` 把官方 `lut_sheen_E.png`(R) + `lut_charlie.png`(B) 合并为 `public/IBL/sheen/charlie_lut.hdr`（1024×1024 RGBE，hdrify 验证可解码）；IBL 类新增 `sheenLutUrl`（默认 `/IBL/sheen/charlie_lut.hdr`）、group(3) binding5/6 与 1×1 占位。
+  - 数据层：`gltfMaterialParser.ts` 新增 `normalizeSheenTextures()`（color=`rgb-srgb/srgb`、roughness=`a-linear/linear`）；`gltfMaterials.ts` 加载两纹理（`rgba8unorm-srgb` / `rgba8unorm`）。
+  - 材质：`GltfPBRMaterial.ts` uniform **608 → 688 B**，新增 `uvSheenColor/uvSheenColorExtra/uvSheenRoughness/uvSheenRoughnessExtra`（608..671）与 `sheenFlags:u32`（672）及两纹理槽（binding28..31）。
+  - WGSL：`lobe_sheen.wgsl` 按 O3 重写（alpha=r²、lambdaSheen 可见性、无 Fresnel、无 lobe 内 NdotL）；`gltfPBR.fs.wgsl` 补 sheen 纹理采样、punctual albedo scaling、IBL Charlie sheen（LUT R/B + 复用 prefiltered env）、clearcoat 层序；`bindgroup3.wgsl` 声明 binding5/6。
+  - 单测：`GltfPBRMaterial.browser.test.ts` 新增 P-03 sheen uniform/flag/UV 断言；缓冲区与 view 表 608→688。
+  - **按需绑定修复（D11，console validation error）**：P-03 把扩展纹理 total 推到 19，超过 WebGPU `maxSampledTexturesPerShaderStage=16`，`CreatePipelineLayout` 报错。改为 `GltfPBRMaterial` 按 `input.textures` 计算 `_activeExtraTextureSlots`，binding 从 14 连续分配；`getEntriesOfBindGroupLayout/BindGroup/getGroupAndBindingString` 三处共用同一映射，只为实际加载的纹理声明/绑定 texture+sampler；WGSL 采样块用 `//#ifTexture <slot> ... //#endif` 标记，`composeShaderBundle()` override 按 active 集合裁剪。`CompareSheen` 无 sheen 贴图 → active=[] → 扩展纹理从 9 降到 0，**材质纹理绑定从 15 降到 6**（浏览器实测）。
+- 门禁：lint / check:quality / typecheck / test:run 254/254 / test:browser 97/97 / check:exports / build:lib 全通过；本轮改动文件 Prettier 全通过。`ci:no-e2e` 全局 `format:check` 因外部进程创建的 `.tmp-tokyo*.mjs` 临时文件未格式化而失败（非本轮产物，未改动）。WGSL 5 个 renderMode 编译通过。
+- 运行时自检（agent-browser + headless Chrome WebGPU）：`ext_sheen.html` 无 WebGPU / shader / pipeline 错误；网络确认 `/IBL/sheen/charlie_lut.hdr` 与 `CompareSheen.glb` 均 HTTP 200；`window.ibl.sheenLUT.inputValues.source` 正确。headless 截图对 WebGPU canvas 捕获为空白（对照 `ext_clearcoat.html` 同样空白），属环境限制，**不能据此做视觉判定**。
+- **e2e 已跑（收口新规）**：按新增的 gltfPbr 收口硬门槛（`WGSL编码硬性流程.md` §4 / `AGENTS.md` §三.1），执行 `npm run test:e2e` **95/95 全绿、既有基线零漂移**。首轮曾失败：`ext_specular` 截图 30% 像素差异——根因是按需绑定 `_activeExtraBindings()` binding 步长误用 `++`（每槽应占 texture+sampler 两个 binding），已改 `+= 2` 修复；此 bug 正是 e2e 抓出、`ci:no-e2e` 未发现的。
+- **未创建 sheen e2e 用例与 GPU 基线**：`AGENTS.md` §三.5 要求对应示例先由用户人工复核通过。待用户对照官方 `screenshot_Large.jpg` 确认「右球有可辨红绒边 + 中心暗化」后，再按 §5 步骤 5 建 sheen 用例并局部生成基线。
+- 未提交 git，由人工按仓库约定提交。

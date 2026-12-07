@@ -32,6 +32,7 @@
 
 1. **提交前本地门禁（必须，未通过不得提交 / 推送）**：任何提交前必须先跑本地门禁，全绿后再提交。
    - **修改了源代码（`src/we/` 下任何文件）→ 必须跑完整 CI：`npm run ci`（= `ci:no-e2e` + `test:e2e`），e2e 全绿后方可提交**；涉及渲染结果变更时按 §三.3 更新基线。
+   - **gltfPbr 专属收口（必须）**：任何 `src/we/` 下 gltfPbr 相关改动（shader / 材质 / 纹理链 / IBL / 数据契约，无论是否改变像素）必须以 `npm run test:e2e`（或 `npm run ci`）全绿才算完成；**只跑 `npm run ci:no-e2e` 不算收口**。e2e 的真实 GPU 路径会暴露 `ci:no-e2e` + `test:browser` 发现不了的 WebGPU 管线 validation error（P-03 实测教训）。此规则与 §三.5 的「e2e 用例创建门槛」不冲突：先跑既有 e2e 验证零漂移，复核通过后再建新用例 / 基线。流程真源见 `design/design/WE3D-开发路线图-20261118/s2/WGSL编码硬性流程.md` §4。
    - 仅改动非源代码（`examples/`、`design/`、`docs/`、`*.md`、`package*.json` 等不影响引擎渲染的文件）→ 跑 `npm run ci:no-e2e`（= 云端 `ci.yml`：lint + format:check + check:quality + typecheck + test:run + test:browser + check:exports + build:lib，不含 e2e）即可。
    - 分步等价：`npm run lint` → `npm run format:check` → `npm run check:quality` → `npm run typecheck` → `npm run test:run` → `npm run test:browser` → `npm run check:exports` → `npm run build:lib`（→ `npm run test:e2e`）。
 2. **错误修复顺序**：先让构建变绿 → 建回归基线 → 加单测 → 再修错误（不盲改）。

@@ -9,7 +9,7 @@ import { GltfPBRMaterial } from './GltfPBRMaterial';
 
 function makeMaterial(description: I_NormalizedMaterialDescription) {
     const material = Object.create(GltfPBRMaterial.prototype) as GltfPBRMaterial;
-    const buffer = new ArrayBuffer(608);
+    const buffer = new ArrayBuffer(688);
     material.inputValues = { description };
     material.bindGroupNumber = 2;
     material.uniformPointer = {} as GltfPBRMaterial['uniformPointer'];
@@ -58,6 +58,11 @@ function makeMaterial(description: I_NormalizedMaterialDescription) {
         uvClearcoatRoughnessExtra: new Float32Array(buffer, 560, 4),
         uvClearcoatNormal: new Float32Array(buffer, 576, 4),
         uvClearcoatNormalExtra: new Float32Array(buffer, 592, 4),
+        uvSheenColor: new Float32Array(buffer, 608, 4),
+        uvSheenColorExtra: new Float32Array(buffer, 624, 4),
+        uvSheenRoughness: new Float32Array(buffer, 640, 4),
+        uvSheenRoughnessExtra: new Float32Array(buffer, 656, 4),
+        sheenFlags: new Uint32Array(buffer, 672, 1),
     };
     return { material, buffer };
 }
@@ -315,5 +320,41 @@ describe('S2-B3 · GltfPBRMaterial 规范化描述 → group(2) uniform', () => 
         expect(f[slot(512)]).toBeCloseTo(0.25, 6); // uvClearcoat.offset.x
         expect(f[slot(544)]).toBeCloseTo(0.5, 6); // uvClearcoatRoughness.offset.x
         expect(f[slot(576)]).toBeCloseTo(0.75, 6); // uvClearcoatNormal.offset.x
+    });
+
+    it('P-03：sheen color/roughness/flags 与两纹理 UV 写入 608..675', () => {
+        const ref = (offsetX: number): I_GltfTextureRef => ({
+            index: 0,
+            texCoord: 0,
+            channels: 'rgb-srgb',
+            colorSpace: 'srgb',
+            sampler: { wrapS: null, wrapT: null, magFilter: null, minFilter: null },
+            transform: {
+                offset: [offsetX, 0],
+                rotation: 0,
+                scale: [1, 1],
+                texCoordOverride: null,
+            },
+            sourceStatus: 'ok',
+        });
+        const description = createDefaultGltfMaterialDescription();
+        description.extensions['KHR_materials_sheen'] = {
+            sheenColorFactor: [1, 0, 0],
+            sheenRoughnessFactor: 0.3,
+            sheenColorTexture: ref(0.25),
+            sheenRoughnessTexture: ref(0.5),
+        };
+        const { material, buffer } = makeMaterial(description);
+        material.writeUniformBuffer();
+        const f = new Float32Array(buffer);
+        const u = new Uint32Array(buffer);
+        const slot = (byteOffset: number) => byteOffset / 4;
+        expect(f[slot(128)]).toBeCloseTo(1, 6); // sheen.r
+        expect(f[slot(132)]).toBeCloseTo(0, 6); // sheen.g
+        expect(f[slot(136)]).toBeCloseTo(0, 6); // sheen.b
+        expect(f[slot(140)]).toBeCloseTo(0.3, 6); // sheen.roughness
+        expect(u[slot(672)]).toBe(3); // sheenFlags: bit0 + bit1
+        expect(f[slot(608)]).toBeCloseTo(0.25, 6); // uvSheenColor.offset.x
+        expect(f[slot(640)]).toBeCloseTo(0.5, 6); // uvSheenRoughness.offset.x
     });
 });
