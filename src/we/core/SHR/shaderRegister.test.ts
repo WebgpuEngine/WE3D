@@ -183,7 +183,7 @@ describe('ShaderRegister shader 合成', () => {
             expect(code).toContain('fn gltfPbrSheenBRDF');
             expect(code).toContain('fn gltfPbrEvalIridescence');
             expect(code).toContain('fn gltfPbrIridescenceSensitivity');
-            expect(code).toContain('fn gltfPbrAnisotropicD');
+            expect(code).toContain('fn gltfPbrAnisoD');
             expect(code).toContain('fn gltfPbrTransmissionFactor');
             expect(code).toContain('fn gltfPbrVolumeAttenuation');
             expect(code).toContain('fn gltfPbrHasFeature');
@@ -191,11 +191,14 @@ describe('ShaderRegister shader 合成', () => {
             expect(code).toContain('specularIor');
         });
 
-        it('anisotropy 切线基用固定世界轴投影，避免 UV 奇异与绕球光环', () => {
+        it('anisotropy 切线基按 P-05A：着色法线参与旋转、几何法线叉乘 Ba，并补齐各向异性 V', () => {
             const code = WGSL_Include['function/brdf/lobe_anisotropy.wgsl'];
-            expect(code).not.toContain('getTBN_ForNormalMap');
-            expect(code).toContain('vec3f(1.0, 0.0, 0.0) - N * N.x');
-            expect(code).not.toContain('cross(vec3f(0.0, 1.0, 0.0), N)');
+            expect(code).toContain('dpdx(normalUv)');
+            expect(code).toContain('select(rawT, -rawT, det < 0.0)');
+            expect(code).not.toContain('smoothstep(0.0, 1.0, wY / max(wX + wY, 1e-6))');
+            expect(code).toContain('mat3x3f(t, b, n) * normalize(vec3f(dir, 0.0))');
+            expect(code).toContain('let ba = normalize(cross(ng, ta))');
+            expect(code).toContain('fn gltfPbrAnisoV');
         });
 
         it('两个 G 在 roughness=0.5 / NdotV=NdotL=0.5 时数值不同（有意偏离，不以 legacy 为验收）', () => {

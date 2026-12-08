@@ -162,21 +162,49 @@ fn gltfPbrSelectUv(uv0 : vec2f, uv1 : vec2f, texCoord : f32) -> vec2f {
     return uv0;
 }
 
-// 无顶点 tangent 属性时，用几何法线构造稳定的正交基（anisotropy 的 S2 近似）。
-fn gltfPbrFallbackTBN(normal : vec3f) -> mat3x3f {
-    let up = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(normal.y) > 0.9);
-    let tangent = normalize(cross(up, normal));
-    let bitangent = normalize(cross(normal, tangent));
-    return mat3x3f(tangent, bitangent, normal);
-}
+// P-05 旧回退 TBN（固定世界轴硬切换），已注释；各向异性切线基改由 gltfPbrAnisoFrame 按 O3 公式构造。
+// fn gltfPbrFallbackTBN(normal : vec3f) -> mat3x3f {
+//     let up = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(normal.y) > 0.9);
+//     let tangent = normalize(cross(up, normal));
+//     let bitangent = normalize(cross(normal, tangent));
+//     return mat3x3f(tangent, bitangent, normal);
+// }
 
+// P-05 旧签名（anisotropy 切线基用各向异性采样 UV），已注释；新签名改用 normalUv 作为 O3 getNormalInfo 的 UV。
+// fn gltfPbrLight(
+//     worldPosition : vec3f,
+//     normal : vec3f,
+//     geometricNormal : vec3f,
+//     uv : vec2f,
+//     vertexTangent : vec4f,
+//     anisotropyDir : vec2f,
+//     anisotropyStrength : f32,
+//     albedo : vec3f,
+//     metallic : f32,
+//     roughness : f32,
+//     ao : f32,
+//     color : vec4f,
+//     emissiveColor : vec3f,
+//     emissiveIntensity : vec3f,
+//     specularA : f32,
+//     specularColorTex : vec3f,
+//     transmissionTex : f32,
+//     ccFactor : f32,
+//     ccRoughness : f32,
+//     ccNormal : vec3f,
+//     sheenColor : vec3f,
+//     sheenRoughness : f32,
+//     iridescenceFactor : f32,
+//     iridescenceThickness : f32,
+//     applyTransmission : bool) -> vec4f
 fn gltfPbrLight(
     worldPosition : vec3f,
     normal : vec3f,
     geometricNormal : vec3f,
-    uv : vec2f,
+    normalUv : vec2f,
     vertexTangent : vec4f,
     anisotropyDir : vec2f,
+    anisotropyStrength : f32,
     albedo : vec3f,
     metallic : f32,
     roughness : f32,
@@ -239,14 +267,22 @@ fn gltfPbrLight(
         iridFactor = select(iridescenceFactor, 0.0, iridescenceThickness <= 0.0);
     }
 
-    // anisotropy 启用时构造 TBN 与 α_t/α_b；未启用走核心 isotropic D。
-    var tbn = gltfPbrFallbackTBN(normal);
-    var anisoAlphas = vec2f(0.0, 0.0);
+    // P-05 旧各向异性初始化，已注释；新实现按 O3：切线基参与着色法线，UV 用法线贴图同频 UV。
+    // var tbn = gltfPbrFallbackTBN(normal);
+    // var anisoAlphas = vec2f(0.0, 0.0);
+    // if (gltfPbrHasFeature(V_BIT_ANISOTROPY)) {
+    //     tbn = gltfPbrAnisotropyFrame(
+    //         geometricNormal, worldPosition, uv, vertexTangent,
+    //         anisotropyDir, pbr.anisotropy.y);
+    //     anisoAlphas = gltfPbrAnisotropicAlphas(roughness, anisotropyStrength);
+    // }
+    var tbn : mat3x3f;
+    var anisoAlphas : vec2f;
     if (gltfPbrHasFeature(V_BIT_ANISOTROPY)) {
-        tbn = gltfPbrAnisotropyFrame(
-            geometricNormal, worldPosition, uv, vertexTangent,
+        tbn = gltfPbrAnisoFrame(
+            normal, geometricNormal, worldPosition, normalUv, vertexTangent,
             anisotropyDir, pbr.anisotropy.y);
-        anisoAlphas = gltfPbrAnisotropicAlphas(roughness, pbr.anisotropy.x);
+        anisoAlphas = gltfPbrAnisoAlphas(roughness, anisotropyStrength);
     }
 
     var Lo = vec3f(0.0);
@@ -278,12 +314,30 @@ fn gltfPbrLight(
             let radiance = light.color * attenuation * NdotL;
             let halfVector = normalize(wi + wo);
             let VdotH = dot(halfVector, wo);
-            var NDF = DistributionGGX(normal, halfVector, roughness);
+            // P-05 旧 NDF（各向异性 D）+ 各向同性 V，已注释；新实现按 O3 brdf.glsl:189-203 用 V·D 整体替换。
+            // var NDF = DistributionGGX(normal, halfVector, roughness);
+            // if (gltfPbrHasFeature(V_BIT_ANISOTROPY)) {
+            //     NDF = gltfPbrAnisotropicD(normal, tbn[0], tbn[1], halfVector, anisoAlphas.x, anisoAlphas.y);
+            // }
+            // let G = geometrySmithHeightCorrelated(normal, wo, wi, roughness);
+            // let specNoF = (NDF * G) / max(4.0 * NdotV * NdotL, 0.0001);
+            var specNoF : f32;
             if (gltfPbrHasFeature(V_BIT_ANISOTROPY)) {
-                NDF = gltfPbrAnisotropicD(normal, tbn[0], tbn[1], halfVector, anisoAlphas.x, anisoAlphas.y);
+                let anisoD = gltfPbrAnisoD(
+                    clamp(dot(normal, halfVector), 0.001, 1.0),
+                    dot(tbn[0], halfVector), dot(tbn[1], halfVector),
+                    anisoAlphas.x, anisoAlphas.y);
+                let anisoV = gltfPbrAnisoV(
+                    NdotL, NdotV,
+                    dot(tbn[1], wo), dot(tbn[0], wo),
+                    dot(tbn[0], wi), dot(tbn[1], wi),
+                    anisoAlphas.x, anisoAlphas.y);
+                specNoF = anisoV * anisoD;
+            } else {
+                let NDF = DistributionGGX(normal, halfVector, roughness);
+                let G = geometrySmithHeightCorrelated(normal, wo, wi, roughness);
+                specNoF = (NDF * G) / max(4.0 * NdotV * NdotL, 0.0001);
             }
-            let G = geometrySmithHeightCorrelated(normal, wo, wi, roughness);
-            let specNoF = (NDF * G) / max(4.0 * NdotV * NdotL, 0.0001);
             var diffuse : vec3f;
             var specular : vec3f;
             var metalLayer : vec3f;
@@ -357,20 +411,24 @@ fn gltfPbrLight(
         } else {
             ambientIbl = get_diffuse_from_ibl(normal, albedo, ao, sh);
         }
-        // 依据官方 glTF-Sample-Renderer 1.1.0 ibl.glsl:getIBLRadianceAnisotropy()：
-        // bentNormal 单次 PMREM 采样表达各向异性，lod 由 roughness 决定。
-        // 不做方向相关粗糙度，也不做离散多点反射平均（离散采样会形成点状光斑而非连续光条）。
+        // P-05 旧内联 bentNormal，已注释；新实现按 O3 ibl.glsl:125-144（不含 D-4 非规范 mix）。
+        // var reflection = reflect(-wo, normal);
+        // if (gltfPbrHasFeature(V_BIT_ANISOTROPY)) {
+        //     let anisotropy = anisotropyStrength;
+        //     let anisotropicB = tbn[1];
+        //     let anisotropicTangent = cross(anisotropicB, wo);
+        //     let anisotropicNormal = cross(anisotropicTangent, anisotropicB);
+        //     let bendFactor = 1.0 - anisotropy * (1.0 - roughness);
+        //     let bendFactor2 = bendFactor * bendFactor;
+        //     let bendFactor4 = bendFactor2 * bendFactor2;
+        //     let bentNormal = normalize(mix(anisotropicNormal, normal, bendFactor4));
+        //     reflection = normalize(reflect(-wo, bentNormal));
+        // }
         var reflection = reflect(-wo, normal);
         if (gltfPbrHasFeature(V_BIT_ANISOTROPY)) {
-            let anisotropy = pbr.anisotropy.x;
             // 官方调用处传 anisotropicB（= tbn[1]），不是 tangent。
-            let anisotropicB = tbn[1];
-            let anisotropicTangent = cross(anisotropicB, wo);
-            let anisotropicNormal = cross(anisotropicTangent, anisotropicB);
-            let bendFactor = 1.0 - anisotropy * (1.0 - roughness);
-            let bendFactor2 = bendFactor * bendFactor;
-            let bendFactor4 = bendFactor2 * bendFactor2;
-            let bentNormal = normalize(mix(anisotropicNormal, normal, bendFactor4));
+            let bentNormal = gltfPbrAnisoIblBentNormal(
+                normal, wo, roughness, anisotropyStrength, tbn[1]);
             reflection = normalize(reflect(-wo, bentNormal));
         }
         let mipLevel = roughness * f32(u_ibl_base_info.mip_level);
@@ -619,8 +677,11 @@ fn gltfPbrLight(
     }
     //#endif
 
+    // P-05：O3 getNormalInfo() 用 normalTexture 的 UV 构造切线基；与 anisotropyTexture 采样 UV 分开。
+    var normalUv = uv;
     var uvA = uv;
     var anisotropyDir = vec2f(1.0, 0.0);
+    var anisotropyStrength = pbr.anisotropy.x;
     let hasAnisotropyTexture =
         gltfPbrHasFeature(V_BIT_ANISOTROPY) && pbr.anisotropy.z > 0.5;
     //#ifTexture anisotropy
@@ -628,7 +689,10 @@ fn gltfPbrLight(
         uvA = gltfPbrTransformUv(
             gltfPbrSelectUv(uv, uv1, pbr.uvAnisotropyExtra.z),
             pbr.uvAnisotropy, pbr.uvAnisotropyExtra);
-        anisotropyDir = textureSample(u_texture_anisotropy, u_sampler_anisotropy, uvA).rg * 2.0 - vec2f(1.0);
+        let anisotropySample = textureSample(u_texture_anisotropy, u_sampler_anisotropy, uvA);
+        anisotropyDir = anisotropySample.rg * 2.0 - vec2f(1.0);
+        // O2 KHR_materials_anisotropy：B 通道是 [0,1] 强度因子，逐像素乘材质 anisotropyStrength。
+        anisotropyStrength = clamp(anisotropyStrength * anisotropySample.b, 0.0, 1.0);
     }
     //#endif
 
@@ -638,6 +702,7 @@ fn gltfPbrLight(
         let uvT = gltfPbrTransformUv(
             gltfPbrSelectUv(uv, uv1, pbr.uvNormalExtra.z),
             pbr.uvNormal, pbr.uvNormalExtra);
+        normalUv = uvT;
         let mapNormal = textureSample(u_texture_normal, u_sampler_normal, uvT).rgb * 2.0 - vec3f(1.0);
         let scale = pbr.uvNormalExtra.w;
         // WebGPU 的 UV V 轴方向与 WebGL 相反，方向修正与退化保护统一在安全 TBN 内处理。
@@ -690,7 +755,8 @@ fn gltfPbrLight(
         // 不透明 pass：不跑透射削减/背景 mix，只输出不透明部分（logo）。
         if (pbr.shadingModel == 0u) {
             materialColor = gltfPbrLight(
-                fsInput.worldPosition, normal, geometricNormal, uvA, fsInput.tangent, anisotropyDir,
+//                fsInput.worldPosition, normal, geometricNormal, uvA, fsInput.tangent, anisotropyDir, anisotropyStrength,
+                fsInput.worldPosition, normal, geometricNormal, normalUv, fsInput.tangent, anisotropyDir, anisotropyStrength,
                 albedo, metallic, roughness, ao, materialColor, emissiveRGB, emissiveIntensity,
                 specularA, specularColorTex, transmissionTex, ccFactor, ccRoughness, ccNormal,
                 sheenColor, sheenRoughness, iridescenceFactor, iridescenceThickness, false);
@@ -701,7 +767,8 @@ fn gltfPbrLight(
         // 透明 pass：跑透射削减与背景采样，透出已渲染的不透明场景。
         if (pbr.shadingModel == 0u) {
             materialColor = gltfPbrLight(
-                fsInput.worldPosition, normal, geometricNormal, uvA, fsInput.tangent, anisotropyDir,
+//                fsInput.worldPosition, normal, geometricNormal, uvA, fsInput.tangent, anisotropyDir, anisotropyStrength,
+                fsInput.worldPosition, normal, geometricNormal, normalUv, fsInput.tangent, anisotropyDir, anisotropyStrength,
                 albedo, metallic, roughness, ao, materialColor, emissiveRGB, emissiveIntensity,
                 specularA, specularColorTex, transmissionTex, ccFactor, ccRoughness, ccNormal,
                 sheenColor, sheenRoughness, iridescenceFactor, iridescenceThickness, true);
