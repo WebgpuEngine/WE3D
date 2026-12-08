@@ -352,7 +352,7 @@ out       = f_sheenIBL + base · scalingIBL
 
 ## 11. 实施与验证记录（2026-12-07）
 
-- 已按 §4/§5 完成编码（**未提交 git**）：
+- 已按 §4/§5 完成编码（已提交 git：`dbe7953`）：
   - 资源：`scripts/generate-charlie-lut.mjs` 把官方 `lut_sheen_E.png`(R) + `lut_charlie.png`(B) 合并为 `public/IBL/sheen/charlie_lut.hdr`（1024×1024 RGBE，hdrify 验证可解码）；IBL 类新增 `sheenLutUrl`（默认 `/IBL/sheen/charlie_lut.hdr`）、group(3) binding5/6 与 1×1 占位。
   - 数据层：`gltfMaterialParser.ts` 新增 `normalizeSheenTextures()`（color=`rgb-srgb/srgb`、roughness=`a-linear/linear`）；`gltfMaterials.ts` 加载两纹理（`rgba8unorm-srgb` / `rgba8unorm`）。
   - 材质：`GltfPBRMaterial.ts` uniform **608 → 688 B**，新增 `uvSheenColor/uvSheenColorExtra/uvSheenRoughness/uvSheenRoughnessExtra`（608..671）与 `sheenFlags:u32`（672）及两纹理槽（binding28..31）。
@@ -362,8 +362,8 @@ out       = f_sheenIBL + base · scalingIBL
 - 门禁：lint / check:quality / typecheck / test:run 254/254 / test:browser 97/97 / check:exports / build:lib 全通过；本轮改动文件 Prettier 全通过。`ci:no-e2e` 全局 `format:check` 因外部进程创建的 `.tmp-tokyo*.mjs` 临时文件未格式化而失败（非本轮产物，未改动）。WGSL 5 个 renderMode 编译通过。
 - 运行时自检（agent-browser + headless Chrome WebGPU）：`ext_sheen.html` 无 WebGPU / shader / pipeline 错误；网络确认 `/IBL/sheen/charlie_lut.hdr` 与 `CompareSheen.glb` 均 HTTP 200；`window.ibl.sheenLUT.inputValues.source` 正确。headless 截图对 WebGPU canvas 捕获为空白（对照 `ext_clearcoat.html` 同样空白），属环境限制，**不能据此做视觉判定**。
 - **e2e 已跑（收口新规）**：按新增的 gltfPbr 收口硬门槛（`WGSL编码硬性流程.md` §4 / `AGENTS.md` §三.1），执行 `npm run test:e2e` **95/95 全绿、既有基线零漂移**。首轮曾失败：`ext_specular` 截图 30% 像素差异——根因是按需绑定 `_activeExtraBindings()` binding 步长误用 `++`（每槽应占 texture+sampler 两个 binding），已改 `+= 2` 修复；此 bug 正是 e2e 抓出、`ci:no-e2e` 未发现的。
-- **未创建 sheen e2e 用例与 GPU 基线**：`AGENTS.md` §三.5 要求对应示例先由用户人工复核通过。待用户对照官方 `screenshot_Large.jpg` 确认「右球有可辨红绒边 + 中心暗化」后，再按 §5 步骤 5 建 sheen 用例并局部生成基线。
-- **已提交 git**：`dbe7953 feat(gltf): 实现 KHR_materials_sheen 绒感层并收紧收口门禁`（15 文件，671+/80-）；提交前 `npm run ci` 全绿 exit 0（e2e 95/95）。§12 的架构决策记录随本次回写一并提交。
+- **e2e 收口（用户确认示例后）**：新增 `e2e-cases/gltfPbr/ext_sheen.{html,ts}`，与人工复核通过的 `examples/gltfPbr/extensions/ext_sheen.ts` 同相机 / IBL / 光照 / tone mapping；`npm run e2e-index` 刷新索引至 **95 cases**（16 目录）；仅对新用例执行 `npx playwright test --update-snapshots -g "ext_sheen"`，局部生成 GPU 基线 `tests/e2e/baseline/examples.spec.ts-snapshots/gltfPbr-ext-sheen.png`（600×600，两球完整入镜、右球可见中心暗化与红绒边），**未做全量基线更新**，其余 94 张基线未改；`npm run ci` 全绿（e2e **96/96**）。
+- **已提交 git**：`dbe7953 feat(gltf): 实现 KHR_materials_sheen 绒感层并收紧收口门禁`（15 文件，671+/80-）；提交前 `npm run ci` 全绿 exit 0（e2e 95/95）。§12 的架构决策记录随本次回写一并提交；本轮 e2e 用例 / 索引 / 局部基线 / 方案记录随本次提交。
 
 ## 12. 架构决策记录（2026-12-07）
 
