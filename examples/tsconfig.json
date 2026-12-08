@@ -1,0 +1,9 @@
+{
+  // 就近默认配置：让 IDE/tsserver 为 examples 下的文件选用「带 @we3d 别名」的工程。
+  // 根 tsconfig.json 只 include ["src/we"]，examples 文件不属于任何工程时会退回 inferred project，
+  // 而 inferred project 不读取 baseUrl/paths，于是报 `找不到模块 "@we3d"`（TS2307，红线）。
+  // 处理方式与 e2e-cases/tsconfig.json 一致：就近放一份 tsconfig.json。
+  // 注意：此文件只服务编辑器/按需检查，`npm run typecheck` 仍走根 tsconfig.json（门禁范围不变）。
+  "extends": "../tsconfig.json",
+  "include": ["./**/*.ts"]
+}
