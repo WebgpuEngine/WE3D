@@ -309,6 +309,12 @@ GLB 裸数据（ior=1.5、thickness=400nm、暗金属 baseColor、factor 纹理�
   - **IBL 强度统一回 1×**：shader 二次 baseColor 修复后，原先为补偿过暗而设的 `gltfPbrIblIntensity = 8`（扩展组 `ext_helper.ts` 共享函数 + LittlestTokyo/hen/fox + e2e ext_sheen/ext_clearcoat）反而过亮。全部改回引擎默认 1×；全仓库已无 `= 8` 残留。`ext_helper.ts` 的 skybox 开关与 far=5000 仅 iridescence 启用。
   - **影响面**：该修复改变所有 gltfPbr lit 材质的最终亮度，需重跑 e2e 基线（受影响用例用 `npm run test:baseline` 显式更新）；`ci:no-e2e` 不受影响（typecheck/单测/shader 编译均通过）。
   - **2026-12-08 e2e 用例落地**：按用户要求将示例转为 e2e 用例，**不用天空盒**、与 e2e 统一口径一致（`e2e-cases/gltfPbr/ext_sheen.ts` 模板）：`pine_attic_2k` IBL（SH + `output_ibl.ktx`）+ 1× 强度、linear tone mapping、cameraZ=2.4、白底、无天空盒。新增 `e2e-cases/gltfPbr/ext_iridescence.{html,ts}`，自动探测纳入（总用例 96→97）。GPU 版生成基线 `gltfPbr-ext-iridescence.png`（600×600，右球紫/青干涉环清晰），`npx playwright test -c playwright.config.ts --grep ext_iridescence` 通过。
-  - **P-03 sheen 亮度复核（用户反馈「变亮不少」）**：浏览当前渲染 vs 旧基线 vs 官方 `CompareSheen/screenshot_Large.jpg` 三方比对——旧基线两球被二次 baseColor bug 压成深暗红（8× 补偿都没救回），当前修复后 1× 左球明亮红色，**更接近官方**（官方左球明亮红、右球深红绒边）。结论：变亮是 shader bug 修复的正确结果，非过度提亮。右球仍偏暗属 P-03 sheen 实现差异（不在本次范围）。
+  - **P-03 sheen 亮度复核（用户反馈「变亮不少」）**：浏览当前渲染 vs 旧基线 vs 官方 `CompareSheen/screenshot_Large.jpg` 三方比对——旧基线两球被二次 baseColor bug 压成深暗红（8× 补偿都没救回），当前修复后 1× 左球明亮红色，**更接近官方**（官方左球明亮红、右球深红绒边）。结论：变亮是 shader bug 修复的正确结果，非过度提亮。
+  - **2026-12-08 深挖「右球偏暗」（用户要求定位并修正）→ 结论：非 sheen 实现 bug**，逐项排除：
+    1. **公式逐行核对**：官方 `brdf.glsl:101-164`+`punctual.glsl:105-108`+`ibl.glsl:148-160`+`pbr.frag:214-220,328-337` 与当前 WGSL `lobe_sheen.wgsl`/`gltfPBR.fs.wgsl` 一致（Charlie D/ν、E LUT R 通道、IBL brdf B 通道、`color = f_sheen + base*albedoSheenScaling`）。Charlie LUT 合并资源 `charlie_lut.hdr` 采样验证 E(NdotV,0.3)=0.34~0.83、brdf(B)=0.07~0.64，与官方口径吻合。
+    2. **受控实验排除法**：① sheen 能量削减减半（punctual+IBL）→ 球上部仅 [83,46,42]→[86,48,44]，远不到官方 [114,73,81]；② sheenEnv 采样改 mip0 → 几乎无变化。证明「削减过强」「env mip 选择」均非主因；已全部恢复原状。
+    3. **像素定量定位真因**：官方 vs 当前右球非 logo 区，球下部/右侧几乎一致（[69,27,13] vs [67,28,19]）、仅球上部有差；采样**左球（无 sheen 基准）**官方 [180,53,64] vs 我们 [169,53,50] 也有 10~20 差 → 整体亮度/色相差异来自 IBL 环境不同（官方 studio HDR 亮且偏冷，e2e 统一 pine_attic 暗暖），非 sheen。
+    4. **决定性证据**：`CompareSheen.glb` 两球 baseColor 纹理**本就不同**——材质0（左球）用 image2 底色 sRGB(129,1,0) 亮红，材质1（右球/sheen）用 image0 底色 sRGB(51,1,0) 暗红，线性亮度差 ≈8×（(51/129)^2.2≈0.13）。资产设计如此：官方用明亮 studio 环境把右球暗底 sheen 照亮；pine_attic 暗环境无法补偿到同等亮度。
+  - **结论**：P-03 sheen 实现无需修改；「右球偏暗」= 暗资产底图 + 暗 IBL 环境的组合结果。若要视觉对齐官方截图须换更亮 IBL（偏离 e2e 统一口径），本次不改。
   - 待办：shader 修复 + 8×→1× 改变了其他 gltfPbr e2e 用例的渲染，需按 GPU 版全量重生成基线（`npm run test:baseline`）并跑全量 `npm run ci`。
 
