@@ -2,7 +2,7 @@
 
 > **状态**：S4 透明独立补齐的主题方案；2026-12-07 改为对齐 O3 `glTF-Sample-Renderer` 的「单次共享透射背景」路线（删除逐物体 copy / pass 切分设定）。
 > **本文件已合并**：此前三路径、透射链路、架构增补、缺陷补充中所有透明、透射、volume 相关文档。旧分散文件已删除，**任何引用请只指向本文件**。
-> **关联**：`../s2/S2-工作方案.md`、`../s3-clustered-forward/README.md`、`../s4-transparent/README.md`、`../s5-deferRender/README.md`、`../gbuffer/README.md`（S5 defer 兼容投影）、`../s1/rfc-04-extensions-and-alpha.md` §5、`./abuffer-oit-plan.md`。
+> **关联**：`../s2/S2-工作方案.md`、`../s3-clustered-forward/README.md`、`../s4-transparent/README.md`、`../s5-deferRender/README.md`、`../gbuffer/README.md`（S5 defer 兼容投影）、`../s1/rfc-04-extensions-and-alpha.md` §5、`./abuffer-oit-plan.md`、`./关于glTF-Sample-Renderer的transmission与BLEND扩展理解.md`、`./WE3D透明渲染极简建议草案.md`、`./WE3D(0.03)透明与不透明渲染的判断与实现.md`（当前源码快照）。
 > **阅读顺序**：路线图总 README → S2 工作方案 → S3 Clustered Forward → 本文件 / S4 README → S5 defer 兼容 README → GBuffer 方案。
 
 ---
@@ -190,6 +190,6 @@ GBuffer / defer 相关缺陷 D-01 / D-04 ~ D-11 / D-14 / D-15 / D-18 见 `../gbu
 
 ## 10. 待确认
 
-1. `transmission × BLEND` 同时命中时的优先级：**建议物理透明主导、alpha 作为 coverage 乘子**。
+1. `transmission × BLEND` 同时命中时的优先级：**建议物理透明主导、alpha 作为 coverage 乘子**；展开依据见 `./关于glTF-Sample-Renderer的transmission与BLEND扩展理解.md`，拍板草案见 `./WE3D透明渲染极简建议草案.md`。
 2. 多相机场景共享 snapshot 是否按相机各持一张（`getGBufferTextureByUUID` 已按 UUID 管理）；同一相机帧内不重建。
 3. `volume` 规范裁决：透射附属（不进 GBuffer）或保持当前 direct 衰减（透传 3 参数），与 GBuffer 方案 §9 同项联动。
