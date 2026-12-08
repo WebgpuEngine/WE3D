@@ -173,22 +173,24 @@ export class CameraManager extends ECSManager<BaseCamera> {
         // 重新创建GBuffer
         for (const UUID in this.GBufferManager.GBuffer) {
             const camera = this.getCameraByUUID(UUID) as BaseCamera;
-            // 重新创建GBuffer
-            const gbuffersOption: IV_GBuffer = {
-                device: this.device,
-                MSAA: this.MSAA,
-                surfaceSize: {
-                    width: width,
-                    height: height,
-                },
-                premultipliedAlpha: camera.premultipliedAlpha,
-                backGroudColor: camera.backGroundColor,
-                depthClearValue: this.scene.reversedZ.cleanValue,
-            };
-            if (camera.Name) {
-                gbuffersOption.name = camera.Name;
+            if (!camera.FixedSize) {
+                // 重新创建GBuffer
+                const gbuffersOption: IV_GBuffer = {
+                    device: this.device,
+                    MSAA: this.MSAA,
+                    surfaceSize: {
+                        width: width,
+                        height: height,
+                    },
+                    premultipliedAlpha: camera.premultipliedAlpha,
+                    backGroudColor: camera.backGroundColor,
+                    depthClearValue: this.scene.reversedZ.cleanValue,
+                };
+                if (camera.Name) {
+                    gbuffersOption.name = camera.Name;
+                }
+                await this.GBufferManager.reInitGBuffer(camera.UUID, gbuffersOption);
             }
-            await this.GBufferManager.reInitGBuffer(camera.UUID, gbuffersOption);
 
             //初始化toneMapping DrawCommand
             this.toneMappingDCG.add(camera.UUID);
@@ -381,6 +383,11 @@ export class CameraManager extends ECSManager<BaseCamera> {
         // let camera = this.getCameraByUUID(UUID);
         // console.log(this.GBufferManager.getTextureByNameAndUUID(UUID, GBufferName));
         return this.GBufferManager.getTextureByNameAndUUID(UUID, GBufferName);
+    }
+
+    /** @internal Returns the camera backdrop once its copy and mips are encoded this frame. */
+    getTransmissionBackdrop(uuid: string): ReturnType<GBuffers['getTransmissionBackdrop']> {
+        return this.GBufferManager.getTransmissionBackdrop(uuid);
     }
     /**
      * 获取GBuffer深度纹理

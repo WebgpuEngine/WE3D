@@ -252,11 +252,11 @@ export class DeferDrawCommandGenerator {
         };
         this.dcArray[UUID].push(new BaseDrawCommand(valuesDC));
         if (UUID === this.parent.defaultCamera.UUID) {
-            const size = this.scene.surface.size;
+            const color = this.parent.getGBufferTextureByUUID(UUID, E_GBufferNames.color);
             const copyToColorTexture = new CopyCommandT2T({
                 A: this.parent.GBufferManager.GBuffer[UUID].finalRender.color,
-                B: this.parent.getGBufferTextureByUUID(UUID, E_GBufferNames.color),
-                size: { width: size.width, height: size.height },
+                B: color,
+                size: { width: color.width, height: color.height },
                 device: this.device,
             });
             this.dcArray[UUID].push(copyToColorTexture);

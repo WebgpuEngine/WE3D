@@ -182,6 +182,8 @@ export class GltfPBRMaterial extends BaseMaterial {
 
     /** P-07：transmission 材质需在 transparent 之外追加一个 forward DC 画不透明部分（logo）。 */
     needDualPassOfTransmission = false;
+    /** @internal Whether the transparent draw needs the camera's opaque color. */
+    readonly requiresTransmissionBackdrop: boolean;
 
     /**
      * P-03 按需绑定：只为本材质实际加载了 GPU 纹理的扩展槽声明 / 绑定 texture+sampler。
@@ -233,6 +235,7 @@ export class GltfPBRMaterial extends BaseMaterial {
         });
         this.inputValues = input;
         this.kind = E_MaterialType.PBR;
+        this.requiresTransmissionBackdrop = hasTransmission;
         this.needDualPassOfTransmission = hasTransmission;
         this.DoubleSided = input.description.doubleSided || input.doubleSided || false;
         this.shtOfMaterialType = {

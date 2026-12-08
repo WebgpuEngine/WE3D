@@ -6,6 +6,15 @@ import { Scene } from '../scene/scene';
 import { I_BaseTexture, isGPUSamplerDescriptor, T_textureSourceType } from './base';
 
 export abstract class BaseTexture extends RootGPU {
+    private static readonly mipPipelines = new WeakMap<
+        GPUDevice,
+        Map<GPUTextureFormat, { pipeline: GPURenderPipeline; sampler: GPUSampler }>
+    >();
+    private static readonly mipPasses = new WeakMap<
+        GPUTexture,
+        { bindGroup: GPUBindGroup; descriptor: GPURenderPassDescriptor }[]
+    >();
+
     device: GPUDevice;
 
     inputValues: I_BaseTexture;
@@ -204,7 +213,58 @@ export abstract class BaseTexture extends RootGPU {
     // };
 
     generateMips(texture: GPUTexture) {
-        const device: GPUDevice = this.device;
+        if (texture.mipLevelCount < 2) return;
+        const encoder = this.device.createCommandEncoder({ label: 'mip gen encoder' });
+        BaseTexture.encodeMipmaps(this.device, encoder, texture);
+        this.device.queue.submit([encoder.finish()]);
+    }
+
+    /** @internal Encode mip generation after the upload or copy that supplies mip 0. */
+    static encodeMipmaps(device: GPUDevice, encoder: GPUCommandEncoder, texture: GPUTexture) {
+        if (texture.mipLevelCount < 2) return;
+        let mipPasses = BaseTexture.mipPasses.get(texture);
+        const { pipeline, sampler } = BaseTexture.getMipPipeline(device, texture.format);
+        if (mipPasses === undefined) {
+            mipPasses = [];
+            let sourceView = texture.createView({ baseMipLevel: 0, mipLevelCount: 1 });
+            for (let baseMipLevel = 1; baseMipLevel < texture.mipLevelCount; ++baseMipLevel) {
+                const targetView = texture.createView({ baseMipLevel, mipLevelCount: 1 });
+                mipPasses.push({
+                    bindGroup: device.createBindGroup({
+                        layout: pipeline.getBindGroupLayout(0),
+                        entries: [
+                            { binding: 0, resource: sampler },
+                            { binding: 1, resource: sourceView },
+                        ],
+                    }),
+                    descriptor: {
+                        label: `Generate mip ${baseMipLevel}`,
+                        colorAttachments: [{ view: targetView, loadOp: 'clear', storeOp: 'store' }],
+                    },
+                });
+                sourceView = targetView;
+            }
+            BaseTexture.mipPasses.set(texture, mipPasses);
+        }
+
+        for (const { bindGroup, descriptor } of mipPasses) {
+            const pass = encoder.beginRenderPass(descriptor);
+            pass.setPipeline(pipeline);
+            pass.setBindGroup(0, bindGroup);
+            pass.draw(6);
+            pass.end();
+        }
+    }
+
+    private static getMipPipeline(device: GPUDevice, format: GPUTextureFormat) {
+        let pipelines = BaseTexture.mipPipelines.get(device);
+        if (pipelines === undefined) {
+            pipelines = new Map();
+            BaseTexture.mipPipelines.set(device, pipelines);
+        }
+        const cached = pipelines.get(format);
+        if (cached !== undefined) return cached;
+
         const sampler: GPUSampler = device.createSampler({
             minFilter: 'linear',
         });
@@ -255,54 +315,13 @@ export abstract class BaseTexture extends RootGPU {
             },
             fragment: {
                 module,
-                targets: [{ format: texture.format }],
+                targets: [{ format }],
             },
         });
 
-        const encoder = device.createCommandEncoder({
-            label: 'mip gen encoder',
-        });
-
-        for (let baseMipLevel = 1; baseMipLevel < texture.mipLevelCount; ++baseMipLevel) {
-            const bindGroup: GPUBindGroup = device.createBindGroup({
-                layout: pipeline.getBindGroupLayout(0),
-                entries: [
-                    {
-                        binding: 0,
-                        resource: sampler,
-                    },
-                    {
-                        binding: 1,
-                        resource: texture.createView({
-                            baseMipLevel: baseMipLevel - 1,
-                            mipLevelCount: 1,
-                        }),
-                    },
-                ],
-            });
-
-            const renderPassDescriptor: GPURenderPassDescriptor = {
-                label: 'our basic canvas renderPass',
-                colorAttachments: [
-                    {
-                        view: texture.createView({
-                            baseMipLevel,
-                            mipLevelCount: 1,
-                        }),
-                        loadOp: 'clear',
-                        storeOp: 'store',
-                    },
-                ],
-            };
-
-            const pass = encoder.beginRenderPass(renderPassDescriptor);
-            pass.setPipeline(pipeline);
-            pass.setBindGroup(0, bindGroup);
-            pass.draw(6); // call our vertex shader 6 times
-            pass.end();
-        }
-        const commandBuffer = encoder.finish();
-        device.queue.submit([commandBuffer]);
+        const result = { pipeline, sampler };
+        pipelines.set(format, result);
+        return result;
     }
     update(clock: Clock, _updateSelftFN: boolean = true): boolean {
         if (this.inputValues.update) {

@@ -1,6 +1,6 @@
 # T1/T2 · 透射背景快照落地方案
 
-> 状态：待实施。T1 建立相机级快照资源，T2 将本帧 copy 和 mip 生成接入 RenderManager。T1/T2 验收通过后，P-06 从 T3 开始绑定快照并接入透射着色。 [透明渲染总览](README.md) · [P-06 transmission](../s2/plans/P-06-transmission.md)
+> 状态：T1/T2 已落地并通过完整 CI。P-06 从 T3 开始绑定快照并接入透射着色。 [透明渲染总览](README.md) · [P-06 transmission](../s2/plans/P-06-transmission.md)
 
 ## 1. 交付边界
 
@@ -52,6 +52,8 @@ forward / MSAA resolve / defer 合成回写
 2. **实现 T2。** 接入透射队列判定、每帧附件有效状态和预透明阶段的 copy/mip 编码。先走 Forward，再核对 MSAA resolve，最后验证具备合成回写的 Defer 相机。
 3. **交给 T3。** 记录实际用到的相机查找入口、资源版本和就绪判据。P-06 再处理材质 binding 12/13、屏幕坐标、粗糙度 LOD、BTDF 和示例静态背景迁移。 [材质绑定方案](README.md#材质绑定与采样) · [P-06 执行顺序](../s2/plans/P-06-transmission.md#6-执行顺序与验收)
 
+T3 在透明 draw 中用 `mergeID` 调用 `cameraManager.getTransmissionBackdrop(uuid)`。返回值包含 `view`、`width`、`height`、`mipLevelCount` 和 `version`。未编码本帧 copy/mip 时返回 `undefined`。用 `view` 身份或 `version` 判定按相机缓存的材质 bind group 是否需要重建。 [CameraManager](../../../../src/we/core/camera/cameraManager.ts#L389)
+
 ## 5. 验收条件
 
 | 场景 | 观察与通过条件 |
@@ -64,3 +66,5 @@ forward / MSAA resolve / defer 合成回写
 | MSAA、Defer | MSAA 读取单采样 resolve 结果。支持的 Defer 相机读取合成回写结果。回写缺席时就绪查询返回不可用。 |
 
 实施后跑 `npm run test:browser` 并以 `npm run ci` 验证既有真实 GPU e2e。正式 `CompareTransmission` 的视觉验收归 P-06。对应示例经用户人工复核后再创建 gltfPbr e2e 用例及 GPU 基线。 [仓库门禁](../../../../AGENTS.md)
+
+`npm run ci` 已通过 255 项单测、103 项浏览器测试和 98 项真实 GPU e2e。新增的 5 项浏览器测试用透明 pass 直接采样快照，验证同帧 HDR 颜色和 mip、相机隔离与尺寸换代、Forward 深度、MSAA resolve 和 Defer 回写。现有 `CompareTransmission` 示例也已通过快照生成验证。 [WebGPU 测试](../../../../src/we/core/scene/transmissionBackdrop.browser.test.ts)

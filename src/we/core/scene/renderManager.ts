@@ -107,6 +107,9 @@ export class RenderManager {
     cameraRendered: {
         [name: string]: number;
     } = {};
+    private readonly camerasWithColor = new Set<string>();
+    private readonly camerasWithDepth = new Set<string>();
+    private readonly camerasWithDeferColor = new Set<string>();
 
     constructor(scene: Scene) {
         this.scene = scene;
@@ -156,6 +159,10 @@ export class RenderManager {
      */
     clean() {
         this.cameraRendered = {};
+        this.camerasWithColor.clear();
+        this.camerasWithDepth.clear();
+        this.camerasWithDeferColor.clear();
+        this.scene.cameraManager?.GBufferManager.clearTransmissionBackdropReadiness();
         this.RC[E_renderPassName.compute] = [];
         this.RC[E_renderPassName.texture] = [];
         this.RC[E_renderPassName.material] = [];
@@ -451,6 +458,10 @@ export class RenderManager {
                 }
             }
             passEncoder.end();
+            if (renderPassName === E_renderPassName.forward) {
+                this.camerasWithDepth.add(mergeID);
+                if (!this.scene.MSAA) this.camerasWithColor.add(mergeID);
+            }
             if (this.scene.MSAA) {
                 if (renderPassName == E_renderPassName.MSAA) {
                     // 启动 resolve 渲染通道：仅配置附件，不绑定管线、不绘制
@@ -479,6 +490,7 @@ export class RenderManager {
                     const resolvePass = this.commandEncoder.beginRenderPass(resolveRPD);
                     // 无需调用 draw()！GPU 自动执行 resolve 操作
                     resolvePass.end(); // 结束通道，触发 resolve 数据写入
+                    this.camerasWithColor.add(mergeID);
                 }
             }
 
@@ -511,7 +523,14 @@ export class RenderManager {
                     mergeID,
                     E_renderForDC.camera,
                 );
-                this.autoChangeRPDloadOP(rpd, mergeID + '_' + E_renderPassName.forward);
+                if (
+                    renderPassName === E_renderPassName.transparent &&
+                    this.hasTransmissionDraw(list)
+                ) {
+                    rpd = this.prepareTransmissionPass(mergeID, rpd);
+                } else {
+                    this.autoChangeRPDloadOP(rpd, mergeID + '_' + E_renderPassName.forward);
+                }
             }
             //2 生成 passEncoder
             rpd = this.scene.perfHarness?.stampRenderPass(rpd, renderPassName) ?? rpd;
@@ -553,6 +572,59 @@ export class RenderManager {
             passEncoder.end();
         }
     }
+
+    private hasTransmissionDraw(list: I_renderDrawOfDistancesLine[string] | undefined): boolean {
+        return (
+            list?.some(
+                ({ command }) =>
+                    command instanceof DrawCommand && command.requiresTransmissionBackdrop,
+            ) ?? false
+        );
+    }
+
+    private prepareTransmissionPass(
+        uuid: string,
+        descriptor: GPURenderPassDescriptor,
+    ): GPURenderPassDescriptor {
+        const cameraManager = this.scene.cameraManager;
+        const needsColor = !this.camerasWithColor.has(uuid);
+        const needsDepth = !this.camerasWithDepth.has(uuid);
+        const colorAttachments = Array.from(descriptor.colorAttachments, (attachment) =>
+            attachment ? { ...attachment, loadOp: 'load' as const } : attachment,
+        );
+        const depthStencilAttachment = descriptor.depthStencilAttachment
+            ? { ...descriptor.depthStencilAttachment, depthLoadOp: 'load' as const }
+            : undefined;
+
+        if (needsColor || needsDepth) {
+            const cameraColor = Array.from(cameraManager.getRPDByUUID(uuid).colorAttachments)[0];
+            const clearPass = this.commandEncoder.beginRenderPass({
+                label: 'Initialize transmission attachments',
+                colorAttachments: needsColor
+                    ? colorAttachments.map((attachment) =>
+                          attachment
+                              ? {
+                                    ...attachment,
+                                    loadOp: 'clear',
+                                    clearValue: cameraColor?.clearValue,
+                                }
+                              : attachment,
+                      )
+                    : [],
+                depthStencilAttachment:
+                    needsDepth && depthStencilAttachment
+                        ? { ...depthStencilAttachment, depthLoadOp: 'clear' }
+                        : undefined,
+            });
+            clearPass.end();
+            this.camerasWithColor.add(uuid);
+            this.camerasWithDepth.add(uuid);
+        }
+        if (!cameraManager.deferRender || this.camerasWithDeferColor.has(uuid)) {
+            cameraManager.GBufferManager.captureTransmissionBackdrop(uuid, this.commandEncoder);
+        }
+        return { ...descriptor, colorAttachments, depthStencilAttachment };
+    }
     /**
      * 有camera聚合的复合命令:
      * 1、包括：绘制，计算，复制命令
@@ -565,7 +637,21 @@ export class RenderManager {
     renderComplexQuad(list: I_renderDrawOfQuad, renderPassName: E_renderPassName) {
         for (const id in list) {
             const perSetOfCommand = list[id];
-            // let rpd: GPURenderPassDescriptor = this.scene.getRenderPassDescriptor(id, E_renderForDC.camera);
+            const deferColorCopy =
+                renderPassName === E_renderPassName.defer
+                    ? this.findDeferColorCopy(id, perSetOfCommand)
+                    : undefined;
+            if (
+                deferColorCopy &&
+                !this.camerasWithColor.has(id) &&
+                this.hasTransmissionDraw(this.RC[E_renderPassName.transparent][id])
+            ) {
+                // The defer shader reads the full GBuffer even when the opaque queue is empty.
+                const descriptor = this.scene.cameraManager.getRPDByUUID(id);
+                this.autoChangeRPDloadOP(descriptor, id + '_' + E_renderPassName.forward);
+                this.commandEncoder.beginRenderPass(descriptor).end();
+                this.camerasWithDepth.add(id);
+            }
             for (const perCommand of perSetOfCommand) {
                 if (
                     perCommand instanceof SimpleDrawCommand ||
@@ -576,9 +662,24 @@ export class RenderManager {
                     perCommand.doWithComputePass(this.commandEncoder, renderPassName);
                 } else if (perCommand instanceof CopyCommand) {
                     perCommand.copy(this.commandEncoder);
+                    if (perCommand === deferColorCopy) {
+                        this.camerasWithColor.add(id);
+                        this.camerasWithDeferColor.add(id);
+                    }
                 }
             }
         }
+    }
+
+    private findDeferColorCopy(uuid: string, commands: commmandType[]) {
+        const camera = this.scene.cameraManager.GBufferManager.GBuffer[uuid];
+        if (!camera) return;
+        return commands.find(
+            (command) =>
+                command instanceof CopyCommandT2T &&
+                command.input.A === camera.finalRender.color &&
+                command.input.B === camera.forward.GBuffer[E_GBufferNames.color],
+        );
     }
     // /**相同RPD情况下的绘制命令 */
     // renderQuadDC(list: I_renderDrawOfQuad, renderPassName: E_renderPassName) {

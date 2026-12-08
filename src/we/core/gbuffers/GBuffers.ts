@@ -6,6 +6,9 @@
  */
 
 import { V_weLinearFormat } from '../base/coreDefine';
+import { CopyCommandT2T } from '../command/copyCommandT2T';
+import { numMipLevels } from '../texture/base';
+import { BaseTexture } from '../texture/baseTexture';
 import {
     E_GBufferNames,
     getColorAttachmentTargetsOfForward,
@@ -34,6 +37,14 @@ export interface IV_GBuffer {
     name?: string;
     MSAA: boolean;
 }
+interface I_TransmissionBackdrop {
+    readonly view: GPUTextureView;
+    readonly width: number;
+    readonly height: number;
+    readonly mipLevelCount: number;
+    readonly version: number;
+}
+
 export class GBuffers {
     parent: any;
     device: GPUDevice;
@@ -41,6 +52,12 @@ export class GBuffers {
      * 每个camera的forward GBuffer及参数集合
      */
     GBuffer: I_GBufferGroup = {};
+    private readonly transmissionBackdrops = new Map<
+        string,
+        { source: GPUTexture; texture: GPUTexture; backdrop: I_TransmissionBackdrop }
+    >();
+    private readonly readyTransmissionBackdrops = new Set<string>();
+    private transmissionBackdropVersion = 0;
     /**
      * TTP 使用
      */
@@ -307,7 +324,63 @@ export class GBuffers {
             };
         }
     }
+    clearTransmissionBackdropReadiness() {
+        this.readyTransmissionBackdrops.clear();
+    }
+
+    getTransmissionBackdrop(id: string): I_TransmissionBackdrop | undefined {
+        if (this.readyTransmissionBackdrops.has(id)) {
+            return this.transmissionBackdrops.get(id)?.backdrop;
+        }
+    }
+
+    captureTransmissionBackdrop(id: string, encoder: GPUCommandEncoder) {
+        if (this.readyTransmissionBackdrops.has(id)) return;
+        const source = this.getTextureByNameAndUUID(id, E_GBufferNames.color);
+        let entry = this.transmissionBackdrops.get(id);
+        if (entry?.source !== source) {
+            const { width, height, format } = source;
+            const mipLevelCount = numMipLevels([width, height]);
+            const texture = this.device.createTexture({
+                label: `Transmission backdrop ${id}`,
+                size: { width, height },
+                format,
+                mipLevelCount,
+                usage:
+                    GPUTextureUsage.COPY_DST |
+                    GPUTextureUsage.TEXTURE_BINDING |
+                    GPUTextureUsage.RENDER_ATTACHMENT,
+            });
+            const view = texture.createView();
+            entry?.texture.destroy();
+            entry = {
+                source,
+                texture,
+                backdrop: {
+                    view,
+                    width,
+                    height,
+                    mipLevelCount,
+                    version: ++this.transmissionBackdropVersion,
+                },
+            };
+            this.transmissionBackdrops.set(id, entry);
+        }
+        const { width, height } = entry.backdrop;
+        new CopyCommandT2T({
+            A: source,
+            B: entry.texture,
+            size: { width, height },
+            device: this.device,
+        }).copy(encoder);
+        BaseTexture.encodeMipmaps(this.device, encoder, entry.texture);
+        this.readyTransmissionBackdrops.add(id);
+    }
+
     removeGBuffer(id: string) {
+        this.transmissionBackdrops.get(id)?.texture.destroy();
+        this.transmissionBackdrops.delete(id);
+        this.readyTransmissionBackdrops.delete(id);
         for (const key in this.GBuffer[id].forward.GBuffer) {
             this.GBuffer[id].forward.GBuffer[key].destroy();
         }

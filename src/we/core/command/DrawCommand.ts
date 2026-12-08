@@ -63,6 +63,16 @@ export class DrawCommand extends BaseDrawCommand {
      */
     traget: I_DrawInputValueTarget | undefined;
 
+    /** @internal Whether this camera draw needs a transmission background. */
+    get requiresTransmissionBackdrop(): boolean {
+        const material = this.material;
+        return (
+            material?.type === E_materialTypeForBindGroup.TT &&
+            material.owner instanceof GltfPBRMaterial &&
+            material.owner.requiresTransmissionBackdrop
+        );
+    }
+
     constructor(input: IV_DrawCommand) {
         super(input);
         this.inputValues = input;

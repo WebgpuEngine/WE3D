@@ -174,11 +174,15 @@ export class ToneMappingCommandGenerator {
         };
         this.dcArray[UUID].toneMapping.push(new BaseDrawCommand(valuesDC));
         if (UUID === this.parent.defaultCamera.UUID) {
-            const size = this.scene.surface.size;
+            const color = this.parent.GBufferManager.GBuffer[UUID].finalRender.color;
+            const target = this.scene.finalTarget.color!;
             const copyToColorTexture = new CopyCommandT2T({
-                A: this.parent.GBufferManager.GBuffer[UUID].finalRender.color,
-                B: this.scene.finalTarget.color!,
-                size: { width: size.width, height: size.height },
+                A: color,
+                B: target,
+                size: {
+                    width: Math.min(color.width, target.width),
+                    height: Math.min(color.height, target.height),
+                },
                 device: this.device,
             });
             this.dcArray[UUID].toneMapping.push(copyToColorTexture);
