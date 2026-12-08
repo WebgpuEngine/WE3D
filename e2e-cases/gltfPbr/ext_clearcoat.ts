@@ -17,15 +17,15 @@ declare global {
 
 // P-02 · KHR_materials_clearcoat：官方 CompareClearcoat 三球对照（glossy / rough / clearcoat）。
 // 与人工验证通过的 examples/gltfPbr/extensions/ext_clearcoat.ts 同相机 / IBL / 光照 / tone mapping：
-// pine_attic_2k IBL + 8× 强度（示例已复核），linear tone mapping，cameraZ=3.8。
+// pine_attic_2k IBL + 默认 1× 强度（示例已复核），linear tone mapping，cameraZ=3.8。
 const input: IV_Scene = {
     canvas: 'render',
     backgroudColor: [8, 8, 8, 1],
     toneMapping: E_ToneMappingType.linear,
 };
 const scene = await initScene({ initConfig: input });
-// 与示例一致：pine_attic_2k 的 prefiltered 反射偏暗，示例/用例提高 IBL 强度以显出清漆层差异。
-(scene as any).gltfPbrIblIntensity = 8;
+// 与示例一致：默认 IBL 强度 1×（shader 修复二次 baseColor 衰减后不再需要提亮）。
+(scene as any).gltfPbrIblIntensity = 1;
 window.scene = scene;
 
 const camera = new PerspectiveCamera({

@@ -20,6 +20,7 @@ coverage
 test-results/
 playwright-report/
 blob-report/
+.playwright-cli/
 
 # Vitest browser 模式自动生成的截图产物（非基线，不提交）
 __screenshots__/

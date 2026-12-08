@@ -9,7 +9,7 @@ import { GltfPBRMaterial } from './GltfPBRMaterial';
 
 function makeMaterial(description: I_NormalizedMaterialDescription) {
     const material = Object.create(GltfPBRMaterial.prototype) as GltfPBRMaterial;
-    const buffer = new ArrayBuffer(688);
+    const buffer = new ArrayBuffer(768);
     material.inputValues = { description };
     material.bindGroupNumber = 2;
     material.uniformPointer = {} as GltfPBRMaterial['uniformPointer'];
@@ -63,6 +63,11 @@ function makeMaterial(description: I_NormalizedMaterialDescription) {
         uvSheenRoughness: new Float32Array(buffer, 640, 4),
         uvSheenRoughnessExtra: new Float32Array(buffer, 656, 4),
         sheenFlags: new Uint32Array(buffer, 672, 1),
+        uvIridescence: new Float32Array(buffer, 688, 4),
+        uvIridescenceExtra: new Float32Array(buffer, 704, 4),
+        uvIridescenceThickness: new Float32Array(buffer, 720, 4),
+        uvIridescenceThicknessExtra: new Float32Array(buffer, 736, 4),
+        iridescenceFlags: new Uint32Array(buffer, 752, 1),
     };
     return { material, buffer };
 }
@@ -356,5 +361,43 @@ describe('S2-B3 · GltfPBRMaterial 规范化描述 → group(2) uniform', () => 
         expect(u[slot(672)]).toBe(3); // sheenFlags: bit0 + bit1
         expect(f[slot(608)]).toBeCloseTo(0.25, 6); // uvSheenColor.offset.x
         expect(f[slot(640)]).toBeCloseTo(0.5, 6); // uvSheenRoughness.offset.x
+    });
+
+    it('P-04：iridescence 标量/flags/两纹理 UV 写入 144/752/688..751', () => {
+        const ref = (offsetX: number): I_GltfTextureRef => ({
+            index: 0,
+            texCoord: 0,
+            channels: 'r-linear',
+            colorSpace: 'linear',
+            sampler: { wrapS: null, wrapT: null, magFilter: null, minFilter: null },
+            transform: {
+                offset: [offsetX, 0],
+                rotation: 0,
+                scale: [1, 1],
+                texCoordOverride: null,
+            },
+            sourceStatus: 'ok',
+        });
+        const description = createDefaultGltfMaterialDescription();
+        description.extensions['KHR_materials_iridescence'] = {
+            iridescenceFactor: 1,
+            iridescenceIor: 1.5,
+            iridescenceThicknessMinimum: 100,
+            iridescenceThicknessMaximum: 400,
+            iridescenceTexture: ref(0.25),
+            iridescenceThicknessTexture: ref(0.5),
+        };
+        const { material, buffer } = makeMaterial(description);
+        material.writeUniformBuffer();
+        const f = new Float32Array(buffer);
+        const u = new Uint32Array(buffer);
+        const slot = (byteOffset: number) => byteOffset / 4;
+        expect(f[slot(144)]).toBeCloseTo(1, 6); // factor
+        expect(f[slot(148)]).toBeCloseTo(1.5, 6); // ior
+        expect(f[slot(152)]).toBeCloseTo(100, 6); // thicknessMin
+        expect(f[slot(156)]).toBeCloseTo(400, 6); // thicknessMax
+        expect(u[slot(752)]).toBe(3); // iridescenceFlags: bit0 + bit1
+        expect(f[slot(688)]).toBeCloseTo(0.25, 6); // uvIridescence.offset.x
+        expect(f[slot(720)]).toBeCloseTo(0.5, 6); // uvIridescenceThickness.offset.x
     });
 });

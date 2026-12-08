@@ -511,6 +511,30 @@ describe('A4 · 批 B 扩展（O2 逐项）', () => {
         });
     });
 
+    it('iridescence：两张 textureInfo 规范化为 TextureRef（factor R / thickness G，均线性）', () => {
+        const result = parse({
+            extensions: {
+                KHR_materials_iridescence: {
+                    iridescenceFactor: 1,
+                    iridescenceTexture: { index: 0 },
+                    iridescenceThicknessTexture: { index: 0 },
+                },
+            },
+        });
+        const block = result.description.extensions['KHR_materials_iridescence'] as {
+            iridescenceTexture: { channels: string; colorSpace: string } | null;
+            iridescenceThicknessTexture: { channels: string; colorSpace: string } | null;
+        };
+        expect(block.iridescenceTexture).toMatchObject({
+            channels: 'r-linear',
+            colorSpace: 'linear',
+        });
+        expect(block.iridescenceThicknessTexture).toMatchObject({
+            channels: 'g-linear',
+            colorSpace: 'linear',
+        });
+    });
+
     it('anisotropy：默认 strength=0 / rotation=0', () => {
         const result = parse({ extensions: { KHR_materials_anisotropy: {} } });
         expect(result.description.extensions['KHR_materials_anisotropy']).toEqual({

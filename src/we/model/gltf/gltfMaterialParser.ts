@@ -141,6 +141,13 @@ export class GltfMaterialParser {
             this.normalizeSpecularTextures(material, input.gltf, description, featureIds, report);
             this.normalizeClearcoatTextures(material, input.gltf, description, featureIds, report);
             this.normalizeSheenTextures(material, input.gltf, description, featureIds, report);
+            this.normalizeIridescenceTextures(
+                material,
+                input.gltf,
+                description,
+                featureIds,
+                report,
+            );
         }
 
         this.parsePrimitiveContext(input, description, featureIds, report);
@@ -525,6 +532,39 @@ export class GltfMaterialParser {
         const slots: ReadonlyArray<[keyof typeof block, string, string]> = [
             ['sheenColorTexture', 'rgb-srgb', 'srgb'],
             ['sheenRoughnessTexture', 'a-linear', 'linear'],
+        ];
+        for (const [key, channels, colorSpace] of slots) {
+            const raw = block[key];
+            if (raw == null) continue;
+            const ref = this.parseTextureRef(raw, gltf, channels, colorSpace, report);
+            if (!ref) continue;
+            block[key] = ref;
+            this.trackTextureFeatures(ref, featureIds);
+        }
+    }
+
+    /** P-04 · KHR_materials_iridescence 的两张 textureInfo 统一规范化为 TextureRef。 */
+    private normalizeIridescenceTextures(
+        material: GLTF.IMaterial,
+        gltf: GLTF.IGLTF,
+        description: I_NormalizedMaterialDescription,
+        featureIds: Set<string>,
+        report: (
+            code: E_GltfDiagnosticCode,
+            severity: E_GltfDiagnosticSeverity,
+            message: string,
+            fallback: string,
+            path?: string,
+        ) => void,
+    ): void {
+        const materialExt = readRecord(material.extensions);
+        if (!materialExt?.['KHR_materials_iridescence']) return;
+        const block = description.extensions['KHR_materials_iridescence'] as
+            { iridescenceTexture?: unknown; iridescenceThicknessTexture?: unknown } | undefined;
+        if (!block) return;
+        const slots: ReadonlyArray<[keyof typeof block, string, string]> = [
+            ['iridescenceTexture', 'r-linear', 'linear'],
+            ['iridescenceThicknessTexture', 'g-linear', 'linear'],
         ];
         for (const [key, channels, colorSpace] of slots) {
             const raw = block[key];

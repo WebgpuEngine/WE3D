@@ -85,6 +85,12 @@ export async function initMaterials(scope: GLTFModel) {
                           sheenRoughnessTexture?: { index: number } | null;
                       }
                     | undefined;
+                const iridescenceBlock = description.extensions['KHR_materials_iridescence'] as
+                    | {
+                          iridescenceTexture?: { index: number } | null;
+                          iridescenceThicknessTexture?: { index: number } | null;
+                      }
+                    | undefined;
                 const textures = {
                     baseColor: await loadTexture(
                         description.pbrMetallicRoughness.baseColorTexture,
@@ -132,6 +138,15 @@ export async function initMaterials(scope: GLTFModel) {
                     ),
                     sheenRoughness: await loadTexture(
                         sheenBlock?.sheenRoughnessTexture ?? null,
+                        'rgba8unorm',
+                    ),
+                    // P-04：iridescenceTexture 的 R 通道与 thicknessTexture 的 G 通道均为线性。
+                    iridescence: await loadTexture(
+                        iridescenceBlock?.iridescenceTexture ?? null,
+                        'rgba8unorm',
+                    ),
+                    iridescenceThickness: await loadTexture(
+                        iridescenceBlock?.iridescenceThicknessTexture ?? null,
                         'rgba8unorm',
                     ),
                 };

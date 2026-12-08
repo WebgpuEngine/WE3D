@@ -30,7 +30,7 @@ export interface IV_GltfPBRMaterial extends IV_BaseMaterial {
     textures?: Partial<Record<T_GltfPbrTextureSlot, Texture>>;
 }
 
-/** 纹理槽：前 5 个核心槽 binding2..11；anisotropy 14/15，specular 16..19，transmission 20/21，clearcoat 22..27，sheen 28..31。 */
+/** 纹理槽：前 5 个核心槽 binding2..11；anisotropy 14/15，specular 16..19，transmission 20/21，clearcoat 22..27，sheen 28..31，iridescence 32..35。 */
 export type T_GltfPbrTextureSlot =
     | 'baseColor'
     | 'metallicRoughness'
@@ -45,7 +45,9 @@ export type T_GltfPbrTextureSlot =
     | 'clearcoatRoughness'
     | 'clearcoatNormal'
     | 'sheenColor'
-    | 'sheenRoughness';
+    | 'sheenRoughness'
+    | 'iridescence'
+    | 'iridescenceThickness';
 
 /** e2e 透射背景由场景注入；未注入时保持既有数值路径。 */
 interface I_SceneWithTransmissionBackground {
@@ -70,6 +72,8 @@ const V_GLTF_PBR_EXTRA_TEXTURE_SLOTS: readonly T_GltfPbrTextureSlot[] = [
     'clearcoatNormal',
     'sheenColor',
     'sheenRoughness',
+    'iridescence',
+    'iridescenceThickness',
 ];
 
 type T_GltfPbrUniformViews = {
@@ -123,6 +127,13 @@ type T_GltfPbrUniformViews = {
     uvSheenRoughnessExtra: Float32Array;
     /** P-03 Q2：sheen 纹理 flag（bit0=sheenColorTexture、bit1=sheenRoughnessTexture）。 */
     sheenFlags: Uint32Array;
+    // P-04：iridescence 两纹理的 T·R·S（uv*.w 保留）与存在 flag。
+    uvIridescence: Float32Array;
+    uvIridescenceExtra: Float32Array;
+    uvIridescenceThickness: Float32Array;
+    uvIridescenceThicknessExtra: Float32Array;
+    /** P-04：bit0=iridescenceTexture、bit1=iridescenceThicknessTexture。 */
+    iridescenceFlags: Uint32Array;
 };
 
 const V_ALPHA_MODE_CODE = { OPAQUE: 0, MASK: 1, BLEND: 2 } as const;
@@ -165,8 +176,8 @@ function writeUvTransformViews(
 export class GltfPBRMaterial extends BaseMaterial {
     declare inputValues: IV_GltfPBRMaterial;
 
-    /** 与 st_gltfPbr_Uniform 一一对应：core 80 B + 批 B 144 B + 纹理链 160 B + anisotropy UV 32 B + specular UV 64 B + transmission UV 32 B + clearcoat UV 96 B + sheen UV 64 B + sheenFlags 16 B = 688 B。 */
-    uniformGPUBufferSize = 688;
+    /** 与 st_gltfPbr_Uniform 一一对应：core 80 B + 批 B 144 B + 纹理链 160 B + anisotropy UV 32 B + specular UV 64 B + transmission UV 32 B + clearcoat UV 96 B + sheen UV 64 B + sheenFlags 16 B + iridescence UV 64 B + iridescenceFlags 16 B = 768 B。 */
+    uniformGPUBufferSize = 768;
     uniformArrayBufferViews!: T_GltfPbrUniformViews;
 
     /** P-07：transmission 材质需在 transparent 之外追加一个 forward DC 画不透明部分（logo）。 */
@@ -195,6 +206,8 @@ export class GltfPBRMaterial extends BaseMaterial {
         clearcoatNormal: undefined,
         sheenColor: undefined,
         sheenRoughness: undefined,
+        iridescence: undefined,
+        iridescenceThickness: undefined,
     };
 
     constructor(input: IV_GltfPBRMaterial) {
@@ -299,6 +312,11 @@ export class GltfPBRMaterial extends BaseMaterial {
             uvSheenRoughness: new Float32Array(cpuBuffer, offset + 640, 4),
             uvSheenRoughnessExtra: new Float32Array(cpuBuffer, offset + 656, 4),
             sheenFlags: new Uint32Array(cpuBuffer, offset + 672, 1),
+            uvIridescence: new Float32Array(cpuBuffer, offset + 688, 4),
+            uvIridescenceExtra: new Float32Array(cpuBuffer, offset + 704, 4),
+            uvIridescenceThickness: new Float32Array(cpuBuffer, offset + 720, 4),
+            uvIridescenceThicknessExtra: new Float32Array(cpuBuffer, offset + 736, 4),
+            iridescenceFlags: new Uint32Array(cpuBuffer, offset + 752, 1),
         };
     }
 
@@ -358,6 +376,8 @@ export class GltfPBRMaterial extends BaseMaterial {
                   iridescenceIor?: number;
                   iridescenceThicknessMinimum?: number;
                   iridescenceThicknessMaximum?: number;
+                  iridescenceTexture?: I_GltfTextureRef | null;
+                  iridescenceThicknessTexture?: I_GltfTextureRef | null;
               }
             | undefined;
         const anisotropyBlock = ext['KHR_materials_anisotropy'] as
@@ -427,6 +447,10 @@ export class GltfPBRMaterial extends BaseMaterial {
         views.iridescence[1] = iridescenceBlock?.iridescenceIor ?? 1.3;
         views.iridescence[2] = iridescenceBlock?.iridescenceThicknessMinimum ?? 100;
         views.iridescence[3] = iridescenceBlock?.iridescenceThicknessMaximum ?? 400;
+        // P-04：纹理 flag 独立于 iridescence vec4（四通道已被标量占满）。
+        views.iridescenceFlags[0] =
+            (iridescenceBlock?.iridescenceTexture ? 1 : 0) |
+            (iridescenceBlock?.iridescenceThicknessTexture ? 2 : 0);
         views.anisotropy[0] = anisotropyBlock?.anisotropyStrength ?? 0;
         views.anisotropy[1] = anisotropyBlock?.anisotropyRotation ?? 0;
         views.anisotropy[2] = anisotropyBlock?.anisotropyTexture ? 1 : 0;
@@ -532,6 +556,19 @@ export class GltfPBRMaterial extends BaseMaterial {
             views.uvSheenRoughness,
             views.uvSheenRoughnessExtra,
             sheenBlock?.sheenRoughnessTexture ?? null,
+            1,
+        );
+        // P-04：iridescence 两纹理各自独立的 T·R·S（factor 取 R / thickness 取 G，均线性）。
+        writeUvTransformViews(
+            views.uvIridescence,
+            views.uvIridescenceExtra,
+            iridescenceBlock?.iridescenceTexture ?? null,
+            1,
+        );
+        writeUvTransformViews(
+            views.uvIridescenceThickness,
+            views.uvIridescenceThicknessExtra,
+            iridescenceBlock?.iridescenceThicknessTexture ?? null,
             1,
         );
 

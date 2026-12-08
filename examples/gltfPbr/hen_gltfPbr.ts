@@ -53,7 +53,8 @@ const ibl = new IBL(scene, {
 });
 await ibl.init();
 window.ibl = ibl;
-(scene as any).gltfPbrIblIntensity = 8;
+// shader 修复二次 baseColor 衰减后使用引擎默认 1×（原 8× 补偿会过亮）。
+(scene as any).gltfPbrIblIntensity = 1;
 
 const skyTexture = new PrefilteredCubemap(
     { source: '/IBL/pine_attic_2k/ktx1/output_skybox.ktx' },

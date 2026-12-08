@@ -40,6 +40,10 @@ const V_GROUP2_DECL = `
 @group(2) @binding(29) var u_sampler_sheenColor : sampler;
 @group(2) @binding(30) var u_texture_sheenRoughness : texture_2d<f32>;
 @group(2) @binding(31) var u_sampler_sheenRoughness : sampler;
+@group(2) @binding(32) var u_texture_iridescence : texture_2d<f32>;
+@group(2) @binding(33) var u_sampler_iridescence : sampler;
+@group(2) @binding(34) var u_texture_iridescenceThickness : texture_2d<f32>;
+@group(2) @binding(35) var u_sampler_iridescenceThickness : sampler;
 `;
 
 describe('S2-B2 · 新 glTF PBR FS 五渲染模式编译', () => {

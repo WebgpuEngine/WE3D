@@ -17,15 +17,15 @@ declare global {
 
 // P-03 · KHR_materials_sheen：官方 CompareSheen 两球对照（基准 / 绒感 + 法线纹理）。
 // 与人工复核通过的 examples/gltfPbr/extensions/ext_sheen.ts 同相机 / IBL / 光照 / tone mapping：
-// pine_attic_2k IBL + 8× 强度（示例已复核），linear tone mapping，cameraZ=2.4。
+// pine_attic_2k IBL + 默认 1× 强度（示例已复核），linear tone mapping，cameraZ=2.4。
 const input: IV_Scene = {
     canvas: 'render',
     backgroudColor: [8, 8, 8, 1],
     toneMapping: E_ToneMappingType.linear,
 };
 const scene = await initScene({ initConfig: input });
-// 与示例一致：pine_attic_2k 的 prefiltered 反射偏暗，示例/用例提高 IBL 强度以显出绒边。
-(scene as any).gltfPbrIblIntensity = 8;
+// 与示例一致：默认 IBL 强度 1×（shader 修复二次 baseColor 衰减后不再需要提亮）。
+(scene as any).gltfPbrIblIntensity = 1;
 window.scene = scene;
 
 const camera = new PerspectiveCamera({

@@ -26,10 +26,11 @@
 #includeFile "function/brdf/lobe_transmission.wgsl"
 #includeFile "function/brdf/lobe_volume.wgsl"
 
-// 与 GltfPBRMaterial.writeUniformBuffer() 一一对应，共 688 B。
+// 与 GltfPBRMaterial.writeUniformBuffer() 一一对应，共 768 B。
 // core 80 B（批次 2/3 冻结）+ 批 B 9×vec4f（批次 4）+ 纹理链 10×vec4f（S2-C1）
 // + anisotropy UV 2×vec4f + specular UV 4×vec4f（P-01）+ transmission UV 2×vec4f（P-07）
-// + clearcoat UV 6×vec4f（P-02）+ sheen UV 4×vec4f + sheenFlags u32（P-03，16 B 对齐）。
+// + clearcoat UV 6×vec4f（P-02）+ sheen UV 4×vec4f + sheenFlags u32（P-03，16 B 对齐）
+// + iridescence UV 4×vec4f + iridescenceFlags u32（P-04，16 B 对齐）。
 // group(2) binding0 = u_common_base（注入），binding1 = u_gltfPbr_uniform（注入），
 // binding2..11 = 5 组 texture/sampler（baseColor / metallicRoughness / normal / occlusion / emissive）。
 struct st_gltfPbr_Uniform {
@@ -98,11 +99,20 @@ struct st_gltfPbr_Uniform {
     sheenFlags : u32,
     _sheenPad0 : u32,
     _sheenPad1 : vec2f,
+
+    // === P-04：KHR_materials_iridescence 两纹理的 T·R·S（64 B）+ flag（16 B 对齐） ===
+    uvIridescence : vec4f,
+    uvIridescenceExtra : vec4f,
+    uvIridescenceThickness : vec4f,
+    uvIridescenceThicknessExtra : vec4f,
+    iridescenceFlags : u32,
+    _iridescencePad0 : u32,
+    _iridescencePad1 : vec2f,
 };
 
 // 扩展纹理声明由 GltfPBRMaterial.getGroupAndBindingString() 按本材质实际纹理按需注入。
 // binding 号固定：transmissionBackground 12/13，anisotropy 14/15，specular 16/19，
-// transmission 20/21，clearcoat 22/27，sheen 28/31（缺席槽不声明，layout/bindGroup 同步省略）。
+// transmission 20/21，clearcoat 22/27，sheen 28/31，iridescence 32/35（缺席槽不声明，layout/bindGroup 同步省略）。
 
 const V_SPECULAR_TEXTURE_FLAG : u32 = 1u;
 const V_SPECULAR_COLOR_TEXTURE_FLAG : u32 = 2u;
@@ -111,6 +121,8 @@ const V_CLEARCOAT_ROUGHNESS_TEXTURE_FLAG : u32 = 2u;
 const V_CLEARCOAT_NORMAL_TEXTURE_FLAG : u32 = 4u;
 const V_SHEEN_COLOR_TEXTURE_FLAG : u32 = 1u;
 const V_SHEEN_ROUGHNESS_TEXTURE_FLAG : u32 = 2u;
+const V_IRIDESCENCE_TEXTURE_FLAG : u32 = 1u;
+const V_IRIDESCENCE_THICKNESS_TEXTURE_FLAG : u32 = 2u;
 
 // RFC-01 §3.2 冻结位表：core 0–4 纹理 + 批 B 8 项在 low 32 位。
 const V_BIT_BASE_COLOR_TEXTURE : u32 = 0u;
@@ -180,6 +192,8 @@ fn gltfPbrLight(
     ccNormal : vec3f,
     sheenColor : vec3f,
     sheenRoughness : f32,
+    iridescenceFactor : f32,
+    iridescenceThickness : f32,
     applyTransmission : bool) -> vec4f
 {
     let pbr = u_gltfPbr_uniform;
@@ -210,14 +224,19 @@ fn gltfPbrLight(
         specularWeight = pbr.specularIor.x * specularA;
         f90 = vec3f(specularWeight);
     }
-    // 薄膜干涉在 dielectric F0 之上叠加；thickness 无纹理时取 maximum。
+    // P-04：官方 pbr.frag:142-149 —— 薄膜光谱反射率 I 一次性算好（NdotV 后），
+    // 介电基底取 f0Base（specular 扩展）或 0.04（核心 MR），金属基底取 albedo。
+    var iridFactor = 0.0;
+    var iridDielectric = vec3f(0.0);
+    var iridMetallic = vec3f(0.0);
     if (gltfPbrHasFeature(V_BIT_IRIDESCENCE)) {
-        let thickness = mix(pbr.iridescence.z, pbr.iridescence.w, 0.5);
-        if (hasSpecular) {
-            f0Base = gltfPbrApplyIridescence(f0Base, NdotV, thickness, pbr.iridescence.y, pbr.iridescence.x);
-        } else {
-            F0 = gltfPbrApplyIridescence(F0, NdotV, thickness, pbr.iridescence.y, pbr.iridescence.x);
-        }
+        let dielectricBaseF0 = select(vec3f(0.04), f0Base, hasSpecular);
+        iridDielectric = gltfPbrEvalIridescence(
+            1.0, pbr.iridescence.y, NdotV, iridescenceThickness, dielectricBaseF0);
+        iridMetallic = gltfPbrEvalIridescence(
+            1.0, pbr.iridescence.y, NdotV, iridescenceThickness, albedo);
+        // thickness=0 时干涉退化，关闭薄膜。
+        iridFactor = select(iridescenceFactor, 0.0, iridescenceThickness <= 0.0);
     }
 
     // anisotropy 启用时构造 TBN 与 α_t/α_b；未启用走核心 isotropic D。
@@ -292,7 +311,16 @@ fn gltfPbrLight(
             }
 
             let visibility = getVisibilityOflight(light, worldPosition, normal);
-            let baseLayer = mix(diffuse + specular, metalLayer, metallic);
+            // P-04：官方 pbr.frag:315-321 —— 薄膜 I 整体替换 Fresnel 后按 factor mix。
+            var dielectricLayer = diffuse + specular;
+            var metalLayerIrid = metalLayer;
+            if (iridFactor > 0.0) {
+                let filmDiffuse = gltfPbrDiffuse(iridDielectric, albedo, 0.0);
+                dielectricLayer = mix(
+                    dielectricLayer, filmDiffuse + specNoF * iridDielectric, iridFactor);
+                metalLayerIrid = mix(metalLayer, specNoF * iridMetallic, iridFactor);
+            }
+            let baseLayer = mix(dielectricLayer, metalLayerIrid, metallic);
             var layerContribution = baseLayer * radiance * visibility;
 
             // sheen：Charlie 分布覆盖在 base 之上。
@@ -355,12 +383,32 @@ fn gltfPbrLight(
             // O3 pbr.frag:198-202/219：split-sum 多次散射 Fresnel 直接作 mix 权重（LUT 不再二次应用）。
             let Fdi = gltfPbrIblGgxFresnel(NdotV, roughness, f0Base, specularWeight, envBRDF);
             let Fme = gltfPbrIblGgxFresnel(NdotV, roughness, albedo, 1.0, envBRDF);
-            specularIbl = mix(prefiltered * Fdi, prefiltered * Fme, metallic) * pbr.transmission.z;
-            ambientIbl = gltfPbrIblDiffuse(Fdi, metallic, ambientIbl);
+            var specIblDielectric = prefiltered * Fdi;
+            var specIblMetallic = prefiltered * Fme;
+            var ambIbl = gltfPbrIblDiffuse(Fdi, metallic, ambientIbl);
+            if (iridFactor > 0.0) {
+                // 官方 pbr.frag:204-207：薄膜 I 整体替换 Fresnel，再按 factor mix。
+                specIblDielectric = mix(
+                    specIblDielectric, prefiltered * iridDielectric, iridFactor);
+                specIblMetallic = mix(specIblMetallic, prefiltered * iridMetallic, iridFactor);
+                ambIbl = mix(ambIbl, gltfPbrIblDiffuse(iridDielectric, metallic, ambientIbl), iridFactor);
+            }
+            specularIbl = mix(specIblDielectric, specIblMetallic, metallic) * pbr.transmission.z;
+            ambientIbl = ambIbl;
         } else {
             let Fibl = fresnelSchlickRoughness(NdotV, F0, roughness);
-            specularIbl = prefiltered * gltfPbrEnvBRDF(Fibl, envBRDF) * pbr.transmission.z;
-            ambientIbl = gltfPbrIblDiffuse(Fibl, metallic, ambientIbl);
+            let baseSpecIbl = prefiltered * gltfPbrEnvBRDF(Fibl, envBRDF);
+            var specIbl = baseSpecIbl;
+            var ambIbl = gltfPbrIblDiffuse(Fibl, metallic, ambientIbl);
+            if (iridFactor > 0.0) {
+                // 核心 MR：薄膜 I 同时替换介电与金属 Fresnel（官方 pbr.frag:204-207）。
+                let iridEnvDielectric = prefiltered * gltfPbrEnvBRDF(iridDielectric, envBRDF);
+                let iridEnvMetallic = prefiltered * gltfPbrEnvBRDF(iridMetallic, envBRDF);
+                specIbl = mix(specIbl, mix(iridEnvDielectric, iridEnvMetallic, metallic), iridFactor);
+                ambIbl = mix(ambIbl, gltfPbrIblDiffuse(iridDielectric, metallic, ambientIbl), iridFactor);
+            }
+            specularIbl = specIbl * pbr.transmission.z;
+            ambientIbl = ambIbl;
         }
         // P-03：O3 ibl.glsl:148-160 getIBLRadianceCharlie + pbr.frag:214-232。
         // Charlie 环境资源无 cmgen 可用；复用 u_ibl_prefiltered（GGX 预滤波），登记为偏离 D10。
@@ -400,7 +448,9 @@ fn gltfPbrLight(
     let direct = (baseRadiance + Lo) * volumeAtten;
     // O3 pbr.frag:356：清漆层在 emission 之上，emission 随 weight 衰减。
     let emissiveFinal = emissiveColor * emissiveIntensity * (1.0 - ccWeight);
-    return vec4f(color.rgb * direct + emissiveFinal, 1.0);
+    // color.rgb 已在 gltfPbrDiffuse/gltfPbrF0/ambient 中消费，此处不得再次相乘
+    // （暗金属 baseColor≈0.01 时会二次衰减到全黑；unlit 分支同理不再乘）。
+    return vec4f(direct + emissiveFinal, color.a);
 }
 
 #replace user_shader_function_code
@@ -546,6 +596,29 @@ fn gltfPbrLight(
     //#endif
     let sheenRoughness = clamp(sheenRough, 0.0, 1.0);
 
+    // P-04：iridescence factor(R 线性) × 纹理 R；thickness 无纹理时取 maximum，有纹理时 mix(min,max,G)。
+    var iridescenceFactor = pbr.iridescence.x;
+    var iridescenceThickness = pbr.iridescence.w;
+    let iridFlags = pbr.iridescenceFlags;
+    //#ifTexture iridescence
+    if ((iridFlags & V_IRIDESCENCE_TEXTURE_FLAG) != 0u) {
+        let uvT = gltfPbrTransformUv(
+            gltfPbrSelectUv(uv, uv1, pbr.uvIridescenceExtra.z),
+            pbr.uvIridescence, pbr.uvIridescenceExtra);
+        iridescenceFactor = iridescenceFactor
+            * textureSample(u_texture_iridescence, u_sampler_iridescence, uvT).r;
+    }
+    //#endif
+    //#ifTexture iridescenceThickness
+    if ((iridFlags & V_IRIDESCENCE_THICKNESS_TEXTURE_FLAG) != 0u) {
+        let uvT = gltfPbrTransformUv(
+            gltfPbrSelectUv(uv, uv1, pbr.uvIridescenceThicknessExtra.z),
+            pbr.uvIridescenceThickness, pbr.uvIridescenceThicknessExtra);
+        iridescenceThickness = mix(pbr.iridescence.z, pbr.iridescence.w,
+            textureSample(u_texture_iridescenceThickness, u_sampler_iridescenceThickness, uvT).g);
+    }
+    //#endif
+
     var uvA = uv;
     var anisotropyDir = vec2f(1.0, 0.0);
     let hasAnisotropyTexture =
@@ -620,7 +693,7 @@ fn gltfPbrLight(
                 fsInput.worldPosition, normal, geometricNormal, uvA, fsInput.tangent, anisotropyDir,
                 albedo, metallic, roughness, ao, materialColor, emissiveRGB, emissiveIntensity,
                 specularA, specularColorTex, transmissionTex, ccFactor, ccRoughness, ccNormal,
-                sheenColor, sheenRoughness, false);
+                sheenColor, sheenRoughness, iridescenceFactor, iridescenceThickness, false);
         } else {
             materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);
         }
@@ -631,7 +704,7 @@ fn gltfPbrLight(
                 fsInput.worldPosition, normal, geometricNormal, uvA, fsInput.tangent, anisotropyDir,
                 albedo, metallic, roughness, ao, materialColor, emissiveRGB, emissiveIntensity,
                 specularA, specularColorTex, transmissionTex, ccFactor, ccRoughness, ccNormal,
-                sheenColor, sheenRoughness, true);
+                sheenColor, sheenRoughness, iridescenceFactor, iridescenceThickness, true);
         } else {
             materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);
         }

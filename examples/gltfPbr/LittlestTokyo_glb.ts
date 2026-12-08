@@ -57,7 +57,8 @@ const ibl = new IBL(scene, {
 });
 await ibl.init();
 window.ibl = ibl;
-(scene as any).gltfPbrIblIntensity = 8;
+// shader 修复二次 baseColor 衰减后使用引擎默认 1×（原 8× 补偿会过亮）。
+(scene as any).gltfPbrIblIntensity = 1;
 
 // skybox：与 IBL 同源的 pine_attic_2k，便于肉眼确认反射内容。
 const skyTexture = new PrefilteredCubemap(

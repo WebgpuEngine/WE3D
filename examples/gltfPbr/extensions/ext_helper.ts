@@ -6,8 +6,11 @@ import {
     IBL,
     createGLTFModel,
     PlaneGeometry,
+    BoxGeometry,
+    CubeTextureMaterial,
     Mesh,
     IV_MeshEntity,
+    PrefilteredCubemap,
     TextureMaterial,
     Texture,
 } from '@we3d';
@@ -25,7 +28,10 @@ declare global {
  * 官方 GLB 自带两球（clearcoat 为三球）对照场景、内嵌纹理与棋盘背板，
  * 与官网 Babylon.js Sandbox 截图采用同一模型，避免程序化单球无法体现扩展差异。
  */
-export async function setupExtScene(modelName: string): Promise<void> {
+export async function setupExtScene(
+    modelName: string,
+    options?: { skybox?: boolean },
+): Promise<void> {
     // 单变量实验：关闭 ACES tone mapping（linear 直通），验证暗色是否来自 tone mapping。
     const input: IV_Scene = {
         canvas: 'render',
@@ -33,8 +39,8 @@ export async function setupExtScene(modelName: string): Promise<void> {
         toneMapping: E_ToneMappingType.linear,
     };
     const scene = await initScene({ initConfig: input });
-    // pine_attic_2k 的 prefiltered 反射偏暗，示例提高 IBL 强度以显出清漆层差异（仅示例，不改引擎默认）。
-    (scene as any).gltfPbrIblIntensity = 8;
+    // 使用引擎默认 IBL 强度 1×（不再显式提亮：shader 修复二次 baseColor 衰减后，8× 补偿会导致过亮）。
+    (scene as any).gltfPbrIblIntensity = 1;
     window.scene = scene;
 
     // CompareClearcoat 的三球横向跨度 ±1.1，需更远的相机避免左右球被裁切；
@@ -45,7 +51,8 @@ export async function setupExtScene(modelName: string): Promise<void> {
         fov: (2 * Math.PI) / 7,
         aspect: scene.aspect,
         near: 0.01,
-        far: 100,
+        // skybox 的 Box scale=4000，顶点距相机约 2000；far 需覆盖，否则天空盒被裁剪。
+        far: options?.skybox ? 5000 : 100,
         position: [0, cameraY, cameraZ],
         lookAt: [0, cameraY, 0],
         controlType: 'arcball',
@@ -74,6 +81,24 @@ export async function setupExtScene(modelName: string): Promise<void> {
     });
     await ibl.init();
     window.ibl = ibl;
+
+    // P-04 iridescence：用与 IBL 同源的 pine_attic_2k 天空盒铺满背景，
+    // 提供可辨认的反射内容与更亮的观察环境（其余扩展示例不启用，基线不变）。
+    if (options?.skybox) {
+        const skyTexture = new PrefilteredCubemap(
+            { source: '/IBL/pine_attic_2k/ktx1/output_skybox.ktx' },
+            scene.device,
+            scene,
+        );
+        await skyTexture.init();
+        const skyMesh = new Mesh({
+            attributes: { geometry: new BoxGeometry() },
+            material: new CubeTextureMaterial({ texture: skyTexture, cubeType: 'sky' }),
+            primitive: { cullMode: 'none' },
+            scale: [4000, 4000, 4000],
+        } as IV_MeshEntity);
+        await scene.add(skyMesh);
+    }
 
     // 透明类用例：官方截图为满屏棋盘格，模型自带背板只覆盖中间，补一张全屏背板。
     if (['CompareIor', 'CompareTransmission', 'CompareVolume'].includes(modelName)) {
