@@ -33,6 +33,67 @@ function codesOf(diagnostics: readonly I_GltfDiagnostic[]): E_GltfDiagnosticCode
     return diagnostics.map((d) => d.code);
 }
 
+describe('P-06 · transmission textureInfo', () => {
+    const material = {
+        extensions: {
+            KHR_materials_transmission: {
+                transmissionFactor: 0.8,
+                transmissionTexture: {
+                    index: 0,
+                    texCoord: 0,
+                    extensions: {
+                        KHR_texture_transform: {
+                            texCoord: 1,
+                            offset: [0.25, 0.5],
+                            scale: [2, 3],
+                            rotation: Math.PI / 2,
+                        },
+                    },
+                },
+            },
+        },
+    };
+
+    it('normalizes the linear R channel, sampler and texture UV override', () => {
+        const { description } = parse(material, {
+            textures: [{ source: 0, sampler: 0 }],
+            samplers: [{ wrapS: 33071, minFilter: 9987 }],
+        });
+        expect(description.extensions['KHR_materials_transmission']).toMatchObject({
+            transmissionFactor: 0.8,
+            transmissionTexture: {
+                index: 0,
+                texCoord: 0,
+                channels: 'r-linear',
+                colorSpace: 'linear',
+                sampler: { wrapS: 33071, minFilter: 9987 },
+                transform: {
+                    texCoordOverride: 1,
+                    offset: [0.25, 0.5],
+                    scale: [2, 3],
+                    rotation: Math.PI / 2,
+                },
+                sourceStatus: 'ok',
+            },
+        });
+        expect(description.featureIds).toEqual(
+            expect.arrayContaining([
+                'ext.transmission',
+                'ext.textureTransform',
+                'core.texCoord1Plus',
+            ]),
+        );
+    });
+
+    it('identifies a missing image so loading can use the neutral multiplier', () => {
+        const { description, diagnostics } = parse(material, { textures: [{}] });
+        expect(description.extensions['KHR_materials_transmission']).toMatchObject({
+            transmissionTexture: { sourceStatus: 'missing-image' },
+        });
+        expect(codesOf(diagnostics)).toContain(E_GltfDiagnosticCode.W_MISSING_IMAGE_SOURCE);
+    });
+});
+
 describe('A4 · Default Material（O1 §3.9.6）', () => {
     it('materialIndex=null → 全默认 metallic-roughness 描述，不是 ColorMaterial', () => {
         const desc = createDefaultGltfMaterialDescription();

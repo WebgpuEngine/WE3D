@@ -621,7 +621,12 @@ export class RenderManager {
             this.camerasWithDepth.add(uuid);
         }
         if (!cameraManager.deferRender || this.camerasWithDeferColor.has(uuid)) {
-            cameraManager.GBufferManager.captureTransmissionBackdrop(uuid, this.commandEncoder);
+            const viewport = cameraManager.getCameraByUUID(uuid).viewport;
+            cameraManager.GBufferManager.captureTransmissionBackdrop(
+                uuid,
+                this.commandEncoder,
+                viewport,
+            );
         }
         return { ...descriptor, colorAttachments, depthStencilAttachment };
     }

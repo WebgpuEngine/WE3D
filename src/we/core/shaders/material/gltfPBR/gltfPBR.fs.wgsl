@@ -28,7 +28,7 @@
 
 // 与 GltfPBRMaterial.writeUniformBuffer() 一一对应，共 768 B。
 // core 80 B（批次 2/3 冻结）+ 批 B 9×vec4f（批次 4）+ 纹理链 10×vec4f（S2-C1）
-// + anisotropy UV 2×vec4f + specular UV 4×vec4f（P-01）+ transmission UV 2×vec4f（P-07）
+// + anisotropy UV 2×vec4f + specular UV 4×vec4f（P-01）+ transmission UV 2×vec4f（P-06）
 // + clearcoat UV 6×vec4f（P-02）+ sheen UV 4×vec4f + sheenFlags u32（P-03，16 B 对齐）
 // + iridescence UV 4×vec4f + iridescenceFlags u32（P-04，16 B 对齐）。
 // group(2) binding0 = u_common_base（注入），binding1 = u_gltfPbr_uniform（注入），
@@ -53,7 +53,7 @@ struct st_gltfPbr_Uniform {
     sheen : vec4f,             // rgb=sheenColorFactor, a=roughness
     iridescence : vec4f,       // x=factor, y=ior, z=thicknessMin, w=thicknessMax
     anisotropy : vec4f,        // x=strength, y=rotation(弧度), z=anisotropyTexture 启用, w=保留
-    transmission : vec4f,      // x=transmissionFactor, y=透射背景可用, z=IBL 强度, w=保留
+    transmission : vec4f,      // x=transmissionFactor, z=IBL 强度
     volume : vec4f,            // x=thicknessFactor, y=attenuationDistance(0=+∞)
     volumeColor : vec4f,       // rgb=attenuationColor
 
@@ -79,7 +79,7 @@ struct st_gltfPbr_Uniform {
     uvSpecularColor : vec4f,
     uvSpecularColorExtra : vec4f,
 
-    // === P-07：KHR_materials_transmission 纹理的 T·R·S（32 B） ===
+    // === P-06：KHR_materials_transmission 纹理的 T·R·S（32 B） ===
     uvTransmission : vec4f,
     uvTransmissionExtra : vec4f,
 
@@ -111,8 +111,7 @@ struct st_gltfPbr_Uniform {
 };
 
 // 扩展纹理声明由 GltfPBRMaterial.getGroupAndBindingString() 按本材质实际纹理按需注入。
-// binding 号固定：transmissionBackground 12/13，anisotropy 14/15，specular 16/19，
-// transmission 20/21，clearcoat 22/27，sheen 28/31，iridescence 32/35（缺席槽不声明，layout/bindGroup 同步省略）。
+// 透射快照占 12/13，扩展纹理从 14 起按需分配，快照 viewport uniform 紧随扩展绑定。
 
 const V_SPECULAR_TEXTURE_FLAG : u32 = 1u;
 const V_SPECULAR_COLOR_TEXTURE_FLAG : u32 = 2u;
@@ -130,6 +129,7 @@ const V_BIT_MR_TEXTURE : u32 = 1u;
 const V_BIT_NORMAL_TEXTURE : u32 = 2u;
 const V_BIT_OCCLUSION_TEXTURE : u32 = 3u;
 const V_BIT_EMISSIVE_TEXTURE : u32 = 4u;
+const V_BIT_VERTEX_COLOR : u32 = 5u;
 const V_BIT_ANISOTROPY : u32 = 19u;
 const V_BIT_CLEARCOAT : u32 = 20u;
 const V_BIT_SHEEN : u32 = 21u;
@@ -197,8 +197,27 @@ fn gltfPbrSelectUv(uv0 : vec2f, uv1 : vec2f, texCoord : f32) -> vec2f {
 //     iridescenceFactor : f32,
 //     iridescenceThickness : f32,
 //     applyTransmission : bool) -> vec4f
+// Same range and cone attenuation for reflected and transmitted punctual light.
+fn gltfPbrPunctualLightAt(light : st_light, position : vec3f) -> vec4f {
+    if (light.kind == 0) { return vec4f(light.direction, light.intensity); }
+    let delta = light.position - position;
+    let d2 = max(dot(delta, delta), 0.000001);
+    let direction = normalize(delta);
+    var attenuation = light.intensity / d2;
+    if (light.distance > 0.0) {
+        let rangeFade = clamp(1.0 - sqrt(d2) / light.distance, 0.0, 1.0);
+        attenuation = attenuation * pow(rangeFade, 4.0);
+    }
+    if (light.kind == 2) {
+        let cone = smoothstep(cos(light.angle.y), cos(light.angle.x),
+            dot(direction, normalize(-light.direction)));
+        attenuation = attenuation * cone;
+    }
+    return vec4f(direction, attenuation);
+}
+
 fn gltfPbrLight(
-    worldPosition : vec3f,
+    fsInput : st_vertex_output,
     normal : vec3f,
     geometricNormal : vec3f,
     normalUv : vec2f,
@@ -208,13 +227,14 @@ fn gltfPbrLight(
     albedo : vec3f,
     metallic : f32,
     roughness : f32,
+    rawRoughness : f32,
     ao : f32,
     color : vec4f,
     emissiveColor : vec3f,
     emissiveIntensity : vec3f,
     specularA : f32,
     specularColorTex : vec3f,
-    transmissionTex : f32,
+    transmissionT : f32,
     ccFactor : f32,
     ccRoughness : f32,
     ccNormal : vec3f,
@@ -222,10 +242,11 @@ fn gltfPbrLight(
     sheenRoughness : f32,
     iridescenceFactor : f32,
     iridescenceThickness : f32,
-    applyTransmission : bool,
+    hasTransmission : bool,
     frontFacing : bool) -> vec4f
 {
     let pbr = u_gltfPbr_uniform;
+    let worldPosition = fsInput.worldPosition;
     let wo = normalize(defaultCameraPosition - worldPosition);
     let NdotV = max(dot(normal, wo), 0.0);
     let hasSpecular = gltfPbrHasFeature(V_BIT_SPECULAR) || gltfPbrHasFeature(V_BIT_IOR);
@@ -253,6 +274,16 @@ fn gltfPbrLight(
         specularWeight = pbr.specularIor.x * specularA;
         f90 = vec3f(specularWeight);
     }
+    let usesDielectricLayers = hasSpecular || hasTransmission;
+    let compatTransmission = hasTransmission && pbr.specularIor.z > 0.5;
+    let transmissionActive = transmissionT > 0.0 && metallic < 1.0 && !compatTransmission;
+    let iorScale = gltfPbrTransmissionIorScale(pbr.specularIor.y, compatTransmission);
+    var ray = vec3f(0.0);
+    if (transmissionActive && gltfPbrHasFeature(V_BIT_VOLUME)) {
+        let eta = 1.0 / max(pbr.specularIor.y, 1.0);
+        ray = gltfPbrTransmissionRay(normal, wo, pbr.volume.x, fsInput.modelScale, eta);
+    }
+    let volumeTransmission = gltfPbrVolumeAttenuation(length(ray), pbr.volume.y, pbr.volumeColor.rgb);
     // P-04：官方 pbr.frag:142-149 —— 薄膜光谱反射率 I 一次性算好（NdotV 后），
     // 介电基底取 f0Base（specular 扩展）或 0.04（核心 MR），金属基底取 albedo。
     var iridFactor = 0.0;
@@ -291,29 +322,14 @@ fn gltfPbrLight(
     if (u_lights.lightNumber > 0u) {
         for (var i : u32 = 0u; i < u_lights.lightNumber; i = i + 1u) {
             let light = u_lights.lights[i];
-            var wi = light.direction;
-            var attenuation = light.intensity;
-
-            if (light.kind != 0) {
-                let delta = light.position - worldPosition;
-                let d2 = max(dot(delta, delta), 0.000001);
-                wi = normalize(delta);
-                attenuation = light.intensity / d2;                    // 平方反比（RFC-03 §1.3）
-                if (light.distance > 0.0) {
-                    let rangeFade = clamp(1.0 - sqrt(d2) / light.distance, 0.0, 1.0);
-                    attenuation = attenuation * pow(rangeFade, 4.0);   // range 四次平滑截断
-                }
-                if (light.kind == 2) {
-                    let cosOuter = cos(light.angle.y);
-                    let cosInner = cos(light.angle.x);
-                    let cone = smoothstep(cosOuter, cosInner, dot(wi, normalize(-light.direction)));
-                    attenuation = attenuation * cone;                  // spot cos 域锥角
-                }
-            }
+            let incidentLight = gltfPbrPunctualLightAt(light, worldPosition);
+            let wi = incidentLight.xyz;
+            let attenuation = incidentLight.w;
 
             let NdotL = max(dot(normal, wi), 0.0);
             let radiance = light.color * attenuation * NdotL;
-            let halfVector = normalize(wi + wo);
+            var halfVector = normalize(wi + wo);
+            if (hasTransmission && dot(wi + wo, wi + wo) <= 1e-12) { halfVector = normal; }
             let VdotH = dot(halfVector, wo);
             // P-05 旧 NDF（各向异性 D）+ 各向同性 V，已注释；新实现按 O3 brdf.glsl:189-203 用 V·D 整体替换。
             // var NDF = DistributionGGX(normal, halfVector, roughness);
@@ -334,6 +350,9 @@ fn gltfPbrLight(
                     dot(tbn[0], wi), dot(tbn[1], wi),
                     anisoAlphas.x, anisoAlphas.y);
                 specNoF = anisoV * anisoD;
+            } else if (hasTransmission) {
+                specNoF = gltfPbrTransmissionGgx(NdotL, NdotV,
+                    clamp(dot(normal, halfVector), 0.0, 1.0), roughness * roughness);
             } else {
                 let NDF = DistributionGGX(normal, halfVector, roughness);
                 let G = geometrySmithHeightCorrelated(normal, wo, wi, roughness);
@@ -342,9 +361,12 @@ fn gltfPbrLight(
             var diffuse : vec3f;
             var specular : vec3f;
             var metalLayer : vec3f;
-            if (hasSpecular) {
+            var dielectricFresnel = vec3f(0.0);
+            if (usesDielectricLayers) {
                 // O3 pbr.frag:261/266/315-334：介电与金属分别算 Fresnel，按 metallic 混贡献。
-                let Fd = gltfPbrSpecularFresnelSchlick(f0Base * specularWeight, f90, VdotH);
+                let Fd = select(gltfPbrSpecularFresnelSchlick(f0Base * specularWeight, f90, VdotH),
+                    vec3f(1.0), compatTransmission);
+                dielectricFresnel = Fd;
                 let Fm = gltfPbrSpecularFresnelSchlick(albedo, vec3f(1.0), VdotH);
                 diffuse = gltfPbrDiffuse(Fd, albedo, 0.0);
                 specular = specNoF * Fd;
@@ -356,27 +378,31 @@ fn gltfPbrLight(
                 metalLayer = vec3f(0.0);
             }
 
-            // transmission：光学透射削减漫反射，baseColor 作 tint（不复用 alphaMode）。
-            if (gltfPbrHasFeature(V_BIT_TRANSMISSION) && applyTransmission) {
-                // P-07：transmissionTexture.r 逐像素调制透射强度（logo 区域 r 低 → 更不透明）。
-                // 仅 blend pass（透射部分）削减漫反射；forward pass 画不透明 logo 不削减。
-                let trans = gltfPbrTransmissionFactor(
-                    pbr.transmission.x * transmissionTex, NdotV);
-                diffuse = diffuse * (1.0 - trans);
-            }
-
             let visibility = getVisibilityOflight(light, worldPosition, normal);
             // P-04：官方 pbr.frag:315-321 —— 薄膜 I 整体替换 Fresnel 后按 factor mix。
             var dielectricLayer = diffuse + specular;
             var metalLayerIrid = metalLayer;
             if (iridFactor > 0.0) {
-                let filmDiffuse = gltfPbrDiffuse(iridDielectric, albedo, 0.0);
-                dielectricLayer = mix(
-                    dielectricLayer, filmDiffuse + specNoF * iridDielectric, iridFactor);
+                if (!compatTransmission) {
+                    let filmDiffuse = gltfPbrDiffuse(iridDielectric, albedo, 0.0);
+                    dielectricLayer = mix(
+                        dielectricLayer, filmDiffuse + specNoF * iridDielectric, iridFactor);
+                    dielectricFresnel = mix(dielectricFresnel, iridDielectric, iridFactor);
+                }
                 metalLayerIrid = mix(metalLayer, specNoF * iridMetallic, iridFactor);
             }
             let baseLayer = mix(dielectricLayer, metalLayerIrid, metallic);
             var layerContribution = baseLayer * radiance * visibility;
+            if (transmissionActive) {
+                let exitWorld = worldPosition + ray;
+                let exitLight = gltfPbrPunctualLightAt(light, exitWorld);
+                let btdf = gltfPbrPunctualTransmission(normal, wo, exitLight.xyz,
+                    rawRoughness * rawRoughness * iorScale, f0Base, f90);
+                let transmitted = btdf * light.color * exitLight.w * visibility * volumeTransmission * albedo;
+                let diffuseRadiance = radiance * visibility * albedo / 3.14159265359;
+                layerContribution += (transmitted - diffuseRadiance)
+                    * (vec3f(1.0) - dielectricFresnel) * (1.0 - metallic) * transmissionT;
+            }
 
             // sheen：Charlie 分布覆盖在 base 之上。
             // P-03：O3 pbr.frag:328-341 —— sheen = NdotL·BRDF(color,D,ν)，base 先按
@@ -388,7 +414,11 @@ fn gltfPbrLight(
                     1.0 - sheenMax * textureSampleLevel(
                         u_ibl_sheen_lut, u_sampler_ibl_sheen_lut,
                         clamp(vec2f(NdotL, sheenRoughness), vec2f(0.0), vec2f(1.0)), 0.0).r);
-                layerContribution = (baseLayer * sheenScale + sheenLobe) * radiance * visibility;
+                if (hasTransmission) {
+                    layerContribution = layerContribution * sheenScale + sheenLobe * radiance * visibility;
+                } else {
+                    layerContribution = (baseLayer * sheenScale + sheenLobe) * radiance * visibility;
+                }
             }
             // P-02：O3 pbr.frag:323-337 —— 清漆按 mix(weight) 覆盖在 base+sheen 之上，
             // 而不是相加；lobe 内部不含 Fresnel，F 已计入 ccWeight。
@@ -405,12 +435,16 @@ fn gltfPbrLight(
     var ambientIbl = vec3f(0.0);
     var specularIbl = vec3f(0.0);
     var sheenIbl = vec3f(0.0);
-    if (u_ibl_base_info.enable_ibl == 1) {
-        let sh = f32_to_vec3f(&u_ibl_base_info.sh, u_ibl_base_info.use_ibl_index);
-        if (u_ibl_base_info.filament_sh == 1) {
-            ambientIbl = get_diffuse_from_ibl_filament(normal, albedo, ao, sh);
-        } else {
-            ambientIbl = get_diffuse_from_ibl(normal, albedo, ao, sh);
+    let localAmbient = u_lights.ambient.color * u_lights.ambient.intensity * albedo * ao;
+    let iblEnabled = u_ibl_base_info.enable_ibl == 1;
+    if (iblEnabled || hasTransmission) {
+        if (iblEnabled) {
+            let sh = f32_to_vec3f(&u_ibl_base_info.sh, u_ibl_base_info.use_ibl_index);
+            if (u_ibl_base_info.filament_sh == 1) {
+                ambientIbl = get_diffuse_from_ibl_filament(normal, albedo, ao, sh);
+            } else {
+                ambientIbl = get_diffuse_from_ibl(normal, albedo, ao, sh);
+            }
         }
         // P-05 旧内联 bentNormal，已注释；新实现按 O3 ibl.glsl:125-144（不含 D-4 非规范 mix）。
         // var reflection = reflect(-wo, normal);
@@ -432,13 +466,40 @@ fn gltfPbrLight(
                 normal, wo, roughness, anisotropyStrength, tbn[1]);
             reflection = normalize(reflect(-wo, bentNormal));
         }
-        let mipLevel = roughness * f32(u_ibl_base_info.mip_level);
-        let prefiltered = textureSampleLevel(
-            u_ibl_prefiltered, u_sampler_ibl_prefiltered, reflection, mipLevel).rgb;
-        let envBRDF = textureSample(
-            u_ibl_dfg_lut, u_sampler_ibl_dfg_lut, vec2f(max(NdotV, 0.0), roughness)).rg;
+        let iblRoughness = select(roughness, rawRoughness, hasTransmission);
+        var prefiltered = vec3f(0.0);
+        if (iblEnabled) {
+            let mipLevel = iblRoughness * f32(u_ibl_base_info.mip_level);
+            prefiltered = textureSampleLevel(
+                u_ibl_prefiltered, u_sampler_ibl_prefiltered, reflection, mipLevel).rgb;
+        }
+        let envBRDF = textureSampleLevel(
+            u_ibl_dfg_lut, u_sampler_ibl_dfg_lut, vec2f(NdotV, iblRoughness), 0.0).rg;
         // transmission.z = IBL 强度（场景可配置，默认 1×，对齐官方 u_EnvIntensity 口径）。
-        if (hasSpecular) {
+        if (hasTransmission) {
+            let ambientDiffuse = ambientIbl + localAmbient;
+            var diffuseInput = ambientDiffuse;
+            //#ifTexture transmissionBackdrop
+            if (transmissionActive && all(u_transmissionViewport.zw > vec2f(0.0))) {
+                let viewport = u_transmissionViewport;
+                let size = vec2f(textureDimensions(u_transmissionBackground));
+                let exitClip = VP * vec4f(worldPosition + ray, 1.0);
+                let pixel = gltfPbrTransmissionPixel(fsInput.position.xy, exitClip, viewport, dot(ray, ray) > 0.0);
+                let lod = gltfPbrTransmissionLod(size.x, f32(textureNumLevels(u_transmissionBackground)),
+                    rawRoughness, iorScale);
+                let background = textureSampleLevel(u_transmissionBackground, u_samplerTransmission, pixel / size, lod).rgb;
+                let splitSum = f0Base * envBRDF.x + f90 * envBRDF.y;
+                let transmitted = (vec3f(1.0) - splitSum) * background * volumeTransmission * albedo;
+                diffuseInput = mix(ambientDiffuse, transmitted, transmissionT);
+            }
+            //#endif
+            let Fdi = gltfPbrIblGgxFresnel(NdotV, iblRoughness, f0Base, specularWeight, envBRDF);
+            let Fme = gltfPbrIblGgxFresnel(NdotV, iblRoughness, albedo, 1.0, envBRDF);
+            let dielectric = select(mix(Fdi, iridDielectric, iridFactor), vec3f(1.0), compatTransmission);
+            let metal = mix(Fme, iridMetallic, iridFactor);
+            ambientIbl = diffuseInput * (vec3f(1.0) - dielectric) * (1.0 - metallic);
+            specularIbl = prefiltered * mix(dielectric, metal, metallic) * pbr.transmission.z;
+        } else if (hasSpecular) {
             // O3 pbr.frag:198-202/219：split-sum 多次散射 Fresnel 直接作 mix 权重（LUT 不再二次应用）。
             let Fdi = gltfPbrIblGgxFresnel(NdotV, roughness, f0Base, specularWeight, envBRDF);
             let Fme = gltfPbrIblGgxFresnel(NdotV, roughness, albedo, 1.0, envBRDF);
@@ -480,7 +541,7 @@ fn gltfPbrLight(
             let sheenLod = sheenRoughness * f32(u_ibl_base_info.mip_level);
             let sheenEnv = textureSampleLevel(
                 u_ibl_prefiltered, u_sampler_ibl_prefiltered, reflection, sheenLod).rgb;
-            sheenIbl = sheenEnv * sheenColor * sheenBrdf * pbr.transmission.z;
+            sheenIbl = select(vec3f(0.0), sheenEnv * sheenColor * sheenBrdf * pbr.transmission.z, iblEnabled);
             let sheenScaleIBL = 1.0 - sheenMax * sheenE_V;
             ambientIbl = ambientIbl * sheenScaleIBL;
             specularIbl = specularIbl * sheenScaleIBL;
@@ -489,19 +550,22 @@ fn gltfPbrLight(
 
     // volume：Beer-Lambert 衰减透射/环境项；thickness=0 或 attenuationDistance=0（+∞）时无衰减。
     var volumeAtten = vec3f(1.0);
-    if (gltfPbrHasFeature(V_BIT_VOLUME)) {
+    if (!hasTransmission && gltfPbrHasFeature(V_BIT_VOLUME)) {
         volumeAtten = gltfPbrVolumeAttenuation(pbr.volume.x, pbr.volume.y, pbr.volumeColor.rgb);
     }
 
-    let ambient = u_lights.ambient.color * u_lights.ambient.intensity * albedo * ao + ambientIbl;
+    let ambient = select(localAmbient, vec3f(0.0), hasTransmission) + ambientIbl;
     var baseRadiance = ambient + specularIbl + sheenIbl;
-    if (hasClearcoat && u_ibl_base_info.enable_ibl == 1) {
+    if (hasClearcoat && (iblEnabled || hasTransmission)) {
         // P-02：O3 pbr.frag:210-221 —— 清漆用独立法线取 mip0 锐利环境反射，
         // 再以同一 weight 覆盖 base+punctual 之外的环境项；lod 用感知粗糙度而非 α。
         let ccReflection = reflect(-wo, ccNormal);
         let ccLod = ccRoughness * f32(u_ibl_base_info.mip_level);
-        let ccIBL = textureSampleLevel(
-            u_ibl_prefiltered, u_sampler_ibl_prefiltered, ccReflection, ccLod).rgb * pbr.transmission.z;
+        var ccIBL = vec3f(0.0);
+        if (iblEnabled) {
+            ccIBL = textureSampleLevel(
+                u_ibl_prefiltered, u_sampler_ibl_prefiltered, ccReflection, ccLod).rgb * pbr.transmission.z;
+        }
         baseRadiance = mix(baseRadiance, ccIBL, ccWeight);
     }
     let direct = (baseRadiance + Lo) * volumeAtten;
@@ -530,8 +594,12 @@ fn gltfPbrLight(
             pbr.uvBaseColor, pbr.uvBaseColorExtra);
         materialColor = materialColor * textureSample(u_texture_baseColor, u_sampler_baseColor, uvT);
     }
+    if (gltfPbrHasFeature(V_BIT_VERTEX_COLOR)) {
+        materialColor *= vec4f(fsInput.color, fsInput.colorAlpha);
+    }
 
     metallic = pbr.mrAlpha.x;
+    var rawRoughness = pbr.mrAlpha.y;
     roughness = max(pbr.mrAlpha.y, 0.0001);
     if (gltfPbrHasFeature(V_BIT_MR_TEXTURE)) {
         let uvT = gltfPbrTransformUv(
@@ -539,6 +607,7 @@ fn gltfPbrLight(
             pbr.uvMetallicRoughness, pbr.uvMetallicRoughnessExtra);
         let mr = textureSample(u_texture_metallicRoughness, u_sampler_metallicRoughness, uvT);
         metallic = metallic * mr.b;
+        rawRoughness *= mr.g;
         roughness = max(roughness * mr.g, 0.0001);
     }
 
@@ -580,16 +649,22 @@ fn gltfPbrLight(
     }
     //#endif
 
-    // P-07：transmissionTexture 的 R 通道逐像素调制 transmissionFactor（缺席恒 1）。
+    let hasTransmission = gltfPbrHasFeature(V_BIT_TRANSMISSION) && pbr.transmission.x > 0.0;
     var transmissionTex = 1.0;
     //#ifTexture transmission
-    if (pbr.transmission.w > 0.5) {
+    if (hasTransmission) {
         let uvT = gltfPbrTransformUv(
             gltfPbrSelectUv(uv, uv1, pbr.uvTransmissionExtra.z),
             pbr.uvTransmission, pbr.uvTransmissionExtra);
         transmissionTex = textureSample(u_texture_transmission, u_sampler_transmission, uvT).r;
     }
     //#endif
+    let transmissionT = gltfPbrTransmissionFactor(pbr.transmission.x, transmissionTex);
+    if (hasTransmission) {
+        metallic = clamp(metallic, 0.0, 1.0);
+        rawRoughness = clamp(rawRoughness, 0.0, 1.0);
+        roughness = max(rawRoughness, 0.0001);
+    }
 
     let geometricNormal = normalize(fsInput.normal);
     normal = geometricNormal;
@@ -731,48 +806,18 @@ fn gltfPbrLight(
         discard;
     }
 
-    // P-07 硬切拆分：t = factor × transmissionTexture.r；t < threshold 为不透明部分（logo），否则透明。
-    let transmissionT = pbr.transmission.x * transmissionTex;
-    let transmissionOpaquePart =
-        gltfPbrHasFeature(V_BIT_TRANSMISSION) && transmissionT < pbr.uvTransmissionExtra.w;
-
-#weStart
-    #renderMode blend
-        // 非 transmission 保持既有「只画半透像素」；transmission 只画透射部分（discard 不透明部分）。
-        if (!gltfPbrHasFeature(V_BIT_TRANSMISSION)) {
-            if (materialColor.a >= 1.0) { discard; }
-        } else if (transmissionOpaquePart) { discard; }
-    #renderMode forward Msaa
-        // 非 transmission 保持既有「不画半透像素」；transmission 只画不透明部分（discard 透射部分）。
-        if (!gltfPbrHasFeature(V_BIT_TRANSMISSION)) {
-            if (materialColor.a < 1.0) { discard; }
-        } else if (!transmissionOpaquePart) { discard; }
-#weEnd
+    materialColor.a = select(1.0, clamp(materialColor.a, 0.0, 1.0), pbr.alphaMode == 2u);
 
 #replace user_shader_code
 
 #weStart
-    #renderMode forward Msaa
-        // 不透明 pass：不跑透射削减/背景 mix，只输出不透明部分（logo）。
+    #renderMode forward Msaa blend transmission
         if (pbr.shadingModel == 0u) {
             materialColor = gltfPbrLight(
-//                fsInput.worldPosition, normal, geometricNormal, uvA, fsInput.tangent, anisotropyDir, anisotropyStrength,
-                fsInput.worldPosition, normal, geometricNormal, normalUv, fsInput.tangent, anisotropyDir, anisotropyStrength,
-                albedo, metallic, roughness, ao, materialColor, emissiveRGB, emissiveIntensity,
-                specularA, specularColorTex, transmissionTex, ccFactor, ccRoughness, ccNormal,
-                sheenColor, sheenRoughness, iridescenceFactor, iridescenceThickness, false, frontFacing);
-        } else {
-            materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);
-        }
-    #renderMode blend transmission
-        // 透明 pass：跑透射削减与背景采样，透出已渲染的不透明场景。
-        if (pbr.shadingModel == 0u) {
-            materialColor = gltfPbrLight(
-//                fsInput.worldPosition, normal, geometricNormal, uvA, fsInput.tangent, anisotropyDir, anisotropyStrength,
-                fsInput.worldPosition, normal, geometricNormal, normalUv, fsInput.tangent, anisotropyDir, anisotropyStrength,
-                albedo, metallic, roughness, ao, materialColor, emissiveRGB, emissiveIntensity,
-                specularA, specularColorTex, transmissionTex, ccFactor, ccRoughness, ccNormal,
-                sheenColor, sheenRoughness, iridescenceFactor, iridescenceThickness, true, frontFacing);
+                fsInput, normal, geometricNormal, normalUv, fsInput.tangent, anisotropyDir, anisotropyStrength,
+                albedo, metallic, roughness, rawRoughness, ao, materialColor, emissiveRGB, emissiveIntensity,
+                specularA, specularColorTex, select(0.0, transmissionT, hasTransmission), ccFactor, ccRoughness, ccNormal,
+                sheenColor, sheenRoughness, iridescenceFactor, iridescenceThickness, hasTransmission, frontFacing);
         } else {
             materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);
         }
@@ -783,30 +828,6 @@ fn gltfPbrLight(
         }
     #renderMode MsaaInfo
         // 无 color 输出。
-#weEnd
-
-#weStart
-    #renderMode blend transmission
-        // 仅透明 pass 采样背景；forward pass 只画不透明 logo，不跑透射 mix。
-        // transmission.y = 场景是否提供透射背景纹理；未提供时数值路径与批次 4 完全一致。
-        if (gltfPbrHasFeature(V_BIT_TRANSMISSION) && pbr.transmission.y > 0.5) {
-            let viewDir = normalize(defaultCameraPosition - fsInput.worldPosition);
-            // P-02 D1：compat(ior=0) 下 IOR=+∞，eta=1/ior→0；refract 返回 -normal（全折射沿法线入射）。
-            // 非 compat 保留 max(ior,1.0001) 防 ior=1 时除零与边界震荡。
-            let eta = select(1.0 / max(pbr.specularIor.y, 1.0001), 0.0, pbr.specularIor.z > 0.5);
-            let refracted = refract(-viewDir, normal, eta);
-            let exitWorld = fsInput.worldPosition + refracted * max(pbr.volume.x, 0.2);
-            let clipPos = VP * vec4f(exitWorld, 1.0);
-            let ndc = clipPos.xy / max(clipPos.w, 0.0001);
-            let uvBg = clamp(vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5), vec2f(0.0), vec2f(1.0));
-            let background = textureSample(u_transmissionBackground, u_samplerTransmission, uvBg).rgb;
-            var attenuation = vec3f(1.0);
-            if (gltfPbrHasFeature(V_BIT_VOLUME)) {
-                attenuation = gltfPbrVolumeAttenuation(pbr.volume.x, pbr.volume.y, pbr.volumeColor.rgb);
-            }
-            let factor = clamp(pbr.transmission.x * transmissionTex, 0.0, 1.0);
-            materialColor = vec4f(mix(materialColor.rgb, background * attenuation, factor), 1.0);
-        }
 #weEnd
 
     var output : ST_GBuffer;

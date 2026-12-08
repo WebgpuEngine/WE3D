@@ -7,6 +7,7 @@
 
 import { V_weLinearFormat } from '../base/coreDefine';
 import { CopyCommandT2T } from '../command/copyCommandT2T';
+import type { I_viewport } from '../command/base';
 import { numMipLevels } from '../texture/base';
 import { BaseTexture } from '../texture/baseTexture';
 import {
@@ -39,6 +40,7 @@ export interface IV_GBuffer {
 }
 interface I_TransmissionBackdrop {
     readonly view: GPUTextureView;
+    readonly viewport: GPUBuffer;
     readonly width: number;
     readonly height: number;
     readonly mipLevelCount: number;
@@ -334,7 +336,7 @@ export class GBuffers {
         }
     }
 
-    captureTransmissionBackdrop(id: string, encoder: GPUCommandEncoder) {
+    captureTransmissionBackdrop(id: string, encoder: GPUCommandEncoder, viewport?: I_viewport) {
         if (this.readyTransmissionBackdrops.has(id)) return;
         const source = this.getTextureByNameAndUUID(id, E_GBufferNames.color);
         let entry = this.transmissionBackdrops.get(id);
@@ -353,11 +355,17 @@ export class GBuffers {
             });
             const view = texture.createView();
             entry?.texture.destroy();
+            entry?.backdrop.viewport.destroy();
             entry = {
                 source,
                 texture,
                 backdrop: {
                     view,
+                    viewport: this.device.createBuffer({
+                        label: `Transmission viewport ${id}`,
+                        size: 16,
+                        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+                    }),
                     width,
                     height,
                     mipLevelCount,
@@ -367,6 +375,16 @@ export class GBuffers {
             this.transmissionBackdrops.set(id, entry);
         }
         const { width, height } = entry.backdrop;
+        this.device.queue.writeBuffer(
+            entry.backdrop.viewport,
+            0,
+            new Float32Array([
+                viewport?.x ?? 0,
+                viewport?.y ?? 0,
+                viewport?.width ?? width,
+                viewport?.height ?? height,
+            ]),
+        );
         new CopyCommandT2T({
             A: source,
             B: entry.texture,
@@ -378,7 +396,9 @@ export class GBuffers {
     }
 
     removeGBuffer(id: string) {
-        this.transmissionBackdrops.get(id)?.texture.destroy();
+        const transmission = this.transmissionBackdrops.get(id);
+        transmission?.texture.destroy();
+        transmission?.backdrop.viewport.destroy();
         this.transmissionBackdrops.delete(id);
         this.readyTransmissionBackdrops.delete(id);
         for (const key in this.GBuffer[id].forward.GBuffer) {

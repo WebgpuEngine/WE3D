@@ -366,7 +366,7 @@ export class ShaderRegister {
         }
     }
     /** #reflection attributes */
-    reflectionAttributes(vsCode: string, refName: string[], _locations: string[]): string {
+    reflectionAttributes(vsCode: string, refName: string[], locations: string[]): string {
         if (vsCode.includes('#reflection attributes')) {
             const addonCode: string[] = [];
             for (const i in WGSL_reflection_attributes) {
@@ -377,6 +377,12 @@ export class ShaderRegister {
                     addonCode.push(perOne[0]);
                 }
             }
+            const colorHasAlpha =
+                refName.includes('color') &&
+                locations.some((location) => /\bcolor\s*:\s*vec4f\b/.test(location));
+            addonCode.push(
+                `let vertexColorAlpha = ${colorHasAlpha ? 'attributes.color.a' : '1.0'};`,
+            );
             vsCode = vsCode.replace('#reflection attributes', addonCode.join('\n'));
             return vsCode;
         } else {

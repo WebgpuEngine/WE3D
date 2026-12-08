@@ -12,12 +12,11 @@ import { E_MaterialType, E_materialTypeForBindGroup, IV_BaseMaterial } from '../
 import { BaseMaterial } from '../baseMaterial';
 import { E_BOLBufferType } from '../../bufferBlock/base';
 import type { I_pointerCreateParams } from '../../bufferBlock/pointer';
-import type { T_uniformEntries } from '../../command/base';
 import { E_lifeState } from '../../base/coreDefine';
 import { E_shaderRegisterAlianName } from '../../SHR/include';
 import { Clock } from '../../scene/clock';
 import { Texture } from '../../texture/texture';
-import { BaseTexture } from '../../texture/baseTexture';
+import type { E_renderPassName } from '../../scene/renderManager';
 import type {
     I_GltfTextureRef,
     I_GltfTextureTransform,
@@ -30,7 +29,7 @@ export interface IV_GltfPBRMaterial extends IV_BaseMaterial {
     textures?: Partial<Record<T_GltfPbrTextureSlot, Texture>>;
 }
 
-/** 纹理槽：前 5 个核心槽 binding2..11；anisotropy 14/15，specular 16..19，transmission 20/21，clearcoat 22..27，sheen 28..31，iridescence 32..35。 */
+/** 核心纹理占 binding 2–11，扩展纹理从 14 起按实际占用分配。 */
 export type T_GltfPbrTextureSlot =
     | 'baseColor'
     | 'metallicRoughness'
@@ -49,10 +48,14 @@ export type T_GltfPbrTextureSlot =
     | 'iridescence'
     | 'iridescenceThickness';
 
-/** e2e 透射背景由场景注入；未注入时保持既有数值路径。 */
-interface I_SceneWithTransmissionBackground {
-    transmissionBackground?: BaseTexture;
+interface I_SceneWithGltfPbrIblIntensity {
     gltfPbrIblIntensity?: number;
+}
+
+interface I_TransmissionBindGroup {
+    group: GPUBindGroup;
+    common: GPUBufferBinding;
+    material: GPUBufferBinding;
 }
 
 const V_GLTF_PBR_TEXTURE_SLOTS: readonly T_GltfPbrTextureSlot[] = [
@@ -92,7 +95,7 @@ type T_GltfPbrUniformViews = {
     sheen: Float32Array; // [colorR, colorG, colorB, roughness]
     iridescence: Float32Array; // [factor, ior, thicknessMin, thicknessMax]
     anisotropy: Float32Array; // [strength, rotation, anisotropyTexture 启用, 0(保留)]
-    transmission: Float32Array; // [transmissionFactor, 透射背景可用, IBL 强度, 0(保留)]
+    transmission: Float32Array; // [transmissionFactor, 保留, IBL 强度, 保留]
     volume: Float32Array; // [thickness, attenuationDistance, 0, 0]
     volumeColor: Float32Array; // [r, g, b, 0]
     // S2-C1：每纹理 2×vec4f = [offset.xy, scale.xy] + [cos, sin, texCoord, scale/strength]
@@ -180,10 +183,12 @@ export class GltfPBRMaterial extends BaseMaterial {
     uniformGPUBufferSize = 768;
     uniformArrayBufferViews!: T_GltfPbrUniformViews;
 
-    /** P-07：transmission 材质需在 transparent 之外追加一个 forward DC 画不透明部分（logo）。 */
-    needDualPassOfTransmission = false;
     /** @internal Whether the transparent draw needs the camera's opaque color. */
     readonly requiresTransmissionBackdrop: boolean;
+    private readonly transmissionBindGroups = new WeakMap<
+        GPUTextureView,
+        I_TransmissionBindGroup
+    >();
 
     /**
      * P-03 按需绑定：只为本材质实际加载了 GPU 纹理的扩展槽声明 / 绑定 texture+sampler。
@@ -213,9 +218,7 @@ export class GltfPBRMaterial extends BaseMaterial {
     };
 
     constructor(input: IV_GltfPBRMaterial) {
-        // RFC-04 D5：alphaMode 驱动 pipeline 选择；P-07：transmission>0 走透明队列。
-        // 透射材质必须在 transparent pass（不透明之后）绘制，blend 才能透出已渲染背景；
-        // MASK 的 alphaTest 仍不透明，仅 BLEND / transmission 进透明通道（与 §2.1 拆分方案一致）。
+        // 透射材质统一在相机快照完成后的 transparent pass 绘制。
         const transmissionBlock = input.description.extensions['KHR_materials_transmission'] as
             { transmissionFactor?: number } | undefined;
         const hasTransmission = (transmissionBlock?.transmissionFactor ?? 0) > 0;
@@ -236,7 +239,6 @@ export class GltfPBRMaterial extends BaseMaterial {
         this.inputValues = input;
         this.kind = E_MaterialType.PBR;
         this.requiresTransmissionBackdrop = hasTransmission;
-        this.needDualPassOfTransmission = hasTransmission;
         this.DoubleSided = input.description.doubleSided || input.doubleSided || false;
         this.shtOfMaterialType = {
             opacityForward: E_shaderRegisterAlianName['material.gltfPbr.forward'],
@@ -461,15 +463,12 @@ export class GltfPBRMaterial extends BaseMaterial {
 
         // S2-D3：transmission + volume。
         views.transmission[0] = transmissionBlock?.transmissionFactor ?? 0;
-        views.transmission[1] = (this.scene as I_SceneWithTransmissionBackground)
-            .transmissionBackground
-            ? 1
-            : 0;
+        views.transmission[1] = 0;
         // IBL 强度：场景可配置，默认 1×（对齐官方 u_EnvIntensity 口径）。
         // 该值暂借 transmission.z 通道透传；后续按 IV_IBL.intensity 正规化为场景级参数。
         views.transmission[2] =
-            (this.scene as I_SceneWithTransmissionBackground).gltfPbrIblIntensity ?? 1;
-        views.transmission[3] = transmissionBlock?.transmissionTexture ? 1 : 0;
+            (this.scene as I_SceneWithGltfPbrIblIntensity).gltfPbrIblIntensity ?? 1;
+        views.transmission[3] = 0;
         views.volume[0] = volumeBlock?.thicknessFactor ?? 0;
         views.volume[1] = volumeBlock?.attenuationDistance ?? 0;
         views.volume[2] = 0;
@@ -522,12 +521,12 @@ export class GltfPBRMaterial extends BaseMaterial {
             specularBlock?.specularColorTexture ?? null,
             1,
         );
-        // P-07：transmissionTexture 的 R 通道做逐像素透射强度；extra.w 存硬切阈值 0.5（第一期）。
+        // P-06：透射纹理沿用独立的 UV 变换。
         writeUvTransformViews(
             views.uvTransmission,
             views.uvTransmissionExtra,
             transmissionBlock?.transmissionTexture ?? null,
-            0.5,
+            0,
         );
         // P-02：clearcoat 三纹理各自独立的 T·R·S；normal 槽的 scale 写入 clearcoat.z。
         writeUvTransformViews(
@@ -623,15 +622,19 @@ export class GltfPBRMaterial extends BaseMaterial {
      * P-03：裁剪 shader code 中未激活扩展纹理的采样块（//#ifTexture <slot> ... //#endif）。
      * 注释标记本身保留在 WGSL 中无副作用，块内引用未声明变量，必须删除。
      */
-    private _filterInactiveTextureBlocks(code: string): string {
-        const active = new Set(this._activeExtraTextureSlots ?? []);
+    private _filterInactiveTextureBlocks(
+        code: string,
+        materialType: E_materialTypeForBindGroup,
+    ): string {
+        const active = new Set<string>(this._activeExtraTextureSlots ?? []);
+        if (this.usesTransmissionBackdrop(materialType)) active.add('transmissionBackdrop');
         const lines = code.split('\n');
         const out: string[] = [];
         let skip = false;
         for (const line of lines) {
             const trimmed = line.trimStart();
             if (trimmed.startsWith('//#ifTexture ')) {
-                const slot = trimmed.slice('//#ifTexture '.length).trim() as T_GltfPbrTextureSlot;
+                const slot = trimmed.slice('//#ifTexture '.length).trim();
                 skip = !active.has(slot);
                 continue;
             }
@@ -649,11 +652,73 @@ export class GltfPBRMaterial extends BaseMaterial {
         materialType: E_materialTypeForBindGroup = E_materialTypeForBindGroup.opacityForward,
     ) {
         const bundle = super.composeShaderBundle(aliasName, materialType);
-        return { ...bundle, code: this._filterInactiveTextureBlocks(bundle.code) };
+        return { ...bundle, code: this._filterInactiveTextureBlocks(bundle.code, materialType) };
+    }
+
+    private usesTransmissionBackdrop(materialType: E_materialTypeForBindGroup): boolean {
+        return this.requiresTransmissionBackdrop && materialType === E_materialTypeForBindGroup.TT;
+    }
+
+    private get transmissionViewportBinding(): number {
+        return 14 + 2 * this._activeExtraTextureSlots.length;
+    }
+
+    private transmissionResources(uuid?: string) {
+        const backdrop = uuid ? this.scene.cameraManager?.getTransmissionBackdrop(uuid) : undefined;
+        return backdrop ?? this.scene.resourcesGPU.defaults.getTransmissionFallback();
+    }
+
+    override bindGroupLayoutOfTT(): GPUBindGroupLayout {
+        const type = E_materialTypeForBindGroup.TT;
+        if (!this.usesTransmissionBackdrop(type)) return super.bindGroupLayoutOfTT();
+        return (this.bindGroupLayout[type] ??= this.device.createBindGroupLayout({
+            label: `gltfPbr transmission ${this.ID}`,
+            entries: this.getEntriesOfBindGroupLayout(type),
+        }));
+    }
+
+    override getBindGroup(
+        materialType: E_materialTypeForBindGroup,
+        mergeID: string,
+        renderPassName: E_renderPassName,
+    ): GPUBindGroup {
+        if (!this.usesTransmissionBackdrop(materialType)) {
+            return super.getBindGroup(materialType, mergeID, renderPassName);
+        }
+        const { view } = this.transmissionResources(mergeID);
+        const cached = this.transmissionBindGroups.get(view);
+        const common = this.uniformPointerCommon.gpuBufferView;
+        const material = this.uniformPointer.gpuBufferView;
+        if (
+            cached &&
+            !this.Dynamic &&
+            this.sameBufferBinding(cached.common, common) &&
+            this.sameBufferBinding(cached.material, material)
+        ) {
+            return cached.group;
+        }
+        const group = this.device.createBindGroup({
+            layout: this.bindGroupLayoutOfTT(),
+            entries: this.getEntriesOfBindGroup(materialType, mergeID),
+        });
+        this.transmissionBindGroups.set(view, {
+            group,
+            common: { ...common },
+            material: { ...material },
+        });
+        return group;
+    }
+
+    private sameBufferBinding(previous: GPUBufferBinding, current: GPUBufferBinding): boolean {
+        return (
+            previous.buffer === current.buffer &&
+            previous.offset === current.offset &&
+            previous.size === current.size
+        );
     }
 
     getEntriesOfBindGroupLayout(
-        _materialType: E_materialTypeForBindGroup,
+        materialType: E_materialTypeForBindGroup,
     ): GPUBindGroupLayoutEntry[] {
         const entries: GPUBindGroupLayoutEntry[] = [
             {
@@ -680,16 +745,25 @@ export class GltfPBRMaterial extends BaseMaterial {
                 sampler: { type: this._samplerOf(slot).type },
             });
         }
-        entries.push({
-            binding: binding++,
-            visibility: GPUShaderStage.FRAGMENT,
-            texture: this._textureOf('baseColor').defaultTextureLayout(),
-        });
-        entries.push({
-            binding: binding++,
-            visibility: GPUShaderStage.FRAGMENT,
-            sampler: { type: this._samplerOf('baseColor').type },
-        });
+        if (this.usesTransmissionBackdrop(materialType)) {
+            entries.push(
+                {
+                    binding: 12,
+                    visibility: GPUShaderStage.FRAGMENT,
+                    texture: { sampleType: 'float' },
+                },
+                {
+                    binding: 13,
+                    visibility: GPUShaderStage.FRAGMENT,
+                    sampler: { type: 'filtering' },
+                },
+                {
+                    binding: this.transmissionViewportBinding,
+                    visibility: GPUShaderStage.FRAGMENT,
+                    buffer: { type: 'uniform', minBindingSize: 16 },
+                },
+            );
+        }
         const activeBindings = this._activeExtraBindings();
         for (const slot of this._activeExtraTextureSlots ?? []) {
             const b = activeBindings.get(slot)!;
@@ -708,10 +782,10 @@ export class GltfPBRMaterial extends BaseMaterial {
     }
 
     getEntriesOfBindGroup(
-        _materialType: E_materialTypeForBindGroup,
-        _uuid?: string,
-    ): T_uniformEntries[] {
-        const entries: T_uniformEntries[] = [
+        materialType: E_materialTypeForBindGroup,
+        uuid?: string,
+    ): GPUBindGroupEntry[] {
+        const entries: GPUBindGroupEntry[] = [
             { binding: 0, resource: this.uniformPointerCommon.gpuBufferView },
             { binding: 1, resource: this.uniformPointer.gpuBufferView },
         ];
@@ -723,12 +797,14 @@ export class GltfPBRMaterial extends BaseMaterial {
             });
             entries.push({ binding: binding++, resource: this._samplerOf(slot).sampler });
         }
-        const fallback = this._textureOf('baseColor');
-        const background: BaseTexture =
-            (this.scene as I_SceneWithTransmissionBackground).transmissionBackground ?? fallback;
-        const bgTexture = background.texture ?? fallback.texture;
-        entries.push({ binding: binding++, resource: bgTexture.createView() });
-        entries.push({ binding: binding++, resource: this._samplerOf('baseColor').sampler });
+        if (this.usesTransmissionBackdrop(materialType)) {
+            const { view, viewport } = this.transmissionResources(uuid);
+            entries.push(
+                { binding: 12, resource: view },
+                { binding: 13, resource: this.scene.resourcesGPU.defaults.getSampler('cube') },
+                { binding: this.transmissionViewportBinding, resource: { buffer: viewport } },
+            );
+        }
         const activeBindings = this._activeExtraBindings();
         for (const slot of this._activeExtraTextureSlots ?? []) {
             const b = activeBindings.get(slot)!;
@@ -741,7 +817,7 @@ export class GltfPBRMaterial extends BaseMaterial {
         return entries;
     }
 
-    getGroupAndBindingString(_materialType: E_materialTypeForBindGroup): string {
+    getGroupAndBindingString(materialType: E_materialTypeForBindGroup): string {
         let code = `
  @group(${this.bindGroupNumber}) @binding(0) var<uniform> u_common_base : st_material_base_info;
  @group(${this.bindGroupNumber}) @binding(1) var<uniform> u_gltfPbr_uniform : st_gltfPbr_Uniform;
@@ -751,9 +827,11 @@ export class GltfPBRMaterial extends BaseMaterial {
             code += ` @group(${this.bindGroupNumber}) @binding(${binding++}) var u_texture_${slot} : texture_2d<f32>;\n`;
             code += ` @group(${this.bindGroupNumber}) @binding(${binding++}) var u_sampler_${slot} : sampler;\n`;
         }
-        // 透射背景 12/13 常驻（无背景时用 baseColor 占位，少 1 个纹理，不参与 on-demand）。
-        code += ` @group(${this.bindGroupNumber}) @binding(12) var u_transmissionBackground : texture_2d<f32>;\n`;
-        code += ` @group(${this.bindGroupNumber}) @binding(13) var u_samplerTransmission : sampler;\n`;
+        if (this.usesTransmissionBackdrop(materialType)) {
+            code += ` @group(${this.bindGroupNumber}) @binding(12) var u_transmissionBackground : texture_2d<f32>;\n`;
+            code += ` @group(${this.bindGroupNumber}) @binding(13) var u_samplerTransmission : sampler;\n`;
+            code += ` @group(${this.bindGroupNumber}) @binding(${this.transmissionViewportBinding}) var<uniform> u_transmissionViewport : vec4f;\n`;
+        }
         // P-03 按需绑定：只声明 active 扩展纹理，binding 与 layout/bindGroup 共用映射。
         const activeBindings = this._activeExtraBindings();
         for (const slot of this._activeExtraTextureSlots ?? []) {

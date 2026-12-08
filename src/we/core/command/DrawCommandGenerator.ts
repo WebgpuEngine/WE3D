@@ -29,6 +29,7 @@ import {
     getColorAttachmentTargetsOfMSAAinfo,
 } from '../gbuffers/base';
 import { MD5 } from '../../reExport/md5';
+import { E_materialTypeForBindGroup } from '../material/base';
 import { PBRMaterial } from '../material/PBR/PBRMaterial';
 import { GltfPBRMaterial } from '../material/gltfPbr/GltfPBRMaterial';
 
@@ -579,18 +580,17 @@ export class DrawCommandGenerator {
             //如果没有指定targets,则使用默认的targets
             else if (values.system && values.render.fragment.targets == undefined) {
                 //获取camera CATs
-                if (this.MSAA) {
+                if (values.transparent && values.system.MSAA === undefined) {
+                    // The transparent pass draws to the resolved single-sample color.
+                    targets = getColorAttachmentTargetsOfBlend();
+                } else if (this.MSAA) {
                     if (values.system.MSAA != undefined) {
                         if (values.system.MSAA == 'MSAA')
                             targets = getColorAttachmentTargetsOfMSAA();
                         else targets = getColorAttachmentTargetsOfMSAAinfo();
                     } else throw new Error('MSAA渲染,需要在system中指定MSAA信息');
                 } else {
-                    if (values.transparent) {
-                        targets = getColorAttachmentTargetsOfBlend();
-                    } else {
-                        targets = getColorAttachmentTargetsOfForward();
-                    }
+                    targets = getColorAttachmentTargetsOfForward();
                 }
             } else {
                 throw new Error('fragment targets 为空或未设置DCG生成参数种的获取途径。');
@@ -682,8 +682,17 @@ export class DrawCommandGenerator {
                 depthStencilState = values.render.depthStencil;
             } else {
                 if (values.transparent) {
-                    //透明渲染，使用透明模板
-                    depthStencilState = this.scene.depthMode.depthStencilTT;
+                    const material = values.system?.material;
+                    // Full-coverage transmission has already composed its background.
+                    // Keep the nearest covered surface when one draw submits overlapping triangles.
+                    const writesTransmissionDepth =
+                        material?.type === E_materialTypeForBindGroup.TT &&
+                        material.owner instanceof GltfPBRMaterial &&
+                        material.owner.requiresTransmissionBackdrop &&
+                        material.owner.inputValues.description.alphaMode !== 'BLEND';
+                    depthStencilState = writesTransmissionDepth
+                        ? this.scene.depthMode.depthStencil
+                        : this.scene.depthMode.depthStencilTT;
                 } else {
                     //MSAA渲染，分成两种情况
                     if (this.MSAA) {

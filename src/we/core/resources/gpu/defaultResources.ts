@@ -31,6 +31,7 @@ export class DefaultResources {
 
     /** 3 个 preset sampler（linear / nearest / cube） */
     private readonly samplers: Map<string, GPUSampler> = new Map();
+    private transmissionFallback?: { view: GPUTextureView; viewport: GPUBuffer };
 
     constructor(device: GPUDevice) {
         this.device = device;
@@ -109,6 +110,18 @@ export class DefaultResources {
         return this.samplers.has(key);
     }
 
+    getTransmissionFallback(): { view: GPUTextureView; viewport: GPUBuffer } {
+        return (this.transmissionFallback ??= {
+            view: this.defaultGPUTexture.createView(),
+            // WebGPU zero-initializes the buffer. A zero viewport disables backdrop sampling.
+            viewport: this.device.createBuffer({
+                label: 'Unavailable transmission viewport',
+                size: 16,
+                usage: GPUBufferUsage.UNIFORM,
+            }),
+        });
+    }
+
     /** 全量清空：仅「退出」或「显式强制清空」调用 */
     clean(): void {
         // 纹理解放由 WE3D Texture 的 `_destroy()` 内部销毁底层 GPUTexture；
@@ -116,6 +129,8 @@ export class DefaultResources {
         disposeOf(this.defaultTexture);
         disposeOf(this.defaultCubeTexture);
         disposeOf(this.oneStorageMatrix);
+        this.transmissionFallback?.viewport.destroy();
+        this.transmissionFallback = undefined;
         // sampler 无 destroy()，仅清引用
         this.samplers.clear();
     }

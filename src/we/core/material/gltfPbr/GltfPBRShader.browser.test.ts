@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ShaderRegister } from '../../SHR/shaderRegister';
+import WGSL_TRANSMISSION from '../../shaders/function/brdf/lobe_transmission.wgsl?raw';
+import WGSL_SPECULAR from '../../shaders/function/brdf/lobe_specular.wgsl?raw';
 
 async function getDevice(): Promise<GPUDevice> {
     const adapter = await navigator.gpu.requestAdapter();
@@ -44,13 +46,21 @@ const V_GROUP2_DECL = `
 @group(2) @binding(33) var u_sampler_iridescence : sampler;
 @group(2) @binding(34) var u_texture_iridescenceThickness : texture_2d<f32>;
 @group(2) @binding(35) var u_sampler_iridescenceThickness : sampler;
+@group(2) @binding(36) var<uniform> u_transmissionViewport : vec4f;
 `;
 
-describe('S2-B2 · 新 glTF PBR FS 五渲染模式编译', () => {
-    it('forward / defer / Msaa / MsaaInfo / blend 全部可编译且无 error', async () => {
+describe('S2-B2 · glTF PBR FS 渲染模式编译', () => {
+    it('forward / defer / Msaa / MsaaInfo / blend / transmission 全部可编译且无 error', async () => {
         const device = await getDevice();
         const register = new ShaderRegister();
-        for (const mode of ['forward', 'defer', 'Msaa', 'MsaaInfo', 'blend'] as const) {
+        for (const mode of [
+            'forward',
+            'defer',
+            'Msaa',
+            'MsaaInfo',
+            'blend',
+            'transmission',
+        ] as const) {
             const code = V_GROUP2_DECL + register.getAliasShaderName(`material.gltfPbr.${mode}`);
             const module = device.createShaderModule({ code });
             const info = await module.getCompilationInfo();
@@ -59,6 +69,76 @@ describe('S2-B2 · 新 glTF PBR FS 五渲染模式编译', () => {
                 errors.map((m) => `${m.lineNum}:${m.message}`),
                 mode,
             ).toEqual([]);
+        }
+    });
+});
+
+describe('P-06 transmission math on WebGPU', () => {
+    it('projects viewport coordinates, selects LOD by IOR, and evaluates back lighting', async () => {
+        const device = await getDevice();
+        const result = device.createBuffer({
+            size: 48,
+            usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+        });
+        const readback = device.createBuffer({
+            size: 48,
+            usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+        });
+        try {
+            const module = device.createShaderModule({
+                code:
+                    WGSL_SPECULAR +
+                    WGSL_TRANSMISSION +
+                    /* wgsl */ `
+@group(0) @binding(0) var<storage, read_write> output: array<vec4f, 3>;
+@compute @workgroup_size(1) fn probe() {
+    let N = vec3f(0, 0, 1);
+    let viewport = vec4f(16, 8, 64, 32);
+    let fragment = vec2f(44.5, 20.5);
+    let clip = vec4f(0.5, 0.5, 0.5, 1);
+    output[0] = vec4f(gltfPbrTransmissionPixel(fragment, clip, viewport, false),
+        gltfPbrTransmissionPixel(fragment, clip, viewport, true));
+    output[1] = vec4f(
+        gltfPbrTransmissionLod(1280, 11, 0.0, gltfPbrTransmissionIorScale(1.5, false)),
+        gltfPbrTransmissionLod(1280, 11, 0.8, gltfPbrTransmissionIorScale(1.0, false)),
+        gltfPbrTransmissionLod(1280, 11, 0.5, gltfPbrTransmissionIorScale(1.25, false)),
+        gltfPbrTransmissionLod(1280, 11, 1.0, gltfPbrTransmissionIorScale(0.0, true)));
+    let back = gltfPbrPunctualTransmission(N, N, -N, 0.25, vec3f(0.04), vec3f(1)).r;
+    let front = gltfPbrPunctualTransmission(N, N, N, 0.25, vec3f(0.04), vec3f(1)).r;
+    let ray = gltfPbrTransmissionRay(N, N, 0.5, vec3f(1, 2, 3), 2.0 / 3.0);
+    output[2] = vec4f(back, front, ray.z, length(gltfPbrTransmissionRay(N, N, 0.0, vec3f(1, 2, 3), 2.0 / 3.0)));
+}
+`,
+            });
+            const pipeline = await device.createComputePipelineAsync({
+                layout: 'auto',
+                compute: { module, entryPoint: 'probe' },
+            });
+            const group = device.createBindGroup({
+                layout: pipeline.getBindGroupLayout(0),
+                entries: [{ binding: 0, resource: { buffer: result } }],
+            });
+            const encoder = device.createCommandEncoder();
+            const pass = encoder.beginComputePass();
+            pass.setPipeline(pipeline);
+            pass.setBindGroup(0, group);
+            pass.dispatchWorkgroups(1);
+            pass.end();
+            encoder.copyBufferToBuffer(result, 0, readback, 0, 48);
+            device.queue.submit([encoder.finish()]);
+            await readback.mapAsync(GPUMapMode.READ);
+            const data = new Float32Array(readback.getMappedRange()).slice();
+            readback.unmap();
+
+            expect(Array.from(data.slice(0, 6))).toEqual([44.5, 20.5, 64, 16, 0, 0]);
+            expect(data[6]).toBeCloseTo(Math.log2(1280) * 0.5 * 0.5, 5);
+            expect(data[7]).toBe(10);
+            expect(data[8]).toBeCloseTo(0.96 / (4 * Math.PI * 0.25 ** 2), 5);
+            expect(Array.from(data.slice(9))).toEqual([0, -1.5, 0]);
+        } finally {
+            readback.destroy();
+            result.destroy();
+            device.destroy();
         }
     });
 });

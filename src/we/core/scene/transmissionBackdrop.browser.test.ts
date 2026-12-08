@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CameraManager } from '../camera/cameraManager';
+import { BaseCamera } from '../camera/baseCamera';
 import { BaseDrawCommand, I_drawCallOption } from '../command/BaseDrawCommand';
 import { CopyCommandT2T } from '../command/copyCommandT2T';
 import { DrawCommand } from '../command/DrawCommand';
@@ -33,6 +34,11 @@ function createFixture(device: GPUDevice, mode: Scene['renderMode'] = 'forwardRe
     cameraManager.deferRender = mode === 'deferRender';
     const gbuffers = new GBuffers(cameraManager, device);
     cameraManager.GBufferManager = gbuffers;
+    const camera = Object.create(BaseCamera.prototype) as BaseCamera;
+    cameraManager.getCameraByUUID = (uuid) =>
+        cameraManager.list
+            ? CameraManager.prototype.getCameraByUUID.call(cameraManager, uuid)
+            : camera;
     const scene = {
         device,
         cameraManager,

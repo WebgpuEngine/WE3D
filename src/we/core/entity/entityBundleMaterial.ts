@@ -794,14 +794,6 @@ export abstract class EntityBundleMaterial extends BaseEntity {
         valueDC.label = 'TT mesh:' + this.Name || this.ID.toString();
         const dcTT: DrawCommand = generateDrawCommandAndTrack(this, valueDC);
         this.renderPassArray[E_renderPassName.transparent]!.push(dcTT);
-
-        // P-07：transmission 追加 forward DC 画不透明部分（logo），TT DC 画透射部分，互补 discard。
-        const dualPass = this._material as unknown as { needDualPassOfTransmission?: boolean };
-        if (dualPass.needDualPassOfTransmission === true) {
-            const dcOpaque = this.generateOpacityDC(sht) as DrawCommand;
-            dcOpaque.label = 'transmission-opaque mesh:' + (this.Name || this.ID.toString());
-            this.renderPassArray[E_renderPassName.forward]!.push(dcOpaque);
-        }
     }
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     // 动态更新顶点数据和索引数据

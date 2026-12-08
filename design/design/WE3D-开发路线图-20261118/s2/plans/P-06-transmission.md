@@ -62,7 +62,7 @@ C_out          = coverage * C_surface + (1 - coverage) * C_destination
 | 世界与屏幕空间 | 表面点和单位 N、V、L 用世界空间。IOR、粗糙度、权重无量纲。正厚度在模型空间定义，沿 O3 以模型矩阵前三列 xyz 长度构成 `modelScale`。WebGPU 帧缓冲 UV 的 Y 由 `0.5-0.5*ndc.y` 得到。若快照保存整张相机纹理，须把 NDC 先映射到相机 viewport，再除以快照尺寸。 |
 | 采样和权重 | 透射图存在时每片元 1 次，读 R。非色散背景每透射片元 1 次 `textureSampleLevel`，线性纹理间及 mip 间过滤，LOD 权重由 r/IOR 决定。GGX LUT 与镜面环境立方体沿用已有资源。直接 BTDF 按有效光源求值，无额外纹理采样。 |
 | 退化保护 | 厚度为零直接返回零位移。正厚度时仅在折射向量长度平方大于 `1e-12` 后归一化，否则回到表面采样。若出射点 `clip.w <= 1e-5`，改取当前片元的快照坐标。有效 UV 用 clamp-to-edge。直接光的 `L_mirror+V` 长度平方不大于 `1e-12` 时贡献取零。GGX 运算使用现有粗糙度/分母保护，保护只作用于直接 BRDF/BTDF 的计算，背景 LOD 保留精确零。 |
-| 流程与输出 | 相机完成不透明渲染和 MSAA resolve，延迟路径在合成回写后取源。按需复制一张线性快照并生成 mip，透明 pass 统一调度 alpha 与 transmission，透明输出只写 color、做深度测试，深度写入关闭。材质内完成合成后输出 coverage，最后统一 tone mapping。 |
+| 流程与输出 | 相机完成不透明渲染和 MSAA resolve，延迟路径在合成回写后取源。按需复制一张线性快照并生成 mip，透明 pass 统一调度 alpha 与 transmission。透射材质的 OPAQUE 与 MASK 保留片元写深度，BLEND 执行深度测试和覆盖率混合。材质内完成合成后输出 coverage，最后统一 tone mapping。 |
 
 ## 3. GLSL → WGSL 逐块对照
 
@@ -155,3 +155,17 @@ P-06 的材质接入从 T3 开始，前置的相机快照资源和 copy/mip 调�
 3. **实现链路**。先收拢 parser 和 textureInfo 契约，其次接快照 binding 与动态裁剪。然后在 FS 实现连续透射、薄面投影、显式 mip、tint 和介电/金属合成，添加直接光 BTDF，最后移除 0.5 双通道及示例静态纹理注入。渲染入口检查 forward、MSAA resolve、transparent，defer 按透明方案的回写前置条件验证。
 4. **验证矩阵**。在开发示例中以单变量检查 t=0、0.49、0.5、0.51、1，线性贴图 R=0、0.5、1，`factor=0.8,R=0.5 → t=0.4`。用有色 baseColor 和已知背景验证透射乘积，`metallic=1` 验证 BTDF 为零，MASK/BLEND 验证覆盖率。用实景移动不透明物体验证同帧快照，用单灯验证直接光 BTDF，使用 P-07/P-08 的组合数据检验 IOR=1/1.5/兼容模式和非零厚度。
 5. **人工验收和 GPU 门禁**。先运行 `npm run test:browser` 并跑现有真实 GPU e2e。由用户在 `examples/gltfPbr/extensions/ext_transmission.html` 核对左球覆盖、右球保留镜面和发光、棋格清晰/模糊区域以及无额外薄面位移。人工明确复核通过后，才能建对应 `e2e-cases/gltfPbr/ext_transmission.html` 与局部 GPU 基线。增加用例后运行 `npm run e2e-index`。最终 `npm run ci` 全绿才可提交，受影响的既有基线仅按仓库规则局部更新。
+
+## 7. 实现与验证记录
+
+部件通道、深度策略、后续 mesh 的遮挡及硬编码核对见 [P-06 渲染通道与深度行为记录](../../transparent/P-06-渲染通道与深度行为记录.md)。
+
+| 环节 | 代码与验证 |
+| --- | --- |
+| 材质输入 | parser 将透射图归一化为线性 R 的 `TextureRef`，保留采样器与 T·R·S 的 UV 覆盖。缺图时以 1 调制 factor。浏览器在真实材质中写入 R=0/125/128/130/255，读回线性颜色验证 0.5 两侧连续，`factor=0.8, R=128/255` 与两端点的插值一致。 |
+| 快照输入 | TT 按相机 UUID 从 T1/T2 取得本帧快照和 viewport uniform。每个快照的 viewport buffer 与对应纹理一起创建、更新与销毁。材质按快照 view 缓存 bind group，uniform buffer 地址改动时重建。场景复用默认纹理和零 viewport 处理快照未就绪。MSAA 场景的 TT 管线使用 resolve 后的单采样颜色与深度测试。 |
+| 覆盖率和光照 | 材质使用 `COLOR_0` 的 RGB 和可选 A，VEC3 的 A 为 1。Forward 和 MSAA 的 GPU 读回验证 MASK、BLEND、发光、金属分支、单盏背光的 BTDF，以及移动不透明背板后当帧的背景更新。WGSL 数值探针分别验证 viewport 投影、IOR 与 mip、零厚度和模型缩放、法向背照的 GGX BTDF 值。 |
+| 官方资产 | `CompareTransmission.glb` 的左球由 alpha 图决定覆盖率，右球的 `OPAQUE + t=1` 走介电背景 BTDF。示例移除了旧的静态纹理注入与外加的全屏棋盘，只绘制 GLB 内嵌的 `Checker` 背板。右球采样相机绘制的棋格，并保留球缘反射。1280×720 的相机快照有 11 级 mip，与 §5.3 的 LOD 上限 10 一致。该观察记录供人工复核使用。 |
+| 重叠表面 | 右球发光标记来自 `emissiveTexture=3`。旧 TT 深度状态使远层三角形可在同一 draw 内覆盖近层的发光。OPAQUE、MASK 透射 draw 现在使用可写的深度状态，在有覆盖的像素保留最近表面的着色。Forward 和 MSAA 浏览器测试构造同一 draw 内先近后远的重叠三角形，分别校验 OPAQUE、MASK 和 BLEND 的线性像素值。 |
+
+直接灯的点光和聚光衰减使用出射点，阴影可见度沿用表面点的一次采样。厚度已按实例模型矩阵列长度计算出射位移，并以实际路径长调用既有体积衰减函数。体积衰减上限与厚度纹理留在 P-08 复核范围内。用户对官方示例的逐项人工复核待确认。

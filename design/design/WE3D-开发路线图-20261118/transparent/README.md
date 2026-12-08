@@ -19,11 +19,13 @@
 
 ## 1. 三条路径定义（冻结分类口径）
 
+P-06 实现后的部件通道、深度策略和对后续 mesh 的影响见 [P-06 渲染通道与深度行为记录](P-06-渲染通道与深度行为记录.md)。
+
 | 路径 | 判定条件 | pass / attachment | blend / depth | 排序 | 背景来源 | defer 行为 |
 | --- | --- | --- | --- | --- | --- | --- |
-| **A 不透明** | `alphaMode=OPAQUE` / `MASK` | `forward` / `defer` GBuffer pass，`[color,id,normal,pbr]` 4 target | 无 blend；depth write **on**；MASK 先 discard | 不需要 | — | GBuffer 写几何，全屏 pass 做光照 |
+| **A 不透明** | `alphaMode=OPAQUE` / `MASK`，且透射 factor 为 0 或缺席 | `forward` / `defer` GBuffer pass，`[color,id,normal,pbr]` 4 target | 无 blend；depth write **on**；MASK 先 discard | 不需要 | — | GBuffer 写几何，全屏 pass 做光照 |
 | **B alpha 透明（coverage）** | `alphaMode=BLEND`，无透射 | `transparent` pass，只写 `color` 1 target | 直 alpha over；depth write **off** | 与 C 共队列，按距离远→近 | 不采样背景 | 永远 forward 叠加，不进 GBuffer |
-| **C 物理透明（BTDF）** | `transmissionFactor > 0`（含 `ior` eta / `volume` 衰减） | 同一个 `transparent` pass，只写 `color` | 沿用 blend 输出；depth write **off** | 与 B 共队列，同一距离序 | **transparent 前一次性 copy 的共享 snapshot**（defer 合成后的 color，所有 C 物体共用） | 永远 forward 叠加；背景取共享 snapshot |
+| **C 物理透明（BTDF）** | `transmissionFactor > 0`（含 `ior` eta / `volume` 衰减） | 同一个 `transparent` pass，颜色 target 为 `color` | OPAQUE/MASK 保留片元 depth write **on**，coverage=1；BLEND depth write **off**，按 coverage 混合 | 与 B 共队列，同一距离序 | **transparent 前一次性 copy 的共享 snapshot**（defer 合成后的 color，所有 C 物体共用） | 永远 forward 着色；背景取共享 snapshot |
 
 **语义边界**（沿用 `rfc-04 §5.1:209`）：`alphaMode` 只描述 alpha coverage，`KHR_materials_transmission` 是光学透射，**不复用 `BLEND` 表达**；但二者在渲染通道层面共用 `RC[transparent]` 与同一距离排序，不新增 pass 类别、不引入 A-Buffer。
 
@@ -156,7 +158,7 @@ RenderManager.render()
 
 - **精确插入点**。在 `renderTransParentDC()` 的相机循环内，透明列表非空后、`beginRenderPass` 前编码。扫描该相机的透明 draw，由 gltfPbr 材质明确暴露是否需要透射背景，例如材质已经就绪且 `transmissionFactor>0`。纯 alpha 相机本帧为 **0 次 copy、0 个 mip pass**。同一相机的任意数量透射 draw **共用 1 次 copy**。场景中的环境只有实际写入相机颜色才会出现在快照里，单独存在的 IBL 立方体负责材质表面照明与镜面反射。 [renderManager.ts](../../../../src/we/core/scene/renderManager.ts#L333) · [透明相机循环](../../../../src/we/core/scene/renderManager.ts#L496)
 - **各入口的源**。`cameraManager.getGBufferTextureByUUID(uuid, E_GBufferNames.color)` 返回单采样 `forward.GBuffer.color`，已经带 `COPY_SRC`。forward 直接取得该结果，MSAA 取得 resolve 目的纹理，defer 取得全屏合成后写回的结果。当前 defer 回写只在默认相机的分支建立。P-06 对 forward/MSAA 和已确认合成回写的 defer 相机接入透射。其他 defer 相机须先在 S5 补齐各自回写，再纳入支持矩阵。 [color 定义](../../../../src/we/core/gbuffers/base.ts#L73) · [MSAA resolve](../../../../src/we/core/scene/renderManager.ts#L454) · [defer 写回](../../../../src/we/core/camera/DeferDrawCommandGenerator.ts#L255)
-- **清屏和深度**。`renderForwaredDC()` 会跳过空队列。`autoChangeRPDloadOP()` 按通道计次，初次调用会将附件设置为 `clear`。透射分支需依据同帧同相机的实际写入状态区分颜色和深度。有效附件直接 `load`。只有透明物体、或者缺少本帧附件写入时，在 copy 前以设备现有的背景色和深度清除值初始化缺少的附件，再让透明 pass 加载。缺失 defer 合成的相机走下文的无背景回退。透明绘制沿用深度测试并关闭深度写入。 [空队列跳过](../../../../src/we/core/scene/renderManager.ts#L400) · [loadOp 管理](../../../../src/we/core/scene/renderManager.ts#L622) · [相机清除值](../../../../src/we/core/gbuffers/GBuffers.ts#L146)
+- **清屏和深度**。`renderForwaredDC()` 会跳过空队列。`autoChangeRPDloadOP()` 按通道计次，初次调用会将附件设置为 `clear`。透射分支需依据同帧同相机的实际写入状态区分颜色和深度。有效附件直接 `load`。只有透明物体、或者缺少本帧附件写入时，在 copy 前以设备现有的背景色和深度清除值初始化缺少的附件，再让透明 pass 加载。缺失 defer 合成的相机走下文的无背景回退。glTF 的 OPAQUE 透射片元和通过 MASK 阈值的透射片元执行深度测试并写深度。alpha BLEND 沿用普通透明深度状态。 [空队列跳过](../../../../src/we/core/scene/renderManager.ts#L400) · [loadOp 管理](../../../../src/we/core/scene/renderManager.ts#L622) · [相机清除值](../../../../src/we/core/gbuffers/GBuffers.ts#L146)
 
 ### 快照纹理、mip 和生命周期
 

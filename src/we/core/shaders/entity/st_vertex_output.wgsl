@@ -15,5 +15,7 @@ struct st_vertex_output {
     @location(5) cubeVecUV : vec3f,
     // S2-C5 · glTF TANGENT（VEC4，w=bitangent 符号）；缺席资产为 vec4f(0)，FS 回退几何 TBN。
     @location(6) tangent : vec4f,
+    @location(7) @interpolate(flat) modelScale : vec3f,
+    @location(8) colorAlpha : f32,
 };
 //end :part.st_vertexOutput.vs.wgsl

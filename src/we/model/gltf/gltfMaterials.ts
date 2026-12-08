@@ -8,6 +8,7 @@ import { I_TextureForPBR, IV_PBRMaterial, PBRMaterial } from '../../core/materia
 import { GltfPBRMaterial } from '../../core/material/gltfPbr/GltfPBRMaterial';
 import { parseGltfMaterial } from './gltfMaterialParser';
 import type { GLTFModel } from './gltf';
+import type { I_GltfTextureRef } from './gltfMaterialTypes';
 
 /**
  * 第 3 期巨型文件拆分（C7）：GLTFModel 的材质初始化。
@@ -71,7 +72,7 @@ export async function initMaterials(scope: GLTFModel) {
                       }
                     | undefined;
                 const transmissionBlock = description.extensions['KHR_materials_transmission'] as
-                    { transmissionTexture?: { index: number } | null } | undefined;
+                    { transmissionTexture?: I_GltfTextureRef | null } | undefined;
                 const clearcoatBlock = description.extensions['KHR_materials_clearcoat'] as
                     | {
                           clearcoatTexture?: { index: number } | null;
@@ -113,9 +114,11 @@ export async function initMaterials(scope: GLTFModel) {
                         specularBlock?.specularColorTexture ?? null,
                         'rgba8unorm-srgb',
                     ),
-                    // P-07：transmissionTexture 的 R 通道为线性透射强度。
+                    // P-06: Missing image uses the neutral transmission multiplier.
                     transmission: await loadTexture(
-                        transmissionBlock?.transmissionTexture ?? null,
+                        transmissionBlock?.transmissionTexture?.sourceStatus === 'ok'
+                            ? transmissionBlock.transmissionTexture
+                            : null,
                         'rgba8unorm',
                     ),
                     // P-02：clearcoat 三张纹理均为线性空间（R / G / 切线空间 RGB）。

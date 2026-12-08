@@ -139,6 +139,19 @@ export class GltfMaterialParser {
             );
             this.normalizeAnisotropyTexture(material, input.gltf, description, featureIds, report);
             this.normalizeSpecularTextures(material, input.gltf, description, featureIds, report);
+            const transmission = description.extensions['KHR_materials_transmission'] as
+                { transmissionTexture?: unknown } | undefined;
+            if (transmission?.transmissionTexture != null) {
+                const ref = this.parseTextureRef(
+                    transmission.transmissionTexture,
+                    input.gltf,
+                    'r-linear',
+                    'linear',
+                    report,
+                );
+                transmission.transmissionTexture = ref;
+                if (ref) this.trackTextureFeatures(ref, featureIds);
+            }
             this.normalizeClearcoatTextures(material, input.gltf, description, featureIds, report);
             this.normalizeSheenTextures(material, input.gltf, description, featureIds, report);
             this.normalizeIridescenceTextures(

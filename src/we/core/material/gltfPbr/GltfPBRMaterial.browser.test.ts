@@ -78,7 +78,7 @@ describe('S2-B3 · GltfPBRMaterial 规范化描述 → group(2) uniform', () => 
         transmissive.extensions['KHR_materials_transmission'] = { transmissionFactor: 1 };
         const transmissiveMaterial = new GltfPBRMaterial({ description: transmissive });
         expect(transmissiveMaterial.getTransparent()).toBe(true);
-        expect(transmissiveMaterial.needDualPassOfTransmission).toBe(true); // P-07：追加 forward DC 画 logo
+        expect(transmissiveMaterial.requiresTransmissionBackdrop).toBe(true);
 
         const opaque = createDefaultGltfMaterialDescription();
         expect(new GltfPBRMaterial({ description: opaque }).getTransparent()).toBe(false);
