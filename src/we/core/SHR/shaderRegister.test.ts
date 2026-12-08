@@ -191,13 +191,16 @@ describe('ShaderRegister shader 合成', () => {
             expect(code).toContain('specularIor');
         });
 
-        it('anisotropy 切线基按 P-05A：着色法线参与旋转、几何法线叉乘 Ba，并补齐各向异性 V', () => {
+        it('anisotropy 切线基：O3 主体 + 无绝对阈值退化保护', () => {
             const code = WGSL_Include['function/brdf/lobe_anisotropy.wgsl'];
             expect(code).toContain('dpdx(normalUv)');
+            expect(code).not.toContain('length(st1) <= 1e-2');
+            expect(code).not.toContain('length(st2) <= 1e-2');
             expect(code).toContain('select(rawT, -rawT, det < 0.0)');
-            expect(code).not.toContain('smoothstep(0.0, 1.0, wY / max(wX + wY, 1e-6))');
+            expect(code).toContain('normalize(vertexTangent.xyz)');
+            expect(code).toContain('frontFacing');
             expect(code).toContain('mat3x3f(t, b, n) * normalize(vec3f(dir, 0.0))');
-            expect(code).toContain('let ba = normalize(cross(ng, ta))');
+            expect(code).toContain('let ba = cross(ng, ta)');
             expect(code).toContain('fn gltfPbrAnisoV');
         });
 

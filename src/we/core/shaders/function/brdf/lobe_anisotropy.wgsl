@@ -138,10 +138,12 @@ fn gltfPbrAnisoDirection(direction : vec2f, rotation : f32) -> vec2f {
     return vec2f(c * direction.x - s * direction.y, s * direction.x + c * direction.y);
 }
 
-// P-05A：方案 B 主体 + 两处根因修复（见 design/.../P-05A-anisotropy-frame-versions.md）。
-// ① 退化区回退到未乘 det 的 UV 切线（保留 det 符号），不再用世界轴投影替代；
-// ② t 已含 sign(det)，副切线不再乘 handedness，避免手性重复抵消。
-// O3 material_info.glsl:421-422：Ta = mat3(t,b,n)*normalize(vec3(dir,0))，Ba = cross(ng,Ta)。
+// 基于 O3 glTF-Sample-Renderer 1.1.0，保留官方主体：顶点 TANGENT 优先、
+// 背面翻转切平面基、mat3(t,b,n)*dir 得 Ta、Ba = cross(ng,Ta)。
+// 有意偏离：去掉 O3 的 length(st)<=1e-2 绝对阈值分量替换——该阈值在本项目
+// scale=[6,2] UV 与常用视距内触发，导致近距离方向翻转（竖↔横）与离散跳变。
+// 改用 sign(det)*rawT 定向（等价 O3 的 rawT/det 归一化方向，无距离相关跳变）。
+// n 为法线贴图扰动后的着色法线（由调用方传入），ng 为几何法线。
 fn gltfPbrAnisoFrame(
     shadingNormal : vec3f,
     geometricNormal : vec3f,
@@ -149,33 +151,42 @@ fn gltfPbrAnisoFrame(
     normalUv : vec2f,
     vertexTangent : vec4f,
     direction : vec2f,
-    rotation : f32) -> mat3x3f
+    rotation : f32,
+    frontFacing : bool) -> mat3x3f
 {
     let n = normalize(shadingNormal);
-    let ng = normalize(geometricNormal);
+    var ng = normalize(geometricNormal);
 
-    let q1 = dpdx(worldPosition);
-    let q2 = dpdy(worldPosition);
     let st1 = dpdx(normalUv);
     let st2 = dpdy(normalUv);
+    let q1 = dpdx(worldPosition);
+    let q2 = dpdy(worldPosition);
     let det = st1.x * st2.y - st2.x * st1.y;
+    let rawT = st2.y * q1 - st1.y * q2;
 
-    let rawT = q1 * st2.y - q2 * st1.y;
-    // O3 原式 t_ = rawT / det，归一化后方向 = sign(det)*normalize(rawT)。
-    // 直接按 det 符号定向，避免 det*rawT 在近距离幅值塌缩触发 1e-8 阈值、
-    // 进而落到零顶点 TANGENT（本资产无 TANGENT）产生 NaN 高亮。
-    var t = select(rawT, -rawT, det < 0.0);
-    if (dot(t, t) < 1e-16) {
-        t = vertexTangent.xyz - ng * dot(ng, vertexTangent.xyz);
+    var t : vec3f;
+    var b : vec3f;
+    if (dot(vertexTangent.xyz, vertexTangent.xyz) > 1e-8) {
+        // O3 HAS_TANGENT_VEC4：直接用顶点 TBN；bitangent 手性由 w 决定
+        t = normalize(vertexTangent.xyz);
+        b = normalize(cross(ng, t) * select(1.0, -1.0, vertexTangent.w < 0.0));
+    } else {
+        // 无 TANGENT：sign(det)*rawT 等价 O3 的 rawT/det 归一化方向，幅值不塌缩
+        t = select(rawT, -rawT, det < 0.0);
+        t = normalize(t - ng * dot(ng, t));
+        b = cross(ng, t);
     }
-    t = normalize(t - ng * dot(ng, t));
 
-    // t 已含 sign(det)：副切线直接与 t 叉乘；再乘 handedness 会 sign²=1 抵消手性。
-    let b = cross(ng, t);
+    // O3 背面翻转整个切平面基
+    if (!frontFacing) {
+        t = -t;
+        b = -b;
+        ng = -ng;
+    }
 
     let dir = gltfPbrAnisoDirection(direction, rotation);
     let ta = mat3x3f(t, b, n) * normalize(vec3f(dir, 0.0));
-    let ba = normalize(cross(ng, ta));
+    let ba = cross(ng, ta);
     return mat3x3f(ta, ba, n);
 }
 

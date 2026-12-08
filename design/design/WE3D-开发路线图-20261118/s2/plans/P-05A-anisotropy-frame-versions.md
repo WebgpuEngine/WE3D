@@ -1,6 +1,6 @@
 # P-05A · anisotropy frame 三版本对照与球面反射扭曲根因定位
 
-> 状态：**根因已定位（2026-12-08），修复方案待用户浏览器复核**。
+> 状态：**根因已定位，官方对齐 + 阈值修正版待 e2e/CI 验证**（2026-12-08）。
 > 来源：`P-05-anisotropy.md` §11 D-2「方案 B」复核未通过后的独立调查。
 > 本文只记录 frame 切线基版本差异与根因，不改 P-05 的执行结论；修复完成后回填验收结果。
 > 对照资产：`CompareAnisotropy.glb`；诊断期间 IBL 曾用 `pine_attic_2k` → `gltfOfficial/Cannon_Exterior` → `sky`（见 §5）。
@@ -178,3 +178,22 @@ return mat3x3f(ta, ba, n);
 - [ ] 端面各向异性方向（`spiral` 放射纹 / `grooved` 同心环）与官方截图一致，且无跳舞抖动。
 - [ ] 左右半球高光方向一致（手性修复验证）。
 - [ ] 复核通过后决定是否回退 IBL 到 `pine_attic_2k`，并更新 P-05 §11 收口状态。
+
+---
+
+## 7. 版本变化时间线（2026-12-08 全程）
+
+| # | frame 版本 | 关键改动 | 用户复核现象 |
+| --- | --- | --- | --- |
+| 0 | P-05 §11 方案 B（起点） | UV 导数 + 世界轴连续混合退化保护，`det*rawT`，handedness | 球面反射扭曲 |
+| 1 | 关闭各向异性开关 | `__DEBUG__` 强制 `V_BIT_ANISOTROPY=false` | 两侧球面都正常 → 锁定各向异性路径 |
+| 2 | 关闭法线贴图开关 | `__DEBUG__` 强制 `V_BIT_NORMAL_TEXTURE=false` | 随后恢复；确认法线贴图链路正常 |
+| 3 | IBL 换 Cannon_Exterior / sky | 排除环境反射内容干扰 | 屋顶斜、IBL 本身非扭曲源 |
+| 4 | e5a4a78 跳舞版 frame | `getTBN_ForNormalMap` + 原始 UV，无世界轴投影 | **球面扭曲消失**；极点仍有抖动 |
+| 5 | 7f191ca 最早版 frame | 固定世界轴 + `abs(n.y)>0.9` 硬切换 | 端面跳舞最强、球面不如跳舞版 |
+| 6 | P-05A 初版修复 | `det*rawT` + `1e-8` 回退，去重复 handedness | **近距离高亮失真、远距离正确** |
+| 7 | P-05A 修正版 | `select(rawT,-rawT,det<0)` + `1e-16` 回退 | 提交于 `746b744`；远距离与官方版一致 |
+| 8 | 严格对齐官方 O3 | 顶点 TANGENT 优先、UV 除法公式、`length(st)<=1e-2` 分量替换、背面翻转 | 远距离同 #7；**近距离方向竖↔横反转，有明确 camera 切换距离** |
+| 9 | 官方主体 + 阈值修正（当前） | 删 `length(st)<=1e-2` 替换；保留 TANGENT 优先/背面翻转/`Ba=cross(ng,ta)`；无 TANGENT 走 `sign(det)*rawT` | 待 e2e/CI 验证 |
+
+**结论**：官方 `length(st)<=1e-2` 绝对阈值在 `scale=[6,2]` UV 与常用视距内触发，是近距离方向翻转与离散跳变的直接原因；本项目以 `sign(det)*rawT` 定向替代，避免距离相关跳变，同时保留官方其余主体。详见 P-05B §3.1。

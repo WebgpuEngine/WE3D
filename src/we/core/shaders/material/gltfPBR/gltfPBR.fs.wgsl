@@ -222,7 +222,8 @@ fn gltfPbrLight(
     sheenRoughness : f32,
     iridescenceFactor : f32,
     iridescenceThickness : f32,
-    applyTransmission : bool) -> vec4f
+    applyTransmission : bool,
+    frontFacing : bool) -> vec4f
 {
     let pbr = u_gltfPbr_uniform;
     let wo = normalize(defaultCameraPosition - worldPosition);
@@ -281,7 +282,7 @@ fn gltfPbrLight(
     if (gltfPbrHasFeature(V_BIT_ANISOTROPY)) {
         tbn = gltfPbrAnisoFrame(
             normal, geometricNormal, worldPosition, normalUv, vertexTangent,
-            anisotropyDir, pbr.anisotropy.y);
+            anisotropyDir, pbr.anisotropy.y, frontFacing);
         anisoAlphas = gltfPbrAnisoAlphas(roughness, anisotropyStrength);
     }
 
@@ -759,7 +760,7 @@ fn gltfPbrLight(
                 fsInput.worldPosition, normal, geometricNormal, normalUv, fsInput.tangent, anisotropyDir, anisotropyStrength,
                 albedo, metallic, roughness, ao, materialColor, emissiveRGB, emissiveIntensity,
                 specularA, specularColorTex, transmissionTex, ccFactor, ccRoughness, ccNormal,
-                sheenColor, sheenRoughness, iridescenceFactor, iridescenceThickness, false);
+                sheenColor, sheenRoughness, iridescenceFactor, iridescenceThickness, false, frontFacing);
         } else {
             materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);
         }
@@ -771,7 +772,7 @@ fn gltfPbrLight(
                 fsInput.worldPosition, normal, geometricNormal, normalUv, fsInput.tangent, anisotropyDir, anisotropyStrength,
                 albedo, metallic, roughness, ao, materialColor, emissiveRGB, emissiveIntensity,
                 specularA, specularColorTex, transmissionTex, ccFactor, ccRoughness, ccNormal,
-                sheenColor, sheenRoughness, iridescenceFactor, iridescenceThickness, true);
+                sheenColor, sheenRoughness, iridescenceFactor, iridescenceThickness, true, frontFacing);
         } else {
             materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);
         }
