@@ -5,6 +5,7 @@
 > 基线：`HEAD 9e4e798` —— Phase 0A / 0B / 1 / 2 / 3 / 3B 全部完成，`npm run ci` 76/76 全绿，工作区干净。
 > 上位文档：`design/gltf/gltfTransform/gltf-transform-migration.md` §七 Phase 4（:557-560）、§六 R3 / R6 / R7 / R10（:492,495,496,499）、§八 决策 3 / 4 / 5；`design/gltf/gltfTransform/gltf-extension-dependency.md`。
 > 性质：本文件是**方案**，不是执行记录；每一项都需单独立项、单独 commit。
+> **阶段编号映射（2026-12-07 二次重排）**：正文及关联 BOL 规划中保留的 2026-11-30 阶段编号（S4/S5/S7 等）按 `design/design/WE3D-开发路线图-20261118/README.md` 的「编号映射」解释；实施顺序以路线图总 README 为准，不回写本历史规划。
 
 ---
 

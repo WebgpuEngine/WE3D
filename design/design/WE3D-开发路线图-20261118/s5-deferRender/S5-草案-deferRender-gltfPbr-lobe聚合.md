@@ -1,8 +1,9 @@
-# S3 草案 · deferRender 聚合 gltfPbr lobe（方向指引）
+# S5 草案 · deferRender 兼容补齐 gltfPbr lobe（方向指引）
 
-> **状态**：草案（2026-12-07）；只定方向，不是实施细则。
-> **目标**：让 `deferRender` 成为**不透明 gltfPbr 的 lobe 聚合终点**：几何 pass 只写 GBuffer，defer 全屏 pass 按 `featureMask` 统一计算 IBL + punctual 的各 lobe。
-> **依据**：`./README.md`、`../gbuffer/README.md`、`../transparent/README.md`；lobe 层序参考 glTF-Sample-Renderer 1.1.0 `pbr.frag`。
+> **状态**：草案（2026-12-07 二次重排）；只定方向，不是实施细则。
+> **定位**：deferRender 不再承担定义 lobe 语义的职责；S2 forward + S3 Clustered Forward + S4 透明链完成后，本阶段只做「已有 defer 路径与已验证语义等价」。
+> **目标**：让 defer 全屏光照 pass 按 `featureMask` 统一计算 IBL + punctual 的各 lobe，并与 S2/S3 的 forward / forward+ 结果 parity。
+> **依据**：`./README.md`、`../gbuffer/README.md`、`../transparent/README.md`、`../s3-clustered-forward/README.md`；lobe 层序参考 glTF-Sample-Renderer 1.1.0 `pbr.frag`。
 
 ---
 
@@ -18,7 +19,7 @@
 | --- | --- |
 | base diffuse/specular、metal/dielectric、ior/specular、iridescence、anisotropy、clearcoat、sheen、emissive、unlit 早退 | transmission、volume |
 
-- transmission / volume 第一版继续走透明 forward 叠加链；`volume` 是否作为透射附属由 S3 前规范裁决。
+- transmission / volume 第一版继续走透明 forward 叠加链；`volume` 是否作为透射附属由 S4 透明阶段裁决，S5 前必须定稿。
 - 这不是照搬 glTF-Sample-Renderer 的 defer（官方无 defer）；只借鉴它的 **lobe 求值顺序与组合公式**。
 
 ## 3. 聚合契约（方向级）
@@ -46,7 +47,7 @@ final = emissive * (1 - clearcoatFactor * clearcoatFresnel) + final
 
 ## 5. 本阶段不做
 
-- 不在本草案定槽位、位宽、精度或 binding 编号；以 GBuffer 方案 §5 与 S3 后续方案为准。
+- 不在本草案定槽位、位宽、精度或 binding 编号；以 GBuffer 方案 §5 与 S5 后续工作方案为准。
 - 不改 S1 冻结的 `materialKind` 3bit 语义。
 - 不新建未经用户人工复核 `examples/gltfPbr/` 的 gltfPbr e2e 用例 / 基线。
 

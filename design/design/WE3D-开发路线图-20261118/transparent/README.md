@@ -1,19 +1,19 @@
 # gltfPbr 透明 / 透射方案（唯一入口）
 
-> **状态**：S2 定契约 / P-06 前置 / S4 帧预算；2026-12-07 改为对齐 O3 `glTF-Sample-Renderer` 的「单次共享透射背景」路线（删除逐物体 copy / pass 切分设定）。
+> **状态**：S4 透明独立补齐的主题方案；2026-12-07 改为对齐 O3 `glTF-Sample-Renderer` 的「单次共享透射背景」路线（删除逐物体 copy / pass 切分设定）。
 > **本文件已合并**：此前三路径、透射链路、架构增补、缺陷补充中所有透明、透射、volume 相关文档。旧分散文件已删除，**任何引用请只指向本文件**。
-> **关联**：`../s2/S2-工作方案.md`、`../s3/README.md`、`../gbuffer/README.md`（不透明 / defer 交接面）、`../s1/rfc-04-extensions-and-alpha.md` §5、`./abuffer-oit-plan.md`。
-> **阅读顺序**：路线图总 README → S2 工作方案 → 本文件 → GBuffer 方案 → S3 README。
+> **关联**：`../s2/S2-工作方案.md`、`../s3-clustered-forward/README.md`、`../s4-transparent/README.md`、`../s5-deferRender/README.md`、`../gbuffer/README.md`（S5 defer 兼容投影）、`../s1/rfc-04-extensions-and-alpha.md` §5、`./abuffer-oit-plan.md`。
+> **阅读顺序**：路线图总 README → S2 工作方案 → S3 Clustered Forward → 本文件 / S4 README → S5 defer 兼容 README → GBuffer 方案。
 
 ---
 
 ## 0. 范围与阶段口径
 
-- 本文件管 **alpha 透明（coverage）** 与 **物理透明（BTDF / transmission / ior / volume）**；不透明 GBuffer 与 defer lobe 聚合由 `../gbuffer/README.md` 管。
-- S2：冻结三路径表、U 决策、H 硬约束、T1–T2 前置项。
-- P-06 / P-07 / P-08：消费 T1–T2，落地 transmission / ior 透明语义 / volume。
-- S3（deferRender 主线）：只改变背景来源——transparent 开始时 `gbuffers.color` 已是 defer 合成后的不透明结果；共享 backdrop 的 copy 时机仍在 transparent 之前。
-- S4（原 S3）：评估每帧一次共享 backdrop copy 的帧预算；路线依据见 §2.1。
+- 本文件管 **alpha 透明（coverage）** 与 **物理透明（BTDF / transmission / ior / volume）**；不透明 GBuffer 与 defer lobe 兼容投影由 `../gbuffer/README.md` 管。
+- S2：先在 forward 路径冻结全 lobe 语义与三路径表，并作为后续路径的语义基准。
+- S3：Clustered Forward 主路径；提供稳定、正确且可度量的不透明背景。
+- S4：本阶段实施三路径、共享 snapshot、transmission / ior 透明语义 / volume；T1–T5 与人工复核、局部 GPU 基线一起收口。
+- S5：defer 兼容补齐只改变背景来源——defer 开启时 transparent 开始时 `gbuffers.color` 已是 defer 合成后的不透明结果；共享 backdrop 的 copy 时机仍在 transparent 之前，须复核 H7。
 
 ---
 
@@ -92,7 +92,7 @@ U2 / U3 使 pass 数与物理透明物体数量无关：每帧只 copy 一次、
 | H4 | transparent 保持单次 `beginRenderPass` / `end()`，`loadOp='load'` | `autoChangeRPDloadOP` 只调用一次，不重复 stamp；无 pass 切分 |
 | H5 | 排序粒度保持 DC × instance | 与 B 共队列按距离排序；不再为 copy 按 entity 分组 |
 | H6 | 材质 bindGroup 静态即可 | 所有 C 物体共用同一 snapshot view，无需动态 bindGroup / 按物体选 view |
-| H7 | defer 开启时 copy 源应是 **defer 合成之后**的 color | `DeferDrawCommandGenerator.ts:256-262` 已把 `finalRender.color` copy 回 `gbuffers.color`，发生在 transparent 之前；S3 后须复核该回写仍成立 |
+| H7 | defer 开启时 copy 源应是 **defer 合成之后**的 color | `DeferDrawCommandGenerator.ts:256-262` 已把 `finalRender.color` copy 回 `gbuffers.color`，发生在 transparent 之前；S5 defer 兼容补齐后须复核该回写仍成立 |
 | H8 | 新增 gltfPbr e2e 用例 / GPU 基线有人工复核门槛 | `AGENTS.md` §三.5；增删后 `npm run e2e-index` |
 
 **成本登记**：每帧固定 **1 次全屏 color copy + 1 张共享 snapshot**，与物理透明物体数量无关；transparent 不切分 render pass。
@@ -103,7 +103,7 @@ U2 / U3 使 pass 数与物理透明物体数量无关：每帧只 copy 一次、
 
 ```text
 shadowmapOpaque ─> forward（路径 A：不透明，写 4 target）
-                ─> [defer 全屏光照 + copy 回 gbuffers.color]（S3，仅 defer 开启时）
+                ─> [defer 全屏光照 + copy 回 gbuffers.color]（S5 defer 兼容路径，仅 defer 开启时）
                 ─> afterDeferRender
                 ─> CopyCommandT2T(gbuffers.color → transmissionBackdrop)  ← 每帧一次
                 ─> transparent（单一 begin/end；B/C 共队列按距离排序）
@@ -115,7 +115,7 @@ shadowmapOpaque ─> forward（路径 A：不透明，写 4 target）
 - `rpd` 复用 `blendRPD`（只 1 个 color target），不切分 pass，attachment 构成不变。
 - `u_transmissionBackground` 的采样代码（`gltfPBR.fs.wgsl:647-668`）与 `pbr.transmission.y` 门控基本不用改，**只改数据来源**：静态贴图 → 共享 snapshot；所有 C 物体绑定同一 view。
 - 与 O3 的结构差异：O3 用独立离屏 FBO 重绘环境 + 不透明 + alpha BLEND；WE3D 复用 GBuffer / defer 结果一次 copy。alpha BLEND 仍与 C 共队列、不进 backdrop，该项偏差按 §2.2 接受。
-- 路径 A 的 GBuffer 与 defer 全屏光照由 S3 负责；本方案只依赖「transparent 开始时 `gbuffers.color` 已是含 defer 光照的不透明结果」。
+- 路径 A 的 forward / forward+ 不透明结果由 S2/S3 提供；defer 全屏兼容光照由 S5 负责。本方案只依赖「transparent 开始时 `gbuffers.color` 已是正确不透明结果」。
 
 ---
 

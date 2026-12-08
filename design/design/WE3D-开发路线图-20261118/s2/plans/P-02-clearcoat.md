@@ -346,8 +346,8 @@ emissive *= (1 - weight)                                       // O2 non-normati
 | 契约项 | 内容 | 状态 |
 | --- | --- | --- |
 | 字段清单 | `clearcoatFactor` / `clearcoatRoughness` / `clearcoatNormal`(3，可降级)；层序 `clearcoat > sheen > base` | ✅ 已登记 |
-| 位宽 / 默认值 | `factor=0` 关闭整层；roughness 需 ≥ f16；normal 缺席时回退几何法线 | 🔵 待新 S3 定 lobe 通道格式 |
-| defer 消费点 | 独立 GGX 层 + 层序覆盖（新 S3 独占文件） | ⬜ S3 |
+| 位宽 / 默认值 | `factor=0` 关闭整层；roughness 需 ≥ f16；normal 缺席时回退几何法线 | 🔵 待 S5 defer 兼容路径定 lobe 通道格式 |
+| defer 消费点 | 独立 GGX 层 + 层序覆盖（S5 defer 兼容路径独占文件） | ⬜ S5 |
 | S2 侧验收 | 断言 `factor=0` 在 defer 下同样关闭整层；层序默认值写进 `commonGBufferValue.wgsl`；5 renderMode 编译 smoke | ⬜ 待实施 |
 
 - 涉及 S1 冻结契约的变更按 `../../s1/f2-review-record.md` §4 第 3 条走 RFC 修订登记；本节不改 `src/we`。

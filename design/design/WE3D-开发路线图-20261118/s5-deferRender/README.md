@@ -1,0 +1,44 @@
+# S5 · deferRender 兼容补齐（P1，2026-12-07 二次重排）
+
+> **状态**：草案已登记；本阶段从原 S3 后移，定位由“主实现路径”改为「与已验证 forward / forward+ 等价的兼容路径」。
+> **阶段口径**：`22f984f` 曾把 defer 提前为 S3，现已被 2026-12-07 二次调整取代；阶段顺序以 `../README.md` 为准。
+> **目标**：让已有 defer 全屏光照 pass 消费 IBL 与 gltfPbr，但不再承担定义 lobe 语义的职责。
+> **上位依据**：`../README.md` 阶段表、`../WE3D-下一步开发方向分析与建议-20261118.md` §六 S5 行、`../gbuffer/README.md`。
+
+---
+
+## 本阶段草案
+
+- [S5 草案 · deferRender 聚合 gltfPbr lobe](./S5-草案-deferRender-gltfPbr-lobe聚合.md)：方向指引；具体槽位 / 精度 / 实施步骤以后续 S5 工作方案为准。
+
+## 前置顺序（必须先做）
+
+1. **S2**：forward 路径完成 gltfPbr 全 lobe、官方 Compare 复核与 GPU 基线入库；
+2. **S3**：Clustered Forward 继承 forward，成为性能主路径；
+3. **S4**：透明独立补齐，三路径 / copy / snapshot 链稳定；
+4. **S5**：才回补 defer，使 defer 与 S2/S3 语义等价。
+
+- GBuffer / lobe 参数方案是 **defer 兼容投影**，见 `../gbuffer/README.md`；其字段清单与方向选型（首选 `storage buffer + materialID`，回退为 GBuffer 全量透传）在 S5 开工前冻结即可，不再阻塞 S3/S4。
+- 实现顺序按 GBuffer 方案 §7：A（shadow 合并）→ B（通道 / 参数表）→ C（几何 pass 写 lobe）→ D（defer 接 group3(IBL) + lobe BRDF）→ E（三模式回归）。
+
+## 现状与改造清单
+
+- 引擎现状与三项必需改造：`../s2/plans/P-03-sheen.md` §12.2（defer 全屏 pass 无 group3、GBuffer 无 sheen / featureMask、`gltfPBR.fs.wgsl` 的 defer 分支只写 GBuffer）。
+- `E_GBufferNames.pbr` 容量复核（`rgba32uint` / 128bit / 16 字段已满）、36B 预算、lobe 通道选项与全链路牵动清单：`../gbuffer/README.md` §1–§2。
+- IBL / sheen LUT 归属决策：`../s2/plans/P-03-sheen.md` §12.1。
+
+## 前置输入
+
+| 输入 | 内容 | 文档 |
+| --- | --- | --- |
+| forward 语义基准 | S2 已验证的 lobe 公式 / 默认值 / 层序 / 互斥 / feature 位表 | `../s2/S2-工作方案.md`、`../s1/rfc-gltf-pbr-v2-lighting.md` |
+| Clustered Forward 主路径 | S3 已验证的材质表 / 纹理采样 / cluster light list | `../s3-clustered-forward/README.md`、`../gbuffer/关于ClusteredForward的GBuffer扩展理解.md` |
+| 透明交接面 | 透明 / 透射永远 forward 叠加；背景源取 defer 合成并 copy 回的 `gbuffers.color` | `../transparent/README.md` §1、§4 H7 |
+| GBuffer 兼容方案 | 8 项 lobe 字段清单 / 位宽 / 精度 / `featureMask` 可达性；`shadow` 合并 / 5 项 lobe 透传 / 36→68B 预算 | `../gbuffer/README.md` |
+| 缺陷登记 | GBuffer / defer 相关与透明 / 透射相关缺陷按主题分列 | `../gbuffer/README.md` §8、`../transparent/README.md` §8 |
+
+## 边界
+
+- S5 独占 `deferRender.fs.wgsl` / GBuffer 编码 / `DeferDrawCommandGenerator`；S2/S3/S4 不得并行改这三处。
+- defer 只做兼容 / 性能可选路径，不改变 S2 已冻结的 lobe 语义。
+- 涉及 S1 冻结契约的变更走 RFC 修订并登记（`../s1/f2-review-record.md` §4 第 3 条）；渲染结果变更按 `AGENTS.md` §三.3 用 GPU 硬件版局部更新受影响基线。

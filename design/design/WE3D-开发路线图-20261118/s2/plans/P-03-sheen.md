@@ -418,8 +418,8 @@ out       = f_sheenIBL + base · scalingIBL
 | 契约项 | 内容 | 状态 |
 | --- | --- | --- |
 | 字段清单 | `sheenColor`(3) / `sheenRoughness` / `sheenFlags` / Charlie LUT（group3 binding5/6） | ✅ 已登记 |
-| 位宽 / 默认值 | 未注入 LUT 时 1×1 零占位；`E(x)` 取 LUT R、IBL 取 B；8bit 量化容差待登记 | 🔵 待新 S3 定 lobe 通道格式 |
-| defer 消费点 | IBL + `lambdaSheen` + Charlie LUT；**依赖 S3 把 group3 接入 defer 全屏 pass**（§12.1 / §12.2） | ⬜ S3 |
+| 位宽 / 默认值 | 未注入 LUT 时 1×1 零占位；`E(x)` 取 LUT R、IBL 取 B；8bit 量化容差待登记 | 🔵 待 S5 defer 兼容路径定 lobe 通道格式 |
+| defer 消费点 | IBL + `lambdaSheen` + Charlie LUT；**依赖 S5 defer 兼容补齐把 group3 接入 defer 全屏 pass**（§12.1 / §12.2） | ⬜ S5 |
 | S2 侧验收 | 登记「LUT 门禁按 feature bit 而非贴图存在性」（§12.1 风险 4）；断言 defer 下 sheen 不外推；5 renderMode 编译 smoke | ⬜ 待实施 |
 
 - §12.2 登记的「GBuffer 无 sheen / featureMask」缺口已转入 `../../gbuffer/README.md` §2 的字段清单与通道选型；§12.1 的 LUT 归属决策保持不变。

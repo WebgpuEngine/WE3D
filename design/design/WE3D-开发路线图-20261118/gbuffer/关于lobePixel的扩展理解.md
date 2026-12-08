@@ -98,7 +98,7 @@ finalParams    = merge(materialParams, pixelParams)
 | 逐像素派生量 | 最小 `lobePixel` GBuffer |
 | 预算 | 常见组合 +16B；满配 +32B |
 | 精度 | 常量不再被 8bit 量化；派生量按有界量 / 方向量压缩 |
-| 定位 | S3 首选方向 |
+| 定位 | S5 defer 兼容路径首选方向；S3 Clustered Forward 不使用 `lobePixel` |
 
 ---
 
@@ -227,4 +227,5 @@ reserved                   若干
 
 - 主方案：`./README.md` §4–§5。
 - 本文件：解释方案 A / B / B+ 的取舍、`lobePixel` 的含义、多 lobe 容量与分档建议。
-- S3 具体槽位、精度、binding 编号仍以 `./README.md` 和后续 S3 工作方案为准。
+- S5 defer 兼容路径的具体槽位、精度、binding 编号仍以 `./README.md` 和后续 S5 工作方案为准。
+- Clustered Forward 对 GBuffer 的最小依赖与长期替代路线见 `./关于ClusteredForward的GBuffer扩展理解.md`。

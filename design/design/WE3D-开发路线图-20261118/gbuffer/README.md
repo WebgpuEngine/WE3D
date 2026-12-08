@@ -1,21 +1,21 @@
 # gltfPbr GBuffer 方案（唯一入口）
 
-> **状态**：S2 定契约 / S3 实施；2026-12-07 合并定稿。
+> **状态**：S2 定语义 / S5 defer 兼容实施；2026-12-07 二次重排后同步。
 > **本文件已合并**：此前 GBuffer 前置、契约预留、架构增补、缺陷补充中所有 GBuffer、defer、lobe 透传相关文档。旧分散文件已删除，**任何引用请只指向本文件**。
-> **关联**：`../s2/S2-工作方案.md`、`../s3/README.md`、`../transparent/README.md`、`../../../gbuffer/gbuffer-design.md`（项目级现状底座）、`../../../../src/we/core/gbuffers/base.ts`。
-> **阅读顺序**：路线图总 README → S2 工作方案 → 本文件 / 透明方案 → S3 README。
-> **扩展理解**：`./关于lobePixel的扩展理解.md` 展开说明方案 A / B / B+、纯 `materialID` 的边界，以及多 lobe 组合下的 `lobePixel` 容量与分档建议。
+> **关联**：`../s2/S2-工作方案.md`、`../s3-clustered-forward/README.md`、`../s4-transparent/README.md`、`../s5-deferRender/README.md`、`../transparent/README.md`、`../../../gbuffer/gbuffer-design.md`（项目级现状底座）、`../../../../src/we/core/gbuffers/base.ts`。
+> **阅读顺序**：路线图总 README → S2 工作方案 → S3 Clustered Forward → S4 透明 → 本文件（S5 defer 兼容投影）→ S5 README。
+> **扩展理解**：`./关于lobePixel的扩展理解.md` 展开说明方案 A / B / B+、纯 `materialID` 的边界，以及多 lobe 组合下的 `lobePixel` 容量与分档建议；`./关于ClusteredForward的GBuffer扩展理解.md` 说明 S3 Clustered Forward 对 GBuffer 的最小依赖、透明保留项与共存成本。
 
 ---
 
 ## 0. 范围与阶段口径
 
-- **S2**：只冻结字段、位宽、默认值、精度、读取契约与验收断言；不改 `src/we`、不新增 GPU 基线。
-- **S3**：deferRender 主线，独占 `deferRender.fs.wgsl` / GBuffer 编码 / `DeferDrawCommandGenerator`，按本文件实施 GBuffer 扩容与 defer 全屏 lobe 聚合。
-- **透明 / 透射**：不进本文件；唯一入口为 `../transparent/README.md`。本文件只在交接面依赖「transparent 开始时 `gbuffers.color` 已是 defer 合成后的不透明结果」。
-- **S4（原 S3）**：承接共享透射 backdrop（每帧一次 copy）的帧预算评估；路线依据见 `../transparent/README.md` §2。
+- **S2**：冻结全 lobe 语义（feature 位表、默认值、精度、层序、互斥、fallback），不改 `src/we`；forward 路径是语义基准。
+- **S3 Clustered Forward**：继承 S2 forward，不消费本文件里的 defer lobe GBuffer 方案；最小附件见 `./关于ClusteredForward的GBuffer扩展理解.md`。
+- **S4 透明独立补齐**：三路径 / copy / snapshot 链独立；本文件只在交接面依赖「transparent 开始时 `gbuffers.color` 已是正确不透明结果」。
+- **S5 deferRender 兼容补齐**：独占 `deferRender.fs.wgsl` / GBuffer 编码 / `DeferDrawCommandGenerator`；按本文件把已冻结语义投影到 defer 全屏 pass，并与 S2/S3 parity。
 
-阶段变更依据：`22f984f` 已将 S3 改为 deferRender 主线；S2 原 Q1–Q6 拍板、退出条件、legacy 冻结边界均不变。
+阶段顺序按 `../README.md`；`22f984f` 曾把 defer 提前为 S3，现仅作历史锚点，不再作为实施顺序。
 
 ---
 
@@ -138,7 +138,7 @@ bit3..0   = 保留
 4. `deferRender.fs.wgsl:82,89`：`.b` 拆出 `acceptShadow`/`shadowKind`；`.a` 改名 `lobeFlags`。
 5. `encodeAndDecode.wgsl`：新增 `encodeShadowToU8bit()` / `decodeShadowFromU8bit()`。
 6. `PBR.fs.wgsl` / `phongcolor.fs.wgsl` / `gltfPBR.fs.wgsl`：赋 `shadow`，清理死代码 `defer_4xU8InF16`。
-7. S3 补 GBuffer 编解码契约单测（D-14）。
+7. S5 补 GBuffer 编解码契约单测（D-14）。
 
 **风险判定**：`acceptShadow` / `shadowKind` 在 defer 端零消费，此改造**像素零变化**；格式 / 字节预算 / pipeline layout 均不变。
 
@@ -146,7 +146,7 @@ bit3..0   = 保留
 
 ## 4. GBuffer 改造方向（两种）
 
-> **方向判断**：方案 B（`storage buffer + materialID`）更符合当前 lobe 参数结构，**作为 S3 首选方向**；方案 A（GBuffer 全量透传）保留为对照 / 回退。
+> **方向判断**：方案 B（`storage buffer + materialID`）更符合当前 lobe 参数结构，**作为 S5 首选方向**；方案 A（GBuffer 全量透传）保留为对照 / 回退。
 > **关键前提**：方案 B 只承载 **per-material 常量**；纹理采样后的 **per-pixel 派生量**（`ccNormal`、anisotropy frame、采样后的 specular/sheen 结果等）仍必须逐像素保存，不能由 `materialID` 反推。
 
 ### 4.1 方案 A · GBuffer 全量透传（历史默认 / 回退）
@@ -170,9 +170,9 @@ bit3..0   = 保留
 
 `maxColorAttachments` 规范默认 8，现用 4，新增 2 张后为 6，不超限；但 `maxColorAttachmentBytesPerSample` 规范默认 32，68B 必须实测适配器支持（`scene.ts:473-479`）。优点是实现路径最短、不依赖 CPU 参数表；缺点是带宽高、8bit/f16 打包复杂、扩展新 lobe 仍要抢槽位。
 
-### 4.2 方案 B · `storage buffer + materialID`（S3 首选方向）
+### 4.2 方案 B · `storage buffer + materialID`（S5 首选方向）
 
-把材质常量按 `materialID` 存入 storage buffer；defer 全屏 pass 从 GBuffer `id` 建立 `id → materialId` 映射后查表。逐像素派生量仍写一张**最小 lobePixel 通道**（具体格式 S3 定）。
+把材质常量按 `materialID` 存入 storage buffer；defer 全屏 pass 从 GBuffer `id` 建立 `id → materialId` 映射后查表。逐像素派生量仍写一张**最小 lobePixel 通道**（具体格式 S5 定）。
 
 **storage buffer 承载（per-material）**：`featureMask`、`ior` / `iorF0` / `compat`、`specularColorFactor`、`specularWeight`、iridescence 4 项、anisotropy `strength`/`rotation`、clearcoat `factor`/`roughness`、sheen `color`/`roughness`、`gltfPbrIblIntensity`、volume 3 项（若裁决保留）。
 
@@ -193,7 +193,7 @@ bit3..0   = 保留
 
 - 对 **per-material 常量**，方案 B 明确优于方案 A：零 attachment 增长、精度更好、扩展更稳、带宽更低。
 - 对 **per-pixel 派生量**，方案 B 不能单独成立；必须保留最小逐像素通道，或退化为方案 A 的全量透传。
-- 推荐 S3 采用 **B+**：`storage buffer + materialID` 管常量 + 最小 `lobePixel` GBuffer 管派生量；A3 仅在 ID 映射 / 参数表机制来不及或适配器不支持 storage 方案时作为回退。
+- 推荐 S5 采用 **B+**：`storage buffer + materialID` 管常量 + 最小 `lobePixel` GBuffer 管派生量；A3 仅在 ID 映射 / 参数表机制来不及或适配器不支持 storage 方案时作为回退。
 
 ---
 
@@ -221,7 +221,7 @@ bit3..0   = 保留
 | `id` | r32uint | 4 | 不变，作为 `id → materialId` 查表键 |
 | `normal` | rgba16float | 8 | 不变 |
 | `pbr` | rgba32uint | 16 | 位重编码：`.b.a` → `shadow`；`.a.a` → `lobeFlags` |
-| **`lobePixel`** | **rgba16float / rgba32uint（S3 定）** | **8~16** | **新增**：仅逐像素派生量 |
+| **`lobePixel`** | **rgba16float / rgba32uint（S5 定）** | **8~16** | **新增**：仅逐像素派生量 |
 | 合计 | | **44~52 B / 5 attachments** | 低于 A3 的 68 B |
 
 storage buffer（非 color attachment）：按 `materialId` 索引，存 §4.2 的 per-material 常量。GBuffer `id` 到 `materialId` 的映射由 draw command 元数据 / CPU 表提供，**不在 shader 里猜**。
@@ -260,11 +260,11 @@ final = emissive * (1 - clearcoatFactor * clearcoatFresnel) + final
 
 聚合进 defer：base diffuse/specular、metal/dielectric、ior/specular、iridescence、anisotropy、clearcoat、sheen、emissive、unlit 早退。
 
-暂不聚合：transmission、volume（继续走 `../transparent/README.md` 的透明链；volume 是否作为透射附属由 S3 前裁决）。
+暂不聚合：transmission、volume（继续走 `../transparent/README.md` 的透明链；volume 是否作为透射附属由 S4 透明阶段裁决，S5 前定稿）。
 
 ---
 
-## 7. 实施顺序与门禁（S3）
+## 7. 实施顺序与门禁（S5）
 
 | 步 | 内容 | 退出判据 |
 | --- | --- | --- |
@@ -277,7 +277,7 @@ final = emissive * (1 - clearcoatFactor * clearcoatFresnel) + final
 - 任何 `src/we` 改动提交前 `npm run ci`（含 e2e）；渲染结果变更按 `AGENTS.md` §三.3 **只对受影响用例局部出 GPU 基线**。
 - gltfPbr 新 e2e 用例与 GPU 基线须先经用户人工复核 `examples/gltfPbr/`（`AGENTS.md` §三.5）。
 - 涉及 S1 冻结契约（feature 位表、bindgroup 布局、像素容差、E4 边界、`materialKind` 3bit）的变更走 RFC 修订登记（`f2-review-record.md` §4 第 3 条）。
-- S3 独占 `deferRender.fs.wgsl` / GBuffer 编码 / `DeferDrawCommandGenerator`；S2 不得并行改同一文件。
+- S5 独占 `deferRender.fs.wgsl` / GBuffer 编码 / `DeferDrawCommandGenerator`；S2 不得并行改同一文件。
 
 ---
 
@@ -285,17 +285,17 @@ final = emissive * (1 - clearcoatFactor * clearcoatFresnel) + final
 
 | # | 缺陷 | 严重度 | 处置 | 状态 |
 | --- | --- | --- | --- | --- |
-| D-01 | deferRender 未纳入 gltfPbr 设计 | 阻断 | S3 defer 主线 + S2 契约预留 | ✅ 阶段已定 |
+| D-01 | deferRender 未纳入 gltfPbr 设计 | 阻断 | S5 defer 兼容补齐 + S2 契约预留 | ✅ 阶段已定 |
 | D-04 | `pbr` GBuffer 容量口径错误（实为 128bit 全满） | 阻断 | 逐位复核 + 容量核算 + 选项 A/B/C/D | ✅ 已复核 |
 | D-05 | `acceptShadow` / `shadowKind` 各占 8bit 且零消费 | 中 | 合并为 1 字节 `shadow` | ✅ 设计定稿 |
 | D-06 | `featureMask` defer 全屏不可读 | 阻断 | 方案 A 逐像素透传低 32 位；方案 B 按 `materialID` 查表 | ✅ 契约已定 |
 | D-07 | `gltfPbrIblIntensity` 借 `pbr.transmission.z` 槽 | 中 | 登记公共量，建议独立槽 | ⬜ 待裁决 |
 | D-08 | `volumeAtten` 无条件乘 `direct` | 中 | 裁决为透射附属或透传 3 参数 | ⬜ 待用户裁决 |
-| D-09 | iridescence / volume 厚度纹理链缺失 | 中 | 登记缺口，补齐后重登记透传项 | ⬜ S3/S5 |
+| D-09 | iridescence / volume 厚度纹理链缺失 | 中 | 登记缺口，补齐后重登记透传项 | ⬜ S4/S6 |
 | D-10 | lobe 参数复用关系未系统化 | 低 | 共享 / 派生 / 独立对照（§2.3） | ✅ 已补 |
 | D-11 | WebGPU 预算未前置 | 中 | 写清 32→128B 与 68B / 6 attachments | ✅ 已补；待实测 |
-| D-14 | GBuffer 编解码零回归保护 | 中 | 新增契约单测 | ⬜ S3 补 |
-| D-15 | forward / defer shader 分裂 | 阻断 | S3 统一 forward/defer | ⬜ S3 |
+| D-14 | GBuffer 编解码零回归保护 | 中 | 新增契约单测 | ⬜ S5 补 |
+| D-15 | forward / defer shader 分裂 | 阻断 | S5 对齐 forward/forward+ | ⬜ S5 |
 | D-18 | P-01/02/03 无契约回填 | 中 | 三个 plan 补「契约预留回填」小节 | ✅ 已补 |
 
 透明路径相关缺陷 D-02 / D-12 / D-16 见 `../transparent/README.md`。
@@ -304,7 +304,7 @@ final = emissive * (1 - clearcoatFactor * clearcoatFresnel) + final
 
 ## 9. 待裁决
 
-1. **确认主方向**：S3 是否采用 §4.3 的 B+（storage buffer + materialID 管常量，最小 `lobePixel` 管派生量）；当前用户倾向“是”。
+1. **确认主方向**：S5 是否采用 §4.3 的 B+（storage buffer + materialID 管常量，最小 `lobePixel` 管派生量）；当前用户倾向“是”。
 2. `volume` 规范裁决（透射附属 → 不进 / 保持当前 direct 衰减 → 进材质表）。
 3. 方案 A 回退时才需实测 `adapter.limits.maxColorAttachmentBytesPerSample` 是否 ≥68B；方案 B 主路径无此阻塞。
 4. 方案 A 下 `iorF0` / `iridescence.thickness` / `rotation` 用 8bit 归一化还是 f16；方案 B 下材质常量默认 f32。

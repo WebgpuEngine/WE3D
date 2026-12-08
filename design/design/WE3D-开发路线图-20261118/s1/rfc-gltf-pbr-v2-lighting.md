@@ -107,7 +107,7 @@
 | 文档 | 核对结论 | 落点 |
 | --- | --- | --- |
 | `WE3D-下一步开发方向分析与建议.md` J3/J5/J6 | 新材质族 + 共享 BRDF + 编译期特化；光照与 PBR v2 同步设计；编辑器契约前置 | RFC-01/02/03 无矛盾；J5 的「四件事」全部落到 RFC-03/05 |
-| 同文档 §四 方向2/3、§八 8.2/8.8 | S4-b/c/e（原 S3）；clustered 剔除、shadow 动态化、SHR 行尾复核；defer 全屏光照归新 S3 | RFC-03 §C2/§C3、RFC-02 §B4 无矛盾 |
+| 同文档 §四 方向2/3、§八 8.2/8.8 | S3-b/c/d（旧 S4-b/c/d / 更早 S3-b/c/d）；clustered 剔除、shadow 动态化、SHR 行尾复核；defer 全屏光照归 S5 兼容补齐 | RFC-03 §C2/§C3、RFC-02 §B4 无矛盾 |
 | `design/gbuffer/gbuffer-design.md` | GBuffer 4 attachments、`materialKind` 位域 | RFC-03 §C4 沿用 3 bit 编码，无冲突 |
 | `design/shaders/shader-register-mechanism.md` | `#` 指令处理、`splitByLine()` | ✅ 该文档 §5.4/§8 旧表述（要求 CRLF）已于 2026-11-30 更新为 `/\r?\n/` 双兼容，与源码一致（RFC-02 §B4 勘误） |
 | `design/shaders/wgsl-authoring-guide.md` | group0/1/2/3 与手动 layout、§6 discard、§11 全屏 pass | RFC-05 §E1、RFC-04 §D5 一致 |
@@ -128,11 +128,11 @@
 
 | 增补 | 内容 | 归属 | 文档 |
 | --- | --- | --- | --- |
-| 阶段顺序 | 新增 **S3 deferRender 主线**（defer 全屏 pass 消费 IBL + gltfPbr、GBuffer 扩展、forward/defer 统一）；原 S3→S4 性能、S4→S5 第二期、S5→S6、S6→S7 | `22f984f` | `../README.md`、`../WE3D-下一步开发方向分析与建议-20261118.md` §六 |
-| defer 契约预留 | 复核 `E_GBufferNames.pbr` = `rgba32uint` / 128bit / 16 个 8bit 字段（已满）；8 项 lobe 参数零进入 GBuffer；新增独立 lobe 数据通道的容量核算与字段清单；P-01/02/03 契约回填 | S2 定契约、S3 实现 | `../gbuffer/README.md` §1–§2 |
-| 透明三路径 | 不透明 / alpha 透明（coverage）/ 物理透明（BTDF）三路径表；alpha 与物理透明共用 `RC[transparent]` 按距离排序；对齐 O3 的 transparent 前一次共享 backdrop copy；`rfc-04 §5.3` 补物理透明列 | S2（P-06 前置）+ S4（帧预算） | `../transparent/README.md` §1、§4 |
+| 阶段顺序 | 2026-12-07 二次重排：S2 forward 完整性 → S3 Clustered Forward → S4 透明独立补齐 → S5 defer 兼容补齐 → S6 扩展第二期 → S7 能力补齐 → S8 上层生态。`22f984f` 的旧顺序仅作历史锚点 | 2026-12-07 用户决策 | `../README.md`、`../WE3D-下一步开发方向分析与建议-20261118.md` §六 |
+| defer 契约预留 | 复核 `E_GBufferNames.pbr` = `rgba32uint` / 128bit / 16 个 8bit 字段（已满）；8 项 lobe 参数零进入 GBuffer；新增独立 lobe 数据通道的容量核算与字段清单；P-01/02/03 契约回填 | S2 定语义、S5 defer 兼容实现 | `../gbuffer/README.md` §1–§2 |
+| 透明三路径 | 不透明 / alpha 透明（coverage）/ 物理透明（BTDF）三路径表；alpha 与物理透明共用 `RC[transparent]` 按距离排序；对齐 O3 的 transparent 前一次共享 backdrop copy；`rfc-04 §5.3` 补物理透明列 | S4 透明独立补齐 | `../transparent/README.md` §1、§4 |
 | 难度分级与覆盖率 | 8 项扩展 L/M/H 分级、O2 快照材质类 14 项口径 8/14≈57%、落地覆盖率 2/14≈14% | 方案级 | `../gbuffer/README.md` 附录 A |
-| GBuffer 前置设计 | `shadow` 合并（acceptShadow 1bit + shadowKind 3bit → 1 字节，腾出 `pbr.a` 低 8bit）、5 项 lobe 透传 + sheen IBL、36→68B 预算与新旧构造对照 | S3 实现；S2 定契约 | `../gbuffer/README.md` §3–§5 |
+| GBuffer 兼容设计 | `shadow` 合并（acceptShadow 1bit + shadowKind 3bit → 1 字节，腾出 `pbr.a` 低 8bit）、5 项 lobe 透传 + sheen IBL、36→68B 预算与新旧构造对照；仅作为 S5 defer 兼容投影，不是 S3 Clustered Forward 前置 | S5 实现；S2 定契约 | `../gbuffer/README.md` §3–§5、`../gbuffer/关于ClusteredForward的GBuffer扩展理解.md` |
 | 设计缺陷登记 | 18 项缺陷按主题并入两份唯一入口：GBuffer / defer 相关见 GBuffer 方案 §8，透明 / 透射相关见透明方案 §8 | 方案级 | `../gbuffer/README.md` §8、`../transparent/README.md` §8 |
 
 **§5 不变量兼容性核对**：新增方案均不改 `src/we`、不改 legacy 5 别名 / `materialKind=1`、不新增游离导出、不重出既有 90 张 GPU 基线；`rfc-04 §5.3` 的三路径扩表属冻结后修订，已在透明方案 §1 登记；gltfPbr 新 e2e 用例仍受 `AGENTS.md` §三.5 人工复核门槛约束。
