@@ -51,18 +51,19 @@ const V_EXTENSION_IBL = {
 };
 
 /**
- * S2-E1：8 项扩展 e2e 统一加载 Khronos O5 官方 Compare* 资产。
- * 官方 GLB 自带两球（clearcoat 为三球）对照场景、内嵌纹理与棋盘背板，
- * 与官网 Babylon.js Sandbox 截图采用同一模型，避免程序化单球无法体现扩展差异。
+ * 扩展示例加载 Khronos 官方 Compare* 资产。
  */
 export async function setupExtScene(
     modelName: string,
-    options?: { skybox?: boolean; ibl?: keyof typeof V_EXTENSION_IBL },
+    options?: {
+        skybox?: boolean;
+        ibl?: keyof typeof V_EXTENSION_IBL;
+        backgroundColor?: IV_Scene['backgroudColor'];
+    },
 ): Promise<void> {
-    // 单变量实验：关闭 ACES tone mapping（linear 直通），验证暗色是否来自 tone mapping。
     const input: IV_Scene = {
         canvas: 'render',
-        backgroudColor: [8, 8, 8, 1],
+        backgroudColor: options?.backgroundColor ?? [8, 8, 8, 1],
         toneMapping: E_ToneMappingType.linear,
     };
     const scene = await initScene({ initConfig: input });
@@ -112,8 +113,8 @@ export async function setupExtScene(
         await scene.add(skyMesh);
     }
 
-    // IOR 和 Volume 示例沿用全屏棋盘背板。
-    if (['CompareIor', 'CompareVolume'].includes(modelName)) {
+    // Volume 示例的全屏棋盘布景。
+    if (modelName === 'CompareVolume') {
         const checker = new Mesh({
             attributes: { geometry: new PlaneGeometry({ width: 8, height: 8 }) },
             material: new TextureMaterial({ texture: '/resource/images/checkerboard_512.png' }),

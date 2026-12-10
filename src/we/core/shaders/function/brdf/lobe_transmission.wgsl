@@ -4,7 +4,7 @@ fn gltfPbrTransmissionFactor(factor : f32, textureR : f32) -> f32 {
 }
 
 fn gltfPbrTransmissionIorScale(ior : f32, compat : bool) -> f32 {
-    return select(clamp(2.0 * ior - 2.0, 0.0, 1.0), 1.0, compat);
+    return select(2.0 * (clamp(ior, 1.0, 1.5) - 1.0), 1.0, compat);
 }
 
 fn gltfPbrTransmissionRay(

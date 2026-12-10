@@ -192,6 +192,53 @@ describe('P-06 transmission in the transparent render pass', () => {
                 panel.Position = [2, 0, -0.5];
                 expect(await renderPixel(255)).toEqual(sharp);
 
+                const ior = { ior: 2.42, compatibilityMode: false };
+                description.extensions['KHR_materials_ior'] = ior;
+                description.extensions['KHR_materials_specular'] = {
+                    specularFactor: 0,
+                    specularColorFactor: [0.2, 0.4, 0.6],
+                };
+                description.featureMask = '0x0000000003800000';
+                const unreflected = await renderPixel(255);
+                for (let channel = 0; channel < 3; channel++) {
+                    expect(unreflected[channel]).toBeCloseTo(
+                        emission[channel] + background[channel] * pbr.baseColorFactor[channel],
+                        3,
+                    );
+                }
+
+                ior.ior = 0;
+                ior.compatibilityMode = true;
+                pbr.roughnessFactor = 0.5;
+                scene.lightsManager.ambientLight.Intensity = 0.2;
+                description.extensions['KHR_materials_specular'] = {
+                    specularFactor: 0.4,
+                    specularColorFactor: [0.2, 0.4, 0.6],
+                };
+                description.extensions['KHR_materials_iridescence'] = {
+                    iridescenceFactor: 1,
+                    iridescenceIor: 1.3,
+                    iridescenceThicknessMinimum: 400,
+                    iridescenceThicknessMaximum: 400,
+                };
+                description.featureMask = '0x0000000003c00000';
+                const compat = await renderPixel(255);
+                expect(compat[0]).toBeGreaterThan(emission[0]);
+                expect(await renderPixel(0)).toEqual(compat);
+                light.Intensity = 0.1;
+                expect(await renderPixel(255)).toEqual(compat);
+                light.Intensity = 0;
+                description.featureMask = '0x0000000001c00000';
+                expect(await renderPixel(255)).toEqual(compat);
+                description.featureMask = '0x0000000001800000';
+                expect(await renderPixel(255)).toEqual(compat);
+                delete description.extensions['KHR_materials_specular'];
+                description.featureMask = '0x0000000001400000';
+                expect(await renderPixel(255)).toEqual(emission);
+                delete description.extensions['KHR_materials_ior'];
+                delete description.extensions['KHR_materials_iridescence'];
+                scene.lightsManager.ambientLight.Intensity = 0;
+
                 // A single draw submits the marked near surface before the far surface.
                 surface.Position = [2, 0, 0];
                 device.queue.writeTexture(

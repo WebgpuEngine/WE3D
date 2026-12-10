@@ -140,6 +140,7 @@ type T_GltfPbrUniformViews = {
 };
 
 const V_ALPHA_MODE_CODE = { OPAQUE: 0, MASK: 1, BLEND: 2 } as const;
+const V_MAX_FINITE_F32 = (2 - 2 ** -23) * 2 ** 127;
 
 /** RFC-04 D5：直 alpha over 合成因子；legacy BaseMaterial 的预乘口径为冻结值，不在此复用。 */
 const V_GLTF_STRAIGHT_ALPHA_BLEND: GPUBlendState = {
@@ -422,7 +423,7 @@ export class GltfPBRMaterial extends BaseMaterial {
 
         // S2-D1 + P-01：specular + ior（ior=0 → compatibilityMode=1）；w 为纹理存在 flag（bit0/bit1）。
         views.specularIor[0] = specularBlock?.specularFactor ?? 1;
-        views.specularIor[1] = iorBlock?.ior ?? 1.5;
+        views.specularIor[1] = Math.min(iorBlock?.ior ?? 1.5, V_MAX_FINITE_F32);
         views.specularIor[2] = iorBlock?.compatibilityMode ? 1 : 0;
         views.specularIor[3] =
             (specularBlock?.specularTexture ? 1 : 0) |

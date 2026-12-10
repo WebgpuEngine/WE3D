@@ -47,7 +47,7 @@ struct st_gltfPbr_Uniform {
     _corePad1 : vec2f,
 
     // === 批 B 扩展（144 B） ===
-    specularIor : vec4f,       // x=specularFactor, y=ior, z=compatibilityMode, w=保留
+    specularIor : vec4f,       // x=specularFactor, y=ior, z=compatibilityMode, w=纹理 flags
     specularColor : vec4f,     // rgb=specularColorFactor
     clearcoat : vec4f,         // x=factor, y=roughness, z=normalScale, w=纹理 flag(bit0/1/2)
     sheen : vec4f,             // rgb=sheenColorFactor, a=roughness
@@ -249,11 +249,16 @@ fn gltfPbrLight(
     let worldPosition = fsInput.worldPosition;
     let wo = normalize(defaultCameraPosition - worldPosition);
     let NdotV = max(dot(normal, wo), 0.0);
-    let hasSpecular = gltfPbrHasFeature(V_BIT_SPECULAR) || gltfPbrHasFeature(V_BIT_IOR);
+    let hasSpecular = gltfPbrHasFeature(V_BIT_SPECULAR);
+    let hasIor = gltfPbrHasFeature(V_BIT_IOR);
+    let iorCompatibility = hasIor && pbr.specularIor.z > 0.5;
+    let hasOpticalTransmission = hasTransmission && !iorCompatibility;
+    let usesDielectricLayers = hasSpecular || hasIor || hasOpticalTransmission;
+    let fullIorFresnel = iorCompatibility && !hasSpecular;
     // P-02：F0 由原始 ior 推导（O3）；Fresnel 在片元级只算一次，点乘 ccNormal 与 V（非半角）。
     let hasClearcoat = gltfPbrHasFeature(V_BIT_CLEARCOAT) && ccFactor > 0.0;
-    let ccF0 = gltfPbrIorToF0(pbr.specularIor.y, pbr.specularIor.z);
-    let ccFresnel = gltfPbrClearcoatFresnel(ccF0, 1.0, max(dot(ccNormal, wo), 0.0));
+    let iorF0 = gltfPbrIorToF0(pbr.specularIor.y, pbr.specularIor.z);
+    let ccFresnel = gltfPbrClearcoatFresnel(iorF0, 1.0, max(dot(ccNormal, wo), 0.0));
     let ccWeight = select(0.0, ccFactor * ccFresnel, hasClearcoat);
     // P-03：albedo scaling 的 max3(sheenColor)；E(x) 从 Charlie LUT 的 R 通道取（Q3=跟随Q1）。
     let hasSheen = gltfPbrHasFeature(V_BIT_SHEEN);
@@ -265,19 +270,16 @@ fn gltfPbrLight(
     // P-01：F0 拆成 f0Base（IOR×specularColor，先 clamp）与 specularWeight（factor×纹理 A）。
     // 未启用扩展时 F0 仍按核心 MR 混合 metallic，数值路径逐字节不变。
     var F0 = gltfPbrF0(albedo, metallic);
-    var f0Base = vec3f(0.04);
+    var f0Base = vec3f(select(0.04, iorF0, hasIor));
     var specularWeight = 1.0;
-    var f90 = vec3f(1.0);
     if (hasSpecular) {
-        let iorF0 = gltfPbrIorToF0(pbr.specularIor.y, pbr.specularIor.z);
         f0Base = gltfPbrSpecularF0Base(iorF0, pbr.specularColor.rgb, specularColorTex);
         specularWeight = pbr.specularIor.x * specularA;
-        f90 = vec3f(specularWeight);
     }
-    let usesDielectricLayers = hasSpecular || hasTransmission;
-    let compatTransmission = hasTransmission && pbr.specularIor.z > 0.5;
-    let transmissionActive = transmissionT > 0.0 && metallic < 1.0 && !compatTransmission;
-    let iorScale = gltfPbrTransmissionIorScale(pbr.specularIor.y, compatTransmission);
+    let f0 = f0Base * specularWeight;
+    let f90 = vec3f(specularWeight);
+    let transmissionActive = hasOpticalTransmission && transmissionT > 0.0 && metallic < 1.0;
+    let iorScale = gltfPbrTransmissionIorScale(pbr.specularIor.y, iorCompatibility);
     var ray = vec3f(0.0);
     if (transmissionActive && gltfPbrHasFeature(V_BIT_VOLUME)) {
         let eta = 1.0 / max(pbr.specularIor.y, 1.0);
@@ -290,9 +292,10 @@ fn gltfPbrLight(
     var iridDielectric = vec3f(0.0);
     var iridMetallic = vec3f(0.0);
     if (gltfPbrHasFeature(V_BIT_IRIDESCENCE)) {
-        let dielectricBaseF0 = select(vec3f(0.04), f0Base, hasSpecular);
-        iridDielectric = gltfPbrEvalIridescence(
-            1.0, pbr.iridescence.y, NdotV, iridescenceThickness, dielectricBaseF0);
+        if (!iorCompatibility) {
+            iridDielectric = gltfPbrEvalIridescence(
+                1.0, pbr.iridescence.y, NdotV, iridescenceThickness, f0Base);
+        }
         iridMetallic = gltfPbrEvalIridescence(
             1.0, pbr.iridescence.y, NdotV, iridescenceThickness, albedo);
         // thickness=0 时干涉退化，关闭薄膜。
@@ -329,7 +332,9 @@ fn gltfPbrLight(
             let NdotL = max(dot(normal, wi), 0.0);
             let radiance = light.color * attenuation * NdotL;
             var halfVector = normalize(wi + wo);
-            if (hasTransmission && dot(wi + wo, wi + wo) <= 1e-12) { halfVector = normal; }
+            if ((hasOpticalTransmission || iorCompatibility) && dot(wi + wo, wi + wo) <= 1e-12) {
+                halfVector = normal;
+            }
             let VdotH = dot(halfVector, wo);
             // P-05 旧 NDF（各向异性 D）+ 各向同性 V，已注释；新实现按 O3 brdf.glsl:189-203 用 V·D 整体替换。
             // var NDF = DistributionGGX(normal, halfVector, roughness);
@@ -350,7 +355,7 @@ fn gltfPbrLight(
                     dot(tbn[0], wi), dot(tbn[1], wi),
                     anisoAlphas.x, anisoAlphas.y);
                 specNoF = anisoV * anisoD;
-            } else if (hasTransmission) {
+            } else if (hasOpticalTransmission) {
                 specNoF = gltfPbrTransmissionGgx(NdotL, NdotV,
                     clamp(dot(normal, halfVector), 0.0, 1.0), roughness * roughness);
             } else {
@@ -364,8 +369,7 @@ fn gltfPbrLight(
             var dielectricFresnel = vec3f(0.0);
             if (usesDielectricLayers) {
                 // O3 pbr.frag:261/266/315-334：介电与金属分别算 Fresnel，按 metallic 混贡献。
-                let Fd = select(gltfPbrSpecularFresnelSchlick(f0Base * specularWeight, f90, VdotH),
-                    vec3f(1.0), compatTransmission);
+                let Fd = gltfPbrSpecularFresnelSchlick(f0, f90, VdotH);
                 dielectricFresnel = Fd;
                 let Fm = gltfPbrSpecularFresnelSchlick(albedo, vec3f(1.0), VdotH);
                 diffuse = gltfPbrDiffuse(Fd, albedo, 0.0);
@@ -383,7 +387,7 @@ fn gltfPbrLight(
             var dielectricLayer = diffuse + specular;
             var metalLayerIrid = metalLayer;
             if (iridFactor > 0.0) {
-                if (!compatTransmission) {
+                if (!iorCompatibility) {
                     let filmDiffuse = gltfPbrDiffuse(iridDielectric, albedo, 0.0);
                     dielectricLayer = mix(
                         dielectricLayer, filmDiffuse + specNoF * iridDielectric, iridFactor);
@@ -397,7 +401,7 @@ fn gltfPbrLight(
                 let exitWorld = worldPosition + ray;
                 let exitLight = gltfPbrPunctualLightAt(light, exitWorld);
                 let btdf = gltfPbrPunctualTransmission(normal, wo, exitLight.xyz,
-                    rawRoughness * rawRoughness * iorScale, f0Base, f90);
+                    rawRoughness * rawRoughness * iorScale, f0, f90);
                 let transmitted = btdf * light.color * exitLight.w * visibility * volumeTransmission * albedo;
                 let diffuseRadiance = radiance * visibility * albedo / 3.14159265359;
                 layerContribution += (transmitted - diffuseRadiance)
@@ -437,7 +441,7 @@ fn gltfPbrLight(
     var sheenIbl = vec3f(0.0);
     let localAmbient = u_lights.ambient.color * u_lights.ambient.intensity * albedo * ao;
     let iblEnabled = u_ibl_base_info.enable_ibl == 1;
-    if (iblEnabled || hasTransmission) {
+    if (iblEnabled || hasOpticalTransmission || iorCompatibility) {
         if (iblEnabled) {
             let sh = f32_to_vec3f(&u_ibl_base_info.sh, u_ibl_base_info.use_ibl_index);
             if (u_ibl_base_info.filament_sh == 1) {
@@ -466,7 +470,7 @@ fn gltfPbrLight(
                 normal, wo, roughness, anisotropyStrength, tbn[1]);
             reflection = normalize(reflect(-wo, bentNormal));
         }
-        let iblRoughness = select(roughness, rawRoughness, hasTransmission);
+        let iblRoughness = select(roughness, rawRoughness, hasOpticalTransmission);
         var prefiltered = vec3f(0.0);
         if (iblEnabled) {
             let mipLevel = iblRoughness * f32(u_ibl_base_info.mip_level);
@@ -476,7 +480,7 @@ fn gltfPbrLight(
         let envBRDF = textureSampleLevel(
             u_ibl_dfg_lut, u_sampler_ibl_dfg_lut, vec2f(NdotV, iblRoughness), 0.0).rg;
         // transmission.z = IBL 强度（场景可配置，默认 1×，对齐官方 u_EnvIntensity 口径）。
-        if (hasTransmission) {
+        if (hasOpticalTransmission) {
             let ambientDiffuse = ambientIbl + localAmbient;
             var diffuseInput = ambientDiffuse;
             //#ifTexture transmissionBackdrop
@@ -488,30 +492,34 @@ fn gltfPbrLight(
                 let lod = gltfPbrTransmissionLod(size.x, f32(textureNumLevels(u_transmissionBackground)),
                     rawRoughness, iorScale);
                 let background = textureSampleLevel(u_transmissionBackground, u_samplerTransmission, pixel / size, lod).rgb;
-                let splitSum = f0Base * envBRDF.x + f90 * envBRDF.y;
+                let splitSum = f0 * envBRDF.x + f90 * envBRDF.y;
                 let transmitted = (vec3f(1.0) - splitSum) * background * volumeTransmission * albedo;
                 diffuseInput = mix(ambientDiffuse, transmitted, transmissionT);
             }
             //#endif
             let Fdi = gltfPbrIblGgxFresnel(NdotV, iblRoughness, f0Base, specularWeight, envBRDF);
             let Fme = gltfPbrIblGgxFresnel(NdotV, iblRoughness, albedo, 1.0, envBRDF);
-            let dielectric = select(mix(Fdi, iridDielectric, iridFactor), vec3f(1.0), compatTransmission);
+            let dielectric = mix(Fdi, iridDielectric, iridFactor);
             let metal = mix(Fme, iridMetallic, iridFactor);
             ambientIbl = diffuseInput * (vec3f(1.0) - dielectric) * (1.0 - metallic);
             specularIbl = prefiltered * mix(dielectric, metal, metallic) * pbr.transmission.z;
-        } else if (hasSpecular) {
+        } else if (usesDielectricLayers) {
             // O3 pbr.frag:198-202/219：split-sum 多次散射 Fresnel 直接作 mix 权重（LUT 不再二次应用）。
-            let Fdi = gltfPbrIblGgxFresnel(NdotV, roughness, f0Base, specularWeight, envBRDF);
+            let Fdi = select(gltfPbrIblGgxFresnel(NdotV, roughness, f0Base, specularWeight, envBRDF),
+                vec3f(1.0), fullIorFresnel);
             let Fme = gltfPbrIblGgxFresnel(NdotV, roughness, albedo, 1.0, envBRDF);
             var specIblDielectric = prefiltered * Fdi;
             var specIblMetallic = prefiltered * Fme;
-            var ambIbl = gltfPbrIblDiffuse(Fdi, metallic, ambientIbl);
+            let ambientDiffuse = ambientIbl + select(vec3f(0.0), localAmbient, iorCompatibility);
+            var ambIbl = gltfPbrIblDiffuse(Fdi, metallic, ambientDiffuse);
             if (iridFactor > 0.0) {
                 // 官方 pbr.frag:204-207：薄膜 I 整体替换 Fresnel，再按 factor mix。
-                specIblDielectric = mix(
-                    specIblDielectric, prefiltered * iridDielectric, iridFactor);
+                if (!iorCompatibility) {
+                    specIblDielectric = mix(
+                        specIblDielectric, prefiltered * iridDielectric, iridFactor);
+                    ambIbl = mix(ambIbl, gltfPbrIblDiffuse(iridDielectric, metallic, ambientDiffuse), iridFactor);
+                }
                 specIblMetallic = mix(specIblMetallic, prefiltered * iridMetallic, iridFactor);
-                ambIbl = mix(ambIbl, gltfPbrIblDiffuse(iridDielectric, metallic, ambientIbl), iridFactor);
             }
             specularIbl = mix(specIblDielectric, specIblMetallic, metallic) * pbr.transmission.z;
             ambientIbl = ambIbl;
@@ -550,13 +558,13 @@ fn gltfPbrLight(
 
     // volume：Beer-Lambert 衰减透射/环境项；thickness=0 或 attenuationDistance=0（+∞）时无衰减。
     var volumeAtten = vec3f(1.0);
-    if (!hasTransmission && gltfPbrHasFeature(V_BIT_VOLUME)) {
+    if (!hasTransmission && !iorCompatibility && gltfPbrHasFeature(V_BIT_VOLUME)) {
         volumeAtten = gltfPbrVolumeAttenuation(pbr.volume.x, pbr.volume.y, pbr.volumeColor.rgb);
     }
 
-    let ambient = select(localAmbient, vec3f(0.0), hasTransmission) + ambientIbl;
+    let ambient = select(localAmbient, vec3f(0.0), hasOpticalTransmission || iorCompatibility) + ambientIbl;
     var baseRadiance = ambient + specularIbl + sheenIbl;
-    if (hasClearcoat && (iblEnabled || hasTransmission)) {
+    if (hasClearcoat && (iblEnabled || hasOpticalTransmission || iorCompatibility)) {
         // P-02：O3 pbr.frag:210-221 —— 清漆用独立法线取 mip0 锐利环境反射，
         // 再以同一 weight 覆盖 base+punctual 之外的环境项；lod 用感知粗糙度而非 α。
         let ccReflection = reflect(-wo, ccNormal);

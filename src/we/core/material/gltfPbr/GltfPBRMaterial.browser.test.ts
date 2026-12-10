@@ -230,7 +230,8 @@ describe('S2-B3 · GltfPBRMaterial 规范化描述 → group(2) uniform', () => 
 
     it('P-02：ior 写入 specularIor.y/z 且 featureMask bit24 独立置位', () => {
         const description = createDefaultGltfMaterialDescription();
-        description.extensions['KHR_materials_ior'] = { ior: 2.42, compatibilityMode: false };
+        const ior = { ior: 2.42, compatibilityMode: false };
+        description.extensions['KHR_materials_ior'] = ior;
         description.featureMask = '0x0000000001000000'; // bit24 = ext.ior
         const { material, buffer } = makeMaterial(description);
         material.writeUniformBuffer();
@@ -241,6 +242,11 @@ describe('S2-B3 · GltfPBRMaterial 规范化描述 → group(2) uniform', () => 
         expect(f[slot(88)]).toBeCloseTo(0, 6); // specularIor.z = compatibilityMode
         expect(f[slot(92)]).toBe(0); // ior 无纹理：specularIor.w 纹理 flag 为 0
         expect(u32[12] & (1 << 24)).toBe(1 << 24); // bit24 独立置位
+
+        ior.ior = Number.MAX_VALUE;
+        material.writeUniformBuffer();
+        expect(f[slot(84)]).toBe((2 - 2 ** -23) * 2 ** 127);
+        expect(f[slot(88)]).toBe(0);
     });
 
     it('P-01：两张 specular 纹理的存在 flag 与 T·R·S 写入 416..479', () => {

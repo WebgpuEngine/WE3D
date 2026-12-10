@@ -74,14 +74,15 @@ describe('S2-B2 · glTF PBR FS 渲染模式编译', () => {
 });
 
 describe('P-06 transmission math on WebGPU', () => {
-    it('projects viewport coordinates, selects LOD by IOR, and evaluates back lighting', async () => {
+    it('projects viewport coordinates and verifies IOR, LOD, and back lighting', async () => {
         const device = await getDevice();
+        const byteLength = 5 * 4 * Float32Array.BYTES_PER_ELEMENT;
         const result = device.createBuffer({
-            size: 48,
+            size: byteLength,
             usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
         });
         const readback = device.createBuffer({
-            size: 48,
+            size: byteLength,
             usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
         });
         try {
@@ -90,7 +91,7 @@ describe('P-06 transmission math on WebGPU', () => {
                     WGSL_SPECULAR +
                     WGSL_TRANSMISSION +
                     /* wgsl */ `
-@group(0) @binding(0) var<storage, read_write> output: array<vec4f, 3>;
+@group(0) @binding(0) var<storage, read_write> output: array<vec4f, 5>;
 @compute @workgroup_size(1) fn probe() {
     let N = vec3f(0, 0, 1);
     let viewport = vec4f(16, 8, 64, 32);
@@ -107,6 +108,13 @@ describe('P-06 transmission math on WebGPU', () => {
     let front = gltfPbrPunctualTransmission(N, N, N, 0.25, vec3f(0.04), vec3f(1)).r;
     let ray = gltfPbrTransmissionRay(N, N, 0.5, vec3f(1, 2, 3), 2.0 / 3.0);
     output[2] = vec4f(back, front, ray.z, length(gltfPbrTransmissionRay(N, N, 0.0, vec3f(1, 2, 3), 2.0 / 3.0)));
+    output[3] = vec4f(gltfPbrIorToF0(1.0, 0.0), gltfPbrIorToF0(1.33, 0.0),
+        gltfPbrIorToF0(1.5, 0.0), gltfPbrIorToF0(2.42, 0.0));
+    let V = vec3f(sqrt(0.75), 0.0, 0.5);
+    let volumeRay = gltfPbrTransmissionRay(N, V, 1.0, vec3f(1), 1.0 / 2.42);
+    let maxIor = 3.4028234663852886e38;
+    output[4] = vec4f(volumeRay.x, volumeRay.z,
+        gltfPbrIorToF0(0.0, 1.0), gltfPbrIorToF0(maxIor, 0.0) * gltfPbrTransmissionIorScale(maxIor, false));
 }
 `,
             });
@@ -124,7 +132,7 @@ describe('P-06 transmission math on WebGPU', () => {
             pass.setBindGroup(0, group);
             pass.dispatchWorkgroups(1);
             pass.end();
-            encoder.copyBufferToBuffer(result, 0, readback, 0, 48);
+            encoder.copyBufferToBuffer(result, 0, readback, 0, byteLength);
             device.queue.submit([encoder.finish()]);
             await readback.mapAsync(GPUMapMode.READ);
             const data = new Float32Array(readback.getMappedRange()).slice();
@@ -134,7 +142,15 @@ describe('P-06 transmission math on WebGPU', () => {
             expect(data[6]).toBeCloseTo(Math.log2(1280) * 0.5 * 0.5, 5);
             expect(data[7]).toBe(10);
             expect(data[8]).toBeCloseTo(0.96 / (4 * Math.PI * 0.25 ** 2), 5);
-            expect(Array.from(data.slice(9))).toEqual([0, -1.5, 0]);
+            expect(Array.from(data.slice(9, 12))).toEqual([0, -1.5, 0]);
+            expect(data[12]).toBe(0);
+            expect(data[13]).toBeCloseTo(0.020059312, 7);
+            expect(data[14]).toBeCloseTo(0.04, 7);
+            expect(data[15]).toBeCloseTo(0.172394925, 7);
+            const sinTransmission = Math.sqrt(0.75) / 2.42;
+            expect(data[16]).toBeCloseTo(-sinTransmission, 7);
+            expect(data[17]).toBeCloseTo(-Math.sqrt(1 - sinTransmission ** 2), 7);
+            expect(Array.from(data.slice(18))).toEqual([1, 1]);
         } finally {
             readback.destroy();
             result.destroy();
