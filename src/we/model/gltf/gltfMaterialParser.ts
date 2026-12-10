@@ -152,6 +152,19 @@ export class GltfMaterialParser {
                 transmission.transmissionTexture = ref;
                 if (ref) this.trackTextureFeatures(ref, featureIds);
             }
+            const volume = description.extensions['KHR_materials_volume'] as
+                { thicknessTexture?: unknown } | undefined;
+            if (volume?.thicknessTexture != null) {
+                const ref = this.parseTextureRef(
+                    volume.thicknessTexture,
+                    input.gltf,
+                    'g-linear',
+                    'linear',
+                    report,
+                );
+                volume.thicknessTexture = ref;
+                if (ref?.sourceStatus === 'ok') this.trackTextureFeatures(ref, featureIds);
+            }
             this.normalizeClearcoatTextures(material, input.gltf, description, featureIds, report);
             this.normalizeSheenTextures(material, input.gltf, description, featureIds, report);
             this.normalizeIridescenceTextures(

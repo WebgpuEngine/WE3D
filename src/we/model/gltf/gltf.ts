@@ -600,7 +600,12 @@ export class GLTFModel extends BaseModel {
             premultipliedAlpha?: boolean;
         },
     ): Promise<T | false> {
-        const key = id;
+        // A glTF image or texture can be shared by sRGB color and linear data slots.
+        const key =
+            id !== 'default' &&
+            (kind === T_ModelResKind.texture || kind === T_ModelResKind.GPUTexture)
+                ? `${Number(id)}:${optione?.format ?? 'rgba8unorm-srgb'}:${optione?.premultipliedAlpha ?? false}`
+                : id;
         switch (kind) {
             case T_ModelResKind.GPUBuffers:
                 if (this.modelRes.GPUBuffers.has(key)) {

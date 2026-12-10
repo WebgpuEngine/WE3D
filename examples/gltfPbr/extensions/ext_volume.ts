@@ -1,4 +1,4 @@
 import { setupExtScene } from './ext_helper';
 
-// S2-E1 · KHR_materials_volume：官方 CompareVolume 两球对照，模型自带棋盘背板。
-await setupExtScene('CompareVolume');
+// P-08：两球及棋盘均由官方 CompareVolume.glb 提供。
+await setupExtScene('CompareVolume', { backgroundColor: [1, 1, 1, 1] });

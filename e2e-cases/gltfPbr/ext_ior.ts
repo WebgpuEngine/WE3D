@@ -4,7 +4,7 @@ import { createGLTFModel, E_ToneMappingType, IBL, initScene, PerspectiveCamera }
 const scene = await initScene({
     initConfig: {
         canvas: 'render',
-        backgroudColor: [1, 1, 1, 1],
+        backgroudColor: [8, 8, 8, 1],
         toneMapping: E_ToneMappingType.linear,
     },
 });

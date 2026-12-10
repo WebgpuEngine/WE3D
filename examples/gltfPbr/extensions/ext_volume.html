@@ -4,17 +4,22 @@
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>KHR_materials_volume</title>
+        <link rel="icon" href="data:," />
         <style>
             html,
             body {
                 margin: 0;
                 height: 100%;
             }
+            body {
+                display: grid;
+                align-items: center;
+                background-color: #ffffff;
+            }
             canvas {
                 display: block;
                 width: 100%;
-                height: 100%;
-                background-color: #ffffff;
+                height: min(100%, 100vw);
             }
         </style>
         <script src="./ext_volume.ts" type="module"></script>

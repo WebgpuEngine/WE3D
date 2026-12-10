@@ -35,7 +35,10 @@ export abstract class ModelDataLoader {
     abstract getAccessorArray(index: number, useFor: E_accessorUseFor): Promise<number[]>;
 
     abstract getImages(): GLTF.IImage[] | undefined;
-    abstract getImage(index: number): Promise<ImageBitmap | undefined>;
+    abstract getImage(
+        index: number,
+        colorSpaceConversion?: ColorSpaceConversion,
+    ): Promise<ImageBitmap | undefined>;
 
     abstract getSamplers(): GLTF.ISampler[] | undefined;
     abstract getSampler(index: number): GLTF.ISampler | undefined;

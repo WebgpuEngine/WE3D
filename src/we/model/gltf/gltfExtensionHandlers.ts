@@ -293,16 +293,13 @@ export function createS2ExtensionHandlers(): Map<string, I_GltfExtensionHandler>
         read: (ctx) => {
             const ext = readRecord(ctx.material.extensions?.['KHR_materials_volume']);
             if (!ext) return null;
-            const thicknessFactor = asNumber(ext['thicknessFactor'], 0);
-            const attenuationDistance =
-                typeof ext['attenuationDistance'] === 'number'
-                    ? (ext['attenuationDistance'] as number)
-                    : null;
+            const thicknessFactor = Math.max(asNumber(ext['thicknessFactor'], 0), 0);
+            const attenuationDistance = asNumber(ext['attenuationDistance'], 0);
             return {
                 block: {
                     thicknessFactor,
                     thicknessTexture: readTextureInfo(ext['thicknessTexture']),
-                    attenuationDistance,
+                    attenuationDistance: attenuationDistance > 0 ? attenuationDistance : null,
                     attenuationColor: asFactor3(ext['attenuationColor'], [1, 1, 1]),
                 },
                 features: ['ext.volume'],

@@ -56,9 +56,10 @@ export async function initMaterials(scope: GLTFModel) {
                     format: GPUTextureFormat,
                 ): Promise<Texture | undefined> => {
                     if (!ref) return undefined;
-                    return (await scope.getRes(T_ModelResKind.texture, ref.index, {
+                    const texture = await scope.getRes<Texture>(T_ModelResKind.texture, ref.index, {
                         format,
-                    })) as Texture;
+                    });
+                    return texture || undefined;
                 };
                 const anisotropyTexture =
                     (
@@ -72,7 +73,12 @@ export async function initMaterials(scope: GLTFModel) {
                       }
                     | undefined;
                 const transmissionBlock = description.extensions['KHR_materials_transmission'] as
-                    { transmissionTexture?: I_GltfTextureRef | null } | undefined;
+                    | { transmissionFactor?: number; transmissionTexture?: I_GltfTextureRef | null }
+                    | undefined;
+                const volumeBlock = description.extensions['KHR_materials_volume'] as
+                    | { thicknessFactor?: number; thicknessTexture?: I_GltfTextureRef | null }
+                    | undefined;
+                const volumeThickness = volumeBlock?.thicknessTexture;
                 const clearcoatBlock = description.extensions['KHR_materials_clearcoat'] as
                     | {
                           clearcoatTexture?: { index: number } | null;
@@ -150,6 +156,14 @@ export async function initMaterials(scope: GLTFModel) {
                     ),
                     iridescenceThickness: await loadTexture(
                         iridescenceBlock?.iridescenceThicknessTexture ?? null,
+                        'rgba8unorm',
+                    ),
+                    volumeThickness: await loadTexture(
+                        (transmissionBlock?.transmissionFactor ?? 0) > 0 &&
+                            (volumeBlock?.thicknessFactor ?? 0) > 0 &&
+                            volumeThickness?.sourceStatus === 'ok'
+                            ? volumeThickness
+                            : null,
                         'rgba8unorm',
                     ),
                 };

@@ -9,7 +9,7 @@ import { GltfPBRMaterial } from './GltfPBRMaterial';
 
 function makeMaterial(description: I_NormalizedMaterialDescription) {
     const material = Object.create(GltfPBRMaterial.prototype) as GltfPBRMaterial;
-    const buffer = new ArrayBuffer(768);
+    const buffer = new ArrayBuffer(800);
     material.inputValues = { description };
     material.bindGroupNumber = 2;
     material.uniformPointer = {} as GltfPBRMaterial['uniformPointer'];
@@ -68,6 +68,8 @@ function makeMaterial(description: I_NormalizedMaterialDescription) {
         uvIridescenceThickness: new Float32Array(buffer, 720, 4),
         uvIridescenceThicknessExtra: new Float32Array(buffer, 736, 4),
         iridescenceFlags: new Uint32Array(buffer, 752, 1),
+        uvVolumeThickness: new Float32Array(buffer, 768, 4),
+        uvVolumeThicknessExtra: new Float32Array(buffer, 784, 4),
     };
     return { material, buffer };
 }

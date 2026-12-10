@@ -108,6 +108,9 @@ struct st_gltfPbr_Uniform {
     iridescenceFlags : u32,
     _iridescencePad0 : u32,
     _iridescencePad1 : vec2f,
+
+    uvVolumeThickness : vec4f,
+    uvVolumeThicknessExtra : vec4f,
 };
 
 // 扩展纹理声明由 GltfPBRMaterial.getGroupAndBindingString() 按本材质实际纹理按需注入。
@@ -235,6 +238,7 @@ fn gltfPbrLight(
     specularA : f32,
     specularColorTex : vec3f,
     transmissionT : f32,
+    volumeThickness : f32,
     ccFactor : f32,
     ccRoughness : f32,
     ccNormal : vec3f,
@@ -281,9 +285,9 @@ fn gltfPbrLight(
     let transmissionActive = hasOpticalTransmission && transmissionT > 0.0 && metallic < 1.0;
     let iorScale = gltfPbrTransmissionIorScale(pbr.specularIor.y, iorCompatibility);
     var ray = vec3f(0.0);
-    if (transmissionActive && gltfPbrHasFeature(V_BIT_VOLUME)) {
+    if (transmissionActive && volumeThickness > 0.0) {
         let eta = 1.0 / max(pbr.specularIor.y, 1.0);
-        ray = gltfPbrTransmissionRay(normal, wo, pbr.volume.x, fsInput.modelScale, eta);
+        ray = gltfPbrTransmissionRay(normal, wo, volumeThickness, fsInput.modelScaleAndOrientation.xyz, eta);
     }
     let volumeTransmission = gltfPbrVolumeAttenuation(length(ray), pbr.volume.y, pbr.volumeColor.rgb);
     // P-04：官方 pbr.frag:142-149 —— 薄膜光谱反射率 I 一次性算好（NdotV 后），
@@ -556,12 +560,6 @@ fn gltfPbrLight(
         }
     }
 
-    // volume：Beer-Lambert 衰减透射/环境项；thickness=0 或 attenuationDistance=0（+∞）时无衰减。
-    var volumeAtten = vec3f(1.0);
-    if (!hasTransmission && !iorCompatibility && gltfPbrHasFeature(V_BIT_VOLUME)) {
-        volumeAtten = gltfPbrVolumeAttenuation(pbr.volume.x, pbr.volume.y, pbr.volumeColor.rgb);
-    }
-
     let ambient = select(localAmbient, vec3f(0.0), hasOpticalTransmission || iorCompatibility) + ambientIbl;
     var baseRadiance = ambient + specularIbl + sheenIbl;
     if (hasClearcoat && (iblEnabled || hasOpticalTransmission || iorCompatibility)) {
@@ -576,7 +574,7 @@ fn gltfPbrLight(
         }
         baseRadiance = mix(baseRadiance, ccIBL, ccWeight);
     }
-    let direct = (baseRadiance + Lo) * volumeAtten;
+    let direct = baseRadiance + Lo;
     // O3 pbr.frag:356：清漆层在 emission 之上，emission 随 weight 衰减。
     let emissiveFinal = emissiveColor * emissiveIntensity * (1.0 - ccWeight);
     // color.rgb 已在 gltfPbrDiffuse/gltfPbrF0/ambient 中消费，此处不得再次相乘
@@ -668,6 +666,18 @@ fn gltfPbrLight(
     }
     //#endif
     let transmissionT = gltfPbrTransmissionFactor(pbr.transmission.x, transmissionTex);
+    let hasVolumeBoundary = hasTransmission && gltfPbrHasFeature(V_BIT_VOLUME) && pbr.volume.x > 0.0;
+    let volumeFrontFacing = frontFacing != (fsInput.modelScaleAndOrientation.w < 0.0);
+    let materialFrontFacing = select(frontFacing, volumeFrontFacing, hasVolumeBoundary);
+    var volumeThickness = select(0.0, pbr.volume.x, hasVolumeBoundary);
+    //#ifTexture volumeThickness
+    if (hasVolumeBoundary && pbr.specularIor.z < 0.5) {
+        let uvT = gltfPbrTransformUv(
+            gltfPbrSelectUv(uv, uv1, pbr.uvVolumeThicknessExtra.z),
+            pbr.uvVolumeThickness, pbr.uvVolumeThicknessExtra);
+        volumeThickness *= textureSample(u_texture_volumeThickness, u_sampler_volumeThickness, uvT).g;
+    }
+    //#endif
     if (hasTransmission) {
         metallic = clamp(metallic, 0.0, 1.0);
         rawRoughness = clamp(rawRoughness, 0.0, 1.0);
@@ -711,7 +721,7 @@ fn gltfPbrLight(
         ccNormal = normalize(tbn * normalize(vec3f(mapNormal.xy * pbr.clearcoat.z, mapNormal.z)));
     }
     //#endif
-    if (pbr.doubleSided == 1u && !frontFacing) {
+    if (!hasVolumeBoundary && pbr.doubleSided == 1u && !frontFacing) {
         ccNormal = -ccNormal;
     }
 
@@ -795,7 +805,7 @@ fn gltfPbrLight(
         normal = normalize(tbn * normalize(vec3f(mapNormal.xy * scale, mapNormal.z)));
     }
     // RFC-04 D5：双面材质背面法线必须在光照前取反；单面材质不受影响。
-    if (pbr.doubleSided == 1u && !frontFacing) {
+    if (!hasVolumeBoundary && pbr.doubleSided == 1u && !frontFacing) {
         normal = -normal;
     }
 
@@ -808,6 +818,11 @@ fn gltfPbrLight(
     materialKind = select(1u, 0u, pbr.shadingModel == 1u);
     defer_4xU8InF16 = encodeLightAndShadowFromU8x4ToU8bit(acceptShadow, shadowKind, acceptlight, materialKind);
     RMAO = vec3f(roughness, metallic, ao);
+
+    // The material's positive thickness factor defines the boundary, including zero-thickness texels.
+    if (hasVolumeBoundary && !materialFrontFacing) {
+        discard;
+    }
 
     // RFC-04 D5：alpha >= cutoff 保留（legacy 的 <= 属冻结边界，不在新材质复用）。
     if (pbr.alphaMode == 1u && materialColor.a < pbr.mrAlpha.w) {
@@ -824,8 +839,9 @@ fn gltfPbrLight(
             materialColor = gltfPbrLight(
                 fsInput, normal, geometricNormal, normalUv, fsInput.tangent, anisotropyDir, anisotropyStrength,
                 albedo, metallic, roughness, rawRoughness, ao, materialColor, emissiveRGB, emissiveIntensity,
-                specularA, specularColorTex, select(0.0, transmissionT, hasTransmission), ccFactor, ccRoughness, ccNormal,
-                sheenColor, sheenRoughness, iridescenceFactor, iridescenceThickness, hasTransmission, frontFacing);
+                specularA, specularColorTex, select(0.0, transmissionT, hasTransmission), volumeThickness,
+                ccFactor, ccRoughness, ccNormal,
+                sheenColor, sheenRoughness, iridescenceFactor, iridescenceThickness, hasTransmission, materialFrontFacing);
         } else {
             materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);
         }

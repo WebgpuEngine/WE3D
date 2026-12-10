@@ -252,4 +252,4 @@ console.log({ maxRelativeError });
 - 示例加载 CompareIor.glb 的两个球和 `Checker` 网格，背景快照捕获同一场景。移除示例里挡在 GLB 棋盘前方的平面，清屏使用线性白色，窄视口的画布宽高比至少为 1。 [IOR 示例](../../../../../examples/gltfPbr/extensions/ext_ior.html)
 - 浏览器回归验证 f32 上限、常规 IOR 对应的 F0、60° 入射的体积射线、两种渲染模式下的透射权重和兼容模式。开发者在真实 GPU 上检查了示例的横屏和竖屏画面、GLB 网格、快照 mip 链及资源请求。
 - `npm run ci` 通过，包含全部 98 项真实 GPU e2e。横屏切换竖屏时，快照 mip 链从 10 级重建为 9 级，Arcball 相机仍可操作。
-- 用户指定以当前示例建立 IOR e2e 用例。用例沿用示例的相机、IBL、线性色调映射及白色清屏，透射背景使用 GLB 内置棋盘。已刷新索引，并以真实 GPU 为该用例生成 600×600 基线。 [e2e 用例](../../../../../e2e-cases/gltfPbr/ext_ior.html) · [GPU 基线](../../../../../tests/e2e/baseline/examples.spec.ts-snapshots/gltfPbr-ext-ior.png)
+- 用户指定以当前示例建立 IOR e2e 用例。页面结构、全视口画布和线性白色清屏 `[8,8,8,1]` 与同目录 gltfPbr 扩展用例一致。透射背景使用 GLB 内置棋盘，600×600 基线由真实 GPU 局部重建。 [e2e 用例](../../../../../e2e-cases/gltfPbr/ext_ior.html) · [GPU 基线](../../../../../tests/e2e/baseline/examples.spec.ts-snapshots/gltfPbr-ext-ior.png)

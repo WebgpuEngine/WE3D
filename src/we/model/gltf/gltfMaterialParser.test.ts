@@ -628,6 +628,38 @@ describe('A4 · 批 B 扩展（O2 逐项）', () => {
         expect(result.features.featureIds).not.toContain('ext.transmission');
         expect(codesOf(result.diagnostics)).toContain(E_GltfDiagnosticCode.E_SCHEMA_INVALID);
     });
+
+    it('volume：厚度贴图使用线性 G、独立 sampler 和 UV override', () => {
+        const result = parse(
+            {
+                extensions: {
+                    KHR_materials_transmission: { transmissionFactor: 1 },
+                    KHR_materials_volume: {
+                        thicknessFactor: 0.75,
+                        thicknessTexture: {
+                            index: 0,
+                            extensions: { KHR_texture_transform: { texCoord: 1 } },
+                        },
+                    },
+                },
+            },
+            { textures: [{ source: 0, sampler: 0 }], samplers: [{ wrapS: 33071 }] },
+        );
+        expect(result.description.extensions['KHR_materials_volume']).toMatchObject({
+            thicknessFactor: 0.75,
+            attenuationDistance: null,
+            attenuationColor: [1, 1, 1],
+            thicknessTexture: {
+                index: 0,
+                texCoord: 0,
+                channels: 'g-linear',
+                colorSpace: 'linear',
+                transform: { texCoordOverride: 1 },
+                sampler: { wrapS: 33071, wrapT: 10497 },
+            },
+        });
+        expect(result.features.featureIds).toContain('core.texCoord1Plus');
+    });
 });
 
 describe('A4 · handler 注册边界（RFC-01 §2.6.3）', () => {

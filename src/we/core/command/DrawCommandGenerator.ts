@@ -667,7 +667,15 @@ export class DrawCommandGenerator {
     ): GPURenderPipeline {
         //1、组装 descriptor 的可序列化状态（layout 依赖 GPUPipelineLayout，延迟到未命中时创建）
         const fragmentState = fragment.fs;
-        const primitiveState = values.render.primitive;
+        const material = values.system?.material;
+        // Volume instances can have opposite winding within one draw.
+        const volumeBoundary =
+            material?.type === E_materialTypeForBindGroup.TT &&
+            material.owner instanceof GltfPBRMaterial &&
+            material.owner.hasVolumeBoundary;
+        const primitiveState: GPUPrimitiveState | undefined = volumeBoundary
+            ? { ...values.render.primitive, cullMode: 'none' }
+            : values.render.primitive;
         let multisampleState: GPUMultisampleState | undefined;
         if (this.MSAA && values.system && values.system.MSAA == 'MSAA') {
             multisampleState = {
@@ -682,7 +690,6 @@ export class DrawCommandGenerator {
                 depthStencilState = values.render.depthStencil;
             } else {
                 if (values.transparent) {
-                    const material = values.system?.material;
                     // Full-coverage transmission has already composed its background.
                     // Keep the nearest covered surface when one draw submits overlapping triangles.
                     const writesTransmissionDepth =

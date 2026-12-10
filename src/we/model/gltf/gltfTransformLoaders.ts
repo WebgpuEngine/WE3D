@@ -76,7 +76,7 @@ export class GltfDataAtTransform extends ModelDataLoader {
     GPUBuffers: Map<unknown, GPUBuffer> = new Map();
     accessor: Map<unknown, unknown> = new Map();
     private arrayCache = new Map<number, Uint32Array | Int32Array | Float32Array>();
-    private imageCache = new Map<number, Promise<ImageBitmap | undefined>>();
+    private imageCache = new Map<string, Promise<ImageBitmap | undefined>>();
 
     constructor(
         url: string,
@@ -542,8 +542,12 @@ export class GltfDataAtTransform extends ModelDataLoader {
     ///////////////////////////////////////////////////////////////////////////////////////////////
     // 图片：Texture.getImage()（bufferView / 外部 URI / data-URI / GLB 统一）
     ///////////////////////////////////////////////////////////////////////////////////////////////
-    async getImage(index: number): Promise<ImageBitmap | undefined> {
-        const hit = this.imageCache.get(index);
+    async getImage(
+        index: number,
+        colorSpaceConversion: ColorSpaceConversion = 'default',
+    ): Promise<ImageBitmap | undefined> {
+        const key = `${index}:${colorSpaceConversion}`;
+        const hit = this.imageCache.get(key);
         if (hit) return hit;
         const promise = (async () => {
             const texture = this.textures[index];
@@ -557,9 +561,9 @@ export class GltfDataAtTransform extends ModelDataLoader {
             // P1-3：显式 MIME 白名单（PNG / JPEG / WebP），不支持的类型明确报错
             const mimeType = resolveImageMimeType(declared, bytes);
             const ab = bytes.slice().buffer as ArrayBuffer;
-            return createImageBitmap(new Blob([ab], { type: mimeType }));
+            return createImageBitmap(new Blob([ab], { type: mimeType }), { colorSpaceConversion });
         })();
-        this.imageCache.set(index, promise);
+        this.imageCache.set(key, promise);
         return promise;
     }
 }

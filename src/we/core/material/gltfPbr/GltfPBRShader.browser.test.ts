@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ShaderRegister } from '../../SHR/shaderRegister';
 import WGSL_TRANSMISSION from '../../shaders/function/brdf/lobe_transmission.wgsl?raw';
 import WGSL_SPECULAR from '../../shaders/function/brdf/lobe_specular.wgsl?raw';
+import WGSL_VOLUME from '../../shaders/function/brdf/lobe_volume.wgsl?raw';
 
 async function getDevice(): Promise<GPUDevice> {
     const adapter = await navigator.gpu.requestAdapter();
@@ -46,7 +47,9 @@ const V_GROUP2_DECL = `
 @group(2) @binding(33) var u_sampler_iridescence : sampler;
 @group(2) @binding(34) var u_texture_iridescenceThickness : texture_2d<f32>;
 @group(2) @binding(35) var u_sampler_iridescenceThickness : sampler;
-@group(2) @binding(36) var<uniform> u_transmissionViewport : vec4f;
+@group(2) @binding(36) var u_texture_volumeThickness : texture_2d<f32>;
+@group(2) @binding(37) var u_sampler_volumeThickness : sampler;
+@group(2) @binding(38) var<uniform> u_transmissionViewport : vec4f;
 `;
 
 describe('S2-B2 · glTF PBR FS 渲染模式编译', () => {
@@ -76,7 +79,7 @@ describe('S2-B2 · glTF PBR FS 渲染模式编译', () => {
 describe('P-06 transmission math on WebGPU', () => {
     it('projects viewport coordinates and verifies IOR, LOD, and back lighting', async () => {
         const device = await getDevice();
-        const byteLength = 5 * 4 * Float32Array.BYTES_PER_ELEMENT;
+        const byteLength = 8 * 4 * Float32Array.BYTES_PER_ELEMENT;
         const result = device.createBuffer({
             size: byteLength,
             usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
@@ -90,8 +93,9 @@ describe('P-06 transmission math on WebGPU', () => {
                 code:
                     WGSL_SPECULAR +
                     WGSL_TRANSMISSION +
+                    WGSL_VOLUME +
                     /* wgsl */ `
-@group(0) @binding(0) var<storage, read_write> output: array<vec4f, 5>;
+@group(0) @binding(0) var<storage, read_write> output: array<vec4f, 8>;
 @compute @workgroup_size(1) fn probe() {
     let N = vec3f(0, 0, 1);
     let viewport = vec4f(16, 8, 64, 32);
@@ -115,6 +119,14 @@ describe('P-06 transmission math on WebGPU', () => {
     let maxIor = 3.4028234663852886e38;
     output[4] = vec4f(volumeRay.x, volumeRay.z,
         gltfPbrIorToF0(0.0, 1.0), gltfPbrIorToF0(maxIor, 0.0) * gltfPbrTransmissionIorScale(maxIor, false));
+    let c = vec3f(0.15, 1.0, 0.5);
+    let scaled = gltfPbrTransmissionRay(N, V, 0.5, vec3f(2, 1, 1), 2.0 / 3.0);
+    output[5] = vec4f(gltfPbrVolumeAttenuation(0.5, 0.25, c), length(scaled));
+    output[6] = vec4f(gltfPbrVolumeAttenuation(0.75, 0.25, c),
+        gltfPbrVolumeAttenuation(length(scaled), 0.25, c).r);
+    output[7] = vec4f(gltfPbrVolumeAttenuation(1.0, 0.125, vec3f(0, 1, 0.5)).rg,
+        gltfPbrVolumeAttenuation(0.0, 0.25, vec3f(0)).r,
+        gltfPbrVolumeAttenuation(1.0, 0.0, vec3f(0)).r);
 }
 `,
             });
@@ -150,7 +162,16 @@ describe('P-06 transmission math on WebGPU', () => {
             const sinTransmission = Math.sqrt(0.75) / 2.42;
             expect(data[16]).toBeCloseTo(-sinTransmission, 7);
             expect(data[17]).toBeCloseTo(-Math.sqrt(1 - sinTransmission ** 2), 7);
-            expect(Array.from(data.slice(18))).toEqual([1, 1]);
+            expect(Array.from(data.slice(18, 20))).toEqual([1, 1]);
+            expect(data[20]).toBeCloseTo(0.0225, 6);
+            expect(data[21]).toBe(1);
+            expect(data[22]).toBeCloseTo(0.25, 6);
+            expect(data[23]).toBeCloseTo(Math.sqrt(0.5), 6);
+            expect(data[24]).toBeCloseTo(0.003375, 6);
+            expect(data[25]).toBe(1);
+            expect(data[26]).toBeCloseTo(0.125, 6);
+            expect(data[27]).toBeCloseTo(0.004673413, 6);
+            expect(Array.from(data.slice(28))).toEqual([0, 1, 1, 1]);
         } finally {
             readback.destroy();
             result.destroy();

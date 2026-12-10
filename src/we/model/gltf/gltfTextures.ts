@@ -136,7 +136,10 @@ export async function getGPUTexture(
 ) {
     const images = scope.DataLoader.getImages();
     if (images) {
-        const perImageData = await scope.DataLoader.getImage(Number(id));
+        const perImageData = await scope.DataLoader.getImage(
+            Number(id),
+            format === 'rgba8unorm' ? 'none' : 'default',
+        );
         if (!perImageData) {
             console.error('getGPUTextures error, id:', id);
             return;
@@ -160,7 +163,7 @@ export async function getGPUTexture(
             { texture: gpuTexture, premultipliedAlpha: premultipliedAlpha },
             [perImageData.width, perImageData.height],
         );
-        scope.modelRes.GPUTexture.set(Number(id), gpuTexture);
+        scope.modelRes.GPUTexture.set(`${Number(id)}:${format}:${premultipliedAlpha}`, gpuTexture);
         return gpuTexture;
     } else {
         console.error('images not found.');
@@ -239,7 +242,7 @@ export async function getTexture(
             scope.scene,
         );
         await perTexture.init(scope.scene);
-        scope.modelRes.texture.set(Number(id), perTexture);
+        scope.modelRes.texture.set(`${id}:${format}:${premultipliedAlpha}`, perTexture);
         return perTexture;
     } else {
         throw new Error('textures not found.');

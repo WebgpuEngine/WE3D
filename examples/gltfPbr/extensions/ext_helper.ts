@@ -5,13 +5,11 @@ import {
     initScene,
     IBL,
     createGLTFModel,
-    PlaneGeometry,
     BoxGeometry,
     CubeTextureMaterial,
     Mesh,
     IV_MeshEntity,
     PrefilteredCubemap,
-    TextureMaterial,
 } from '@we3d';
 
 declare global {
@@ -111,16 +109,6 @@ export async function setupExtScene(
             scale: [4000, 4000, 4000],
         } as IV_MeshEntity);
         await scene.add(skyMesh);
-    }
-
-    // Volume 示例的全屏棋盘布景。
-    if (modelName === 'CompareVolume') {
-        const checker = new Mesh({
-            attributes: { geometry: new PlaneGeometry({ width: 8, height: 8 }) },
-            material: new TextureMaterial({ texture: '/resource/images/checkerboard_512.png' }),
-            position: [0, 0, -0.9],
-        } as IV_MeshEntity);
-        await scene.add(checker);
     }
 
     const gltf = await createGLTFModel({

@@ -74,7 +74,14 @@ describe('P-06 transmission in the transparent render pass', () => {
                 description.emissiveFactor = [0.02, 0.03, 0.04];
                 const material = new GltfPBRMaterial({
                     description,
-                    textures: { transmission: texture },
+                    textures: {
+                        transmission: texture,
+                        volumeThickness: texture,
+                        specular: texture,
+                        specularColor: texture,
+                        clearcoat: texture,
+                        clearcoatRoughness: texture,
+                    },
                 });
                 const surface = new Mesh({
                     attributes: { geometry: new PlaneGeometry({ width: 1, height: 1 }) },
@@ -82,10 +89,10 @@ describe('P-06 transmission in the transparent render pass', () => {
                 });
                 await scene.add(surface);
 
-                const renderPixel = async (r: number) => {
+                const renderPixel = async (r: number, g = 255) => {
                     device.queue.writeTexture(
                         { texture: source },
-                        new Uint8Array([r, 255, 255, 255]),
+                        new Uint8Array([r, g, 255, 255]),
                         { bytesPerRow: 4 },
                         [1, 1],
                     );
@@ -206,6 +213,39 @@ describe('P-06 transmission in the transparent render pass', () => {
                         3,
                     );
                 }
+
+                const volume = {
+                    thicknessFactor: 0.75,
+                    attenuationDistance: 0.25,
+                    attenuationColor: [0.15, 1, 0.5],
+                };
+                description.extensions['KHR_materials_volume'] = volume;
+                description.featureMask = '0x0000000007800000';
+                description.doubleSided = true;
+                for (const g of [0, 85, 170, 255]) {
+                    const pixel = await renderPixel(255, g);
+                    for (let channel = 0; channel < 3; channel++) {
+                        const attenuation = volume.attenuationColor[channel] ** (g / 85);
+                        expect(pixel[channel]).toBeCloseTo(
+                            emission[channel] +
+                                (unreflected[channel] - emission[channel]) * attenuation,
+                            3,
+                        );
+                    }
+                }
+                const volumeFront = await renderPixel(255, 170);
+                surface.Position = [2, 0, 0];
+                const mirroredVolume = new Mesh({
+                    attributes: { geometry: new PlaneGeometry({ width: 1, height: 1 }) },
+                    material,
+                    scale: [-1, 1, 1],
+                });
+                await scene.add(mirroredVolume);
+                expect(await renderPixel(255, 170)).toEqual(volumeFront);
+                mirroredVolume.Position = [2, 0, 0];
+                surface.Position = [0, 0, 0];
+                delete description.extensions['KHR_materials_volume'];
+                description.doubleSided = false;
 
                 ior.ior = 0;
                 ior.compatibilityMode = true;

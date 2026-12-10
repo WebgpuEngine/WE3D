@@ -46,7 +46,8 @@ export type T_GltfPbrTextureSlot =
     | 'sheenColor'
     | 'sheenRoughness'
     | 'iridescence'
-    | 'iridescenceThickness';
+    | 'iridescenceThickness'
+    | 'volumeThickness';
 
 interface I_SceneWithGltfPbrIblIntensity {
     gltfPbrIblIntensity?: number;
@@ -77,6 +78,7 @@ const V_GLTF_PBR_EXTRA_TEXTURE_SLOTS: readonly T_GltfPbrTextureSlot[] = [
     'sheenRoughness',
     'iridescence',
     'iridescenceThickness',
+    'volumeThickness',
 ];
 
 type T_GltfPbrUniformViews = {
@@ -137,10 +139,13 @@ type T_GltfPbrUniformViews = {
     uvIridescenceThicknessExtra: Float32Array;
     /** P-04：bit0=iridescenceTexture、bit1=iridescenceThicknessTexture。 */
     iridescenceFlags: Uint32Array;
+    uvVolumeThickness: Float32Array;
+    uvVolumeThicknessExtra: Float32Array;
 };
 
 const V_ALPHA_MODE_CODE = { OPAQUE: 0, MASK: 1, BLEND: 2 } as const;
 const V_MAX_FINITE_F32 = (2 - 2 ** -23) * 2 ** 127;
+const V_MIN_NORMAL_F32 = 2 ** -126;
 
 /** RFC-04 D5：直 alpha over 合成因子；legacy BaseMaterial 的预乘口径为冻结值，不在此复用。 */
 const V_GLTF_STRAIGHT_ALPHA_BLEND: GPUBlendState = {
@@ -180,12 +185,18 @@ function writeUvTransformViews(
 export class GltfPBRMaterial extends BaseMaterial {
     declare inputValues: IV_GltfPBRMaterial;
 
-    /** 与 st_gltfPbr_Uniform 一一对应：core 80 B + 批 B 144 B + 纹理链 160 B + anisotropy UV 32 B + specular UV 64 B + transmission UV 32 B + clearcoat UV 96 B + sheen UV 64 B + sheenFlags 16 B + iridescence UV 64 B + iridescenceFlags 16 B = 768 B。 */
-    uniformGPUBufferSize = 768;
+    /** 与 st_gltfPbr_Uniform 对齐，末尾 32 B 为 volume 厚度纹理的 UV 变换。 */
+    uniformGPUBufferSize = 800;
     uniformArrayBufferViews!: T_GltfPbrUniformViews;
 
     /** @internal Whether the transparent draw needs the camera's opaque color. */
     readonly requiresTransmissionBackdrop: boolean;
+    /** @internal Volume winding is resolved per instance in the fragment shader. */
+    get hasVolumeBoundary(): boolean {
+        const volume = this.inputValues.description.extensions['KHR_materials_volume'] as
+            { thicknessFactor?: number } | undefined;
+        return this.requiresTransmissionBackdrop && (volume?.thicknessFactor ?? 0) > 0;
+    }
     private readonly transmissionBindGroups = new WeakMap<
         GPUTextureView,
         I_TransmissionBindGroup
@@ -216,6 +227,7 @@ export class GltfPBRMaterial extends BaseMaterial {
         sheenRoughness: undefined,
         iridescence: undefined,
         iridescenceThickness: undefined,
+        volumeThickness: undefined,
     };
 
     constructor(input: IV_GltfPBRMaterial) {
@@ -323,6 +335,8 @@ export class GltfPBRMaterial extends BaseMaterial {
             uvIridescenceThickness: new Float32Array(cpuBuffer, offset + 720, 4),
             uvIridescenceThicknessExtra: new Float32Array(cpuBuffer, offset + 736, 4),
             iridescenceFlags: new Uint32Array(cpuBuffer, offset + 752, 1),
+            uvVolumeThickness: new Float32Array(cpuBuffer, offset + 768, 4),
+            uvVolumeThicknessExtra: new Float32Array(cpuBuffer, offset + 784, 4),
         };
     }
 
@@ -399,6 +413,7 @@ export class GltfPBRMaterial extends BaseMaterial {
         const volumeBlock = ext['KHR_materials_volume'] as
             | {
                   thicknessFactor?: number;
+                  thicknessTexture?: I_GltfTextureRef | null;
                   attenuationDistance?: number | null;
                   attenuationColor?: number[];
               }
@@ -470,8 +485,12 @@ export class GltfPBRMaterial extends BaseMaterial {
         views.transmission[2] =
             (this.scene as I_SceneWithGltfPbrIblIntensity).gltfPbrIblIntensity ?? 1;
         views.transmission[3] = 0;
-        views.volume[0] = volumeBlock?.thicknessFactor ?? 0;
-        views.volume[1] = volumeBlock?.attenuationDistance ?? 0;
+        views.volume[0] = Math.min(volumeBlock?.thicknessFactor ?? 0, V_MAX_FINITE_F32);
+        const attenuationDistance = volumeBlock?.attenuationDistance ?? 0;
+        views.volume[1] =
+            attenuationDistance > 0
+                ? Math.min(Math.max(attenuationDistance, V_MIN_NORMAL_F32), V_MAX_FINITE_F32)
+                : 0;
         views.volume[2] = 0;
         views.volume[3] = 0;
         const attenuationColor = volumeBlock?.attenuationColor ?? [1, 1, 1];
@@ -572,6 +591,12 @@ export class GltfPBRMaterial extends BaseMaterial {
             views.uvIridescenceThickness,
             views.uvIridescenceThicknessExtra,
             iridescenceBlock?.iridescenceThicknessTexture ?? null,
+            1,
+        );
+        writeUvTransformViews(
+            views.uvVolumeThickness,
+            views.uvVolumeThicknessExtra,
+            volumeBlock?.thicknessTexture ?? null,
             1,
         );
 
@@ -721,6 +746,19 @@ export class GltfPBRMaterial extends BaseMaterial {
     getEntriesOfBindGroupLayout(
         materialType: E_materialTypeForBindGroup,
     ): GPUBindGroupLayoutEntry[] {
+        // Camera shadow map and the three IBL textures each use one sampler.
+        const textureCount =
+            4 +
+            V_GLTF_PBR_TEXTURE_SLOTS.length +
+            this._activeExtraTextureSlots.length +
+            Number(this.usesTransmissionBackdrop(materialType));
+        const { maxSampledTexturesPerShaderStage, maxSamplersPerShaderStage } = this.device.limits;
+        const limit = Math.min(maxSampledTexturesPerShaderStage, maxSamplersPerShaderStage);
+        if (textureCount > limit) {
+            throw new Error(
+                `glTF PBR material ${this.inputValues.description.source.name} needs ${textureCount} fragment textures and samplers, device limit is ${limit}`,
+            );
+        }
         const entries: GPUBindGroupLayoutEntry[] = [
             {
                 binding: 0,
