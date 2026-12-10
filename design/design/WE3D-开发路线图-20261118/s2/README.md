@@ -31,3 +31,9 @@ S2 是 glTF 材质/扩展的实现阶段，**所有 glTF 相关条目必须以�
 - **获取渠道不限（D8）**：正常 web 获取不受限制；`git clone` 本地库 `../gltf/`（项目根外）只是可选加速、非强制前置，下载产物不提交（不再需要 `.gitignore`）。
 - **O5 资产按需下载（2026-12-02）**：`glTF-Sample-Assets` 全量 clone 过慢，**禁止预先整库 clone / 批量入库**；仅在 E1/E3 需要具体模型时按 `s1/local-reference-library.md` §二 的单模型 `curl` 流程下载（< 2 MB），并逐项登记到 `s2/asset-manifest.md`。
 - **不 vendor**：官方 GLSL / 资产不得拷入 `src/we`（D4）；只以原理参考，不改既有 PBR 行为（D1）。
+
+---
+
+## 备忘
+
+- 按照 `WGSL编码硬性流程.md` 创建 `P-xxx.md` 的执行方案，并进行对应的 glb 的裸数据解析和分析。进行 gbl 裸数据与 p-xx 的公式需要相互论证，形成闭环。
