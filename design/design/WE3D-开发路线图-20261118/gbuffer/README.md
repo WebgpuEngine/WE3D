@@ -291,7 +291,7 @@ final = emissive * (1 - clearcoatFactor * clearcoatFresnel) + final
 | D-06 | `featureMask` defer 全屏不可读 | 阻断 | 方案 A 逐像素透传低 32 位；方案 B 按 `materialID` 查表 | ✅ 契约已定 |
 | D-07 | `gltfPbrIblIntensity` 借 `pbr.transmission.z` 槽 | 中 | 登记公共量，建议独立槽 | ⬜ 待裁决 |
 | D-08 | `volumeAtten` 无条件乘 `direct` | 中 | 裁决为透射附属或透传 3 参数 | ⬜ 待用户裁决 |
-| D-09 | iridescence / volume 厚度纹理链缺失 | 中 | 登记缺口，补齐后重登记透传项 | ⬜ S4/S6 |
+| D-09 | iridescence / volume 厚度纹理链缺失 | 中 | 登记缺口，补齐后重登记透传项 | ⬜ S4/S8（原 S6，2026-12-10 三次重排后移） |
 | D-10 | lobe 参数复用关系未系统化 | 低 | 共享 / 派生 / 独立对照（§2.3） | ✅ 已补 |
 | D-11 | WebGPU 预算未前置 | 中 | 写清 32→128B 与 68B / 6 attachments | ✅ 已补；待实测 |
 | D-14 | GBuffer 编解码零回归保护 | 中 | 新增契约单测 | ⬜ S5 补 |

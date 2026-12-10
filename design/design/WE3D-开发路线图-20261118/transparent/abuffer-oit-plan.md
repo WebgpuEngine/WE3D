@@ -53,7 +53,7 @@
 | --- | --- | --- | --- |
 | **A0 · 最小闭环** | 单一 `transparent` pass 的 OIT 合成：per-pixel linked list / 固定槽位上限；交叉几何 + 多层半透明 e2e | 前置：S2 完成 BLEND + transmission/volume；退出：交叉几何排序正确、带宽/显存有实测 | 新建独立基线 |
 | **A1 · 扩展至 world-stage 透明路径** | `E_renderPassName.transparent` 与 sprite 透明（如恢复）统一走 A-Buffer 合成后端；与 D5 排序 over 可切换 | 退出：现有透明 e2e 在新路径下等价或差异已记录 | 独立基线 + 差异归因 |
-| **A2 · 与体积云 / 大气合成打通** | 体积云 ray march、大气天空作为背景层参与 A-Buffer 合成顺序 | 前置：S7 体积云最小闭环；退出：云/大气与透明物体叠加顺序正确 | 独立基线 |
+| **A2 · 与体积云 / 大气合成打通** | 体积云 ray march、大气天空作为背景层参与 A-Buffer 合成顺序 | 前置：独立项目草案「上层与生态」体积云最小闭环（原 S8，2026-12-10 移出主路线）；退出：云/大气与透明物体叠加顺序正确 | 独立基线 |
 | **A3 · 全 WE3D 透明合成底座** | 所有透明叠加路径统一消费 A-Buffer 合成结果；排序 over 保留为 legacy/低配回退；公共 API 入 barrel + `check:exports` | 退出：透明路径无第二套排序逻辑；legacy 基线与 `material.pbr.*` 5 别名零改动 | 局部新基线，legacy 零改动 |
 
 **阶段语义**：A0 是「能验证」；A3 才是「扩展到整个 WE3D」。A1/A2 是中间扩展，避免一次性铺开导致基线无法归因。

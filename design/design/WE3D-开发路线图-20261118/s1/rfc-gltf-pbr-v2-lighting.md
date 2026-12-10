@@ -129,6 +129,7 @@
 | 增补 | 内容 | 归属 | 文档 |
 | --- | --- | --- | --- |
 | 阶段顺序 | 2026-12-07 二次重排：S2 forward 完整性 → S3 Clustered Forward → S4 透明独立补齐 → S5 defer 兼容补齐 → S6 扩展第二期 → S7 能力补齐 → S8 上层生态。`22f984f` 的旧顺序仅作历史锚点 | 2026-12-07 用户决策 | `../README.md`、`../WE3D-下一步开发方向分析与建议-20261118.md` §六 |
+| 阶段顺序（三次重排） | 2026-12-10 三次重排：S2 forward → S3 Clustered Forward → S4 透明 → S5 defer 兼容 → **S6 gltfPbr material 性能调优** → **S7 渲染竖向优化（不透明 BVH + 距离顺序提交）** → **S8 扩展第二期（原 S6）**。原 S7 能力补齐 / S8 上层生态移出主路线，分别成为独立项目草案（见上级目录 `../WE3D-能力补齐独立项目草案-20261210.md`、`../WE3D-上层与生态独立项目草案-20261210.md`）；不改变 S1 已冻结的技术决策 | 2026-12-10 用户决策 | `../README.md`、`../WE3D-下一步开发方向分析与建议-20261118.md` §一 / §六 |
 | defer 契约预留 | 复核 `E_GBufferNames.pbr` = `rgba32uint` / 128bit / 16 个 8bit 字段（已满）；8 项 lobe 参数零进入 GBuffer；新增独立 lobe 数据通道的容量核算与字段清单；P-01/02/03 契约回填 | S2 定语义、S5 defer 兼容实现 | `../gbuffer/README.md` §1–§2 |
 | 透明三路径 | 不透明 / alpha 透明（coverage）/ 物理透明（BTDF）三路径表；alpha 与物理透明共用 `RC[transparent]` 按距离排序；对齐 O3 的 transparent 前一次共享 backdrop copy；`rfc-04 §5.3` 补物理透明列 | S4 透明独立补齐 | `../transparent/README.md` §1、§4 |
 | 难度分级与覆盖率 | 8 项扩展 L/M/H 分级、O2 快照材质类 14 项口径 8/14≈57%、落地覆盖率 2/14≈14% | 方案级 | `../gbuffer/README.md` 附录 A |
