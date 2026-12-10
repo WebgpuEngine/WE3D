@@ -24,7 +24,7 @@ S3 clustered forward:
 
 - cluster grid / AABB 或 tile-depth 分簇；
 - per-cluster light index list、count / offset；
-- 光源剔除 compute / CPU 上传流程；
+- CPU 更新相机与灯光，GPU 默认建表并由片元查表，CPU 建表用于同场景对照；
 - `gltfPbr forward+` shader 变体；
 - fragment 复用现有材质 uniform、featureMask 与纹理存在标志。材质表按性能数据评估；
 - 与 S2 forward 的命名用例像素 parity；
@@ -35,6 +35,7 @@ S3 clustered forward:
 
 - 步骤 1 · 独立模式与最小附件。 [执行方案](S3-步骤1-独立模式与最小附件.md)
 - 步骤 2 · 分簇坐标与 CPU 参考。 [执行方案](S3-步骤2-分簇坐标与CPU参考.md)
+- 步骤 3 · GPU 建表与分簇着色，纳入 CPU 建表对照。 [执行方案](S3-步骤3-GPU建表与分簇着色.md)
 - 人工验证。 [Clustered Forward 示例入口](../../../../examples/clusteredForward/index.html)
 
 ## 与 GBuffer 的关系
