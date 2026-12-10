@@ -31,6 +31,7 @@ export class CameraManager extends ECSManager<BaseCamera> {
     toneMappingDCG!: ToneMappingCommandGenerator;
 
     deferRender: boolean = false;
+    private readonly invalidClusteredViewports = new Set<string>();
 
     constructor(input: IV_CameraManager) {
         super(input.scene);
@@ -56,6 +57,17 @@ export class CameraManager extends ECSManager<BaseCamera> {
      * @param camera 相机
      */
     add(camera: BaseCamera) {
+        const clusteredForward = this.scene.renderMode === 'clusteredForward';
+        if (clusteredForward && !(camera instanceof PerspectiveCamera)) {
+            throw new Error(`clusteredForward requires a perspective camera: ${camera.UUID}`);
+        }
+        if (
+            clusteredForward &&
+            camera instanceof PerspectiveCamera &&
+            camera.getClusteredForwardAspect() === undefined
+        ) {
+            throw new Error(this.getClusteredViewportError(camera));
+        }
         this.scene.renderManager.initRenderCommandForCamera(camera.UUID);
 
         camera.manager = this;
@@ -79,6 +91,9 @@ export class CameraManager extends ECSManager<BaseCamera> {
             premultipliedAlpha: camera.premultipliedAlpha,
             backGroudColor: camera.backGroundColor,
             depthClearValue: this.scene.reversedZ.cleanValue,
+            clusteredForward: clusteredForward
+                ? this.getClusteredForwardOptions(camera)
+                : undefined,
         };
         if (camera.Name) {
             gbuffersOption.name = camera.Name;
@@ -110,14 +125,19 @@ export class CameraManager extends ECSManager<BaseCamera> {
      * @param camera
      */
     remove(camera: BaseCamera) {
-        this.cameraPositionAndinvertVP.remove(camera);
         const index = this.list.indexOf(camera);
-        if (index != -1) {
-            this.list.splice(index, 1);
-        }
+        if (index < 0) return;
+        this.cameraPositionAndinvertVP.remove(camera);
+        this.list.splice(index, 1);
         if (this.defaultCamera == camera) {
             this.defaultCamera = this.list[0];
             this.scene.defaultCamera = this.defaultCamera;
+        }
+        if (this.scene.renderMode === 'clusteredForward') {
+            this.invalidClusteredViewports.delete(camera.UUID);
+            this.scene.renderManager.removeCameraCommands(camera.UUID);
+            this.toneMappingDCG.remove(camera.UUID);
+            delete this.scene._bindGroupZeroOfCamera[camera.UUID];
         }
         this.GBufferManager.removeGBuffer(camera.UUID);
         // let zindex = this.zindexList.indexOf(camera.UUID);
@@ -161,6 +181,10 @@ export class CameraManager extends ECSManager<BaseCamera> {
         }
     }
     async onResize() {
+        if (this.scene.renderMode === 'clusteredForward') {
+            this.resizeClusteredForward();
+            return;
+        }
         this.device.queue.onSubmittedWorkDone();
         const width = this.scene.surface.size.width;
         const height = this.scene.surface.size.height;
@@ -218,6 +242,67 @@ export class CameraManager extends ECSManager<BaseCamera> {
                 camera.updateProjectionMatrix();
             }
         }
+    }
+
+    private getClusteredForwardOptions(
+        camera: BaseCamera,
+    ): NonNullable<IV_GBuffer['clusteredForward']> {
+        return {
+            enablePicking: camera.enablePicking,
+            presentationFormat: this.scene.colorFormatOfLinearSpace,
+        };
+    }
+
+    private resizeClusteredForward() {
+        for (const camera of this.list) {
+            const surfaceSize = camera.size ?? this.scene.surface.size;
+            const current = this.GBufferManager.GBuffer[camera.UUID];
+            const texture = current.clusteredForward!.GBuffer.color;
+            const clusteredForward = this.getClusteredForwardOptions(camera);
+            if (
+                texture.width === surfaceSize.width &&
+                texture.height === surfaceSize.height &&
+                current.finalRender.color.format === clusteredForward.presentationFormat
+            )
+                continue;
+            this.toneMappingDCG.remove(camera.UUID);
+            this.GBufferManager.reInitGBuffer(camera.UUID, {
+                device: this.device,
+                MSAA: false,
+                surfaceSize,
+                clusteredForward,
+                name: camera.Name,
+                premultipliedAlpha: camera.premultipliedAlpha,
+                backGroudColor: camera.backGroundColor,
+                depthClearValue: this.scene.reversedZ.cleanValue,
+            });
+            this.toneMappingDCG.add(camera.UUID);
+        }
+    }
+
+    private getClusteredViewportError(camera: BaseCamera): string {
+        const { width, height } = camera.size ?? this.scene.surface.size;
+        return `clusteredForward camera ${camera.UUID} viewport is outside its ${width}×${height} texture`;
+    }
+
+    prepareClusteredForwardCameras() {
+        for (const camera of this.list) {
+            if (!(camera instanceof PerspectiveCamera)) continue;
+            const aspect = camera.getClusteredForwardAspect();
+            if (aspect === undefined) {
+                if (!this.invalidClusteredViewports.has(camera.UUID)) {
+                    console.warn(this.getClusteredViewportError(camera));
+                    this.invalidClusteredViewports.add(camera.UUID);
+                }
+                continue;
+            }
+            this.invalidClusteredViewports.delete(camera.UUID);
+            if (camera.aspect !== aspect) camera.updateProjectionMatrix();
+        }
+    }
+
+    canDrawClusteredForward(uuid: string): boolean {
+        return !this.invalidClusteredViewports.has(uuid);
     }
 
     /////////////////////////////////////////////////////////////////////////
@@ -302,19 +387,19 @@ export class CameraManager extends ECSManager<BaseCamera> {
     } {
         // let camera = this.getCameraByUUID(UUID);
         return {
-            CATs: this.GBufferManager.GBuffer[UUID].forward.colorAttachmentTargets,
-            RPD: this.GBufferManager.GBuffer[UUID].forward.RPD,
+            CATs: this.getColorAttachmentTargetsByUUID(UUID),
+            RPD: this.getRPDByUUID(UUID),
         };
     }
     //////////////////////////////////get CATs  部分
 
     getCamearDepthOfGBufferByUUID(UUID: string): GPUTexture {
         // let camera = this.getCameraByUUID(UUID);
-        return this.GBufferManager.GBuffer[UUID].forward.GBuffer[E_GBufferNames.depth];
+        return this.getDepthTextureByUUID(UUID);
     }
     getColorAttachmentTargetsByUUID(UUID: string): GPUColorTargetState[] {
         // let camera = this.getCameraByUUID(UUID);
-        return this.GBufferManager.GBuffer[UUID].forward.colorAttachmentTargets;
+        return this.GBufferManager.getColorAttachmentTargetsByID(UUID);
     }
     getColorAttachmentTargetsMSAA(UUID: string): GPUColorTargetState[] {
         if (this.MSAA && this.GBufferManager.GBuffer[UUID].MSAA) {
@@ -355,10 +440,13 @@ export class CameraManager extends ECSManager<BaseCamera> {
      */
     getRPDByUUID(UUID: string): GPURenderPassDescriptor {
         // let camera = this.getCameraByUUID(UUID);
-        return this.GBufferManager.GBuffer[UUID].forward.RPD;
+        return this.GBufferManager.getRPDByID(UUID);
     }
     getRpdOfTransparentByUUID(UUID: string): GPURenderPassDescriptor {
-        return this.GBufferManager.GBuffer[UUID].forward.blendRPD;
+        const forward = this.GBufferManager.GBuffer[UUID].forward;
+        if (!forward)
+            throw new Error(`Transparent pass is unavailable for clusteredForward camera ${UUID}`);
+        return forward.blendRPD;
     }
 
     //////////////////////////////////get texture  部分
@@ -396,7 +484,7 @@ export class CameraManager extends ECSManager<BaseCamera> {
      */
     getDepthTextureByUUID(UUID: string): GPUTexture {
         // let camera = this.getCameraByUUID(UUID);
-        return this.GBufferManager.GBuffer[UUID].forward.GBuffer[E_GBufferNames.depth];
+        return this.getGBufferTextureByUUID(UUID, E_GBufferNames.depth);
     }
     //////////////////////////////////get TTP   部分
     getTTUniformTexture(_name: string): GPUTexture {

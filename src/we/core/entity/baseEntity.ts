@@ -231,6 +231,7 @@ export abstract class BaseEntity extends NodeSpace {
         [E_renderPassName.sprite]: DrawCommand[];
         [E_renderPassName.MSAA]: DrawCommand[];
         [E_renderPassName.forward]: DrawCommand[];
+        [E_renderPassName.clusteredForward]: DrawCommand[];
         [E_renderPassName.transparent]: DrawCommand[];
         [E_renderPassName.shadowmapOpaque]: DrawCommand[];
         [E_renderPassName.shadowmapTransparent]: DrawCommand[];
@@ -239,6 +240,7 @@ export abstract class BaseEntity extends NodeSpace {
         [E_renderPassName.sprite]: [],
         [E_renderPassName.MSAA]: [],
         [E_renderPassName.forward]: [],
+        [E_renderPassName.clusteredForward]: [],
         [E_renderPassName.transparent]: [],
         [E_renderPassName.shadowmapOpaque]: [],
         [E_renderPassName.shadowmapTransparent]: [],
@@ -491,6 +493,10 @@ export abstract class BaseEntity extends NodeSpace {
     }
     /** 创建绘制命令 */
     createDrawCommands() {
+        if (this.scene.renderMode === 'clusteredForward') {
+            this.createForwardDC();
+            return;
+        }
         //创建透明DC
         if (this.transparent === true) {
             this.createTransparent();
@@ -767,6 +773,7 @@ export abstract class BaseEntity extends NodeSpace {
             [E_renderPassName.sprite]: [],
             [E_renderPassName.MSAA]: [],
             [E_renderPassName.forward]: [],
+            [E_renderPassName.clusteredForward]: [],
             [E_renderPassName.transparent]: [],
             [E_renderPassName.shadowmapOpaque]: [],
             [E_renderPassName.shadowmapTransparent]: [],

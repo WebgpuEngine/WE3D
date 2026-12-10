@@ -304,6 +304,11 @@ export class Mesh extends EntityBundleMaterial {
      * @param camera
      */
     override createForwardDC(sht: string = 'entity.mesh'): void {
+        if (this.scene.renderMode === 'clusteredForward' && this._wireframe.enable) {
+            throw new Error(
+                `clusteredForward wireframe is unavailable for entity ${this.Name || this.ID}`,
+            );
+        }
         if (this._wireframe.wireFrameOnly !== true) {
             super.createForwardDC(sht);
         }

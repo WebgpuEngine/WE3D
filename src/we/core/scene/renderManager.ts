@@ -45,6 +45,7 @@ export class RenderManager {
          * 前向渲染通道：forward,TO,MSAA info
          */
         [E_renderPassName.forward]: I_renderDrawCommand;
+        [E_renderPassName.clusteredForward]: I_renderDrawCommand;
         [E_renderPassName.MSAA]: I_renderDrawCommand;
         [E_renderPassName.sprite]: I_renderDrawCommand;
         [E_renderPassName.defer]: I_renderDrawOfQuad;
@@ -67,6 +68,7 @@ export class RenderManager {
         [E_renderPassName.shadowmapTransparent]: {},
         [E_renderPassName.MSAA]: {},
         [E_renderPassName.forward]: {},
+        [E_renderPassName.clusteredForward]: {},
         [E_renderPassName.defer]: {},
         [E_renderPassName.afterDeferRender]: [],
         [E_renderPassName.transparent]: {},
@@ -121,6 +123,9 @@ export class RenderManager {
      * @param UUID
      */
     initRenderCommandForCamera(UUID: string) {
+        if (this.scene.renderMode === 'clusteredForward') {
+            this.RC[E_renderPassName.clusteredForward][UUID] ??= new Map();
+        }
         if (!this.RC[E_renderPassName.MSAA][UUID]) {
             this.RC[E_renderPassName.MSAA][UUID] = new Map();
         }
@@ -140,6 +145,16 @@ export class RenderManager {
         // if (!this.RC[E_renderPassName.spriteTransparent][UUID]) {
         //     this.RC[E_renderPassName.spriteTransparent][UUID] = [];
         // }
+    }
+
+    removeCameraCommands(uuid: string) {
+        delete this.RC[E_renderPassName.clusteredForward][uuid];
+        delete this.RC[E_renderPassName.forward][uuid];
+        delete this.RC[E_renderPassName.MSAA][uuid];
+        delete this.RC[E_renderPassName.sprite][uuid];
+        delete this.RC[E_renderPassName.defer][uuid];
+        delete this.RC[E_renderPassName.toneMapping][uuid];
+        delete this.RC[E_renderPassName.transparent][uuid];
     }
     /**
      * 初始化光源的shadow map 渲染通道,初始化包括：shadowmapOpaque,shadowmapTransparent
@@ -182,6 +197,8 @@ export class RenderManager {
             this.RC[E_renderPassName.transparent][UUID as E_renderPassName] = [];
             // this.RC[E_renderPassName.spriteTransparent][UUID as E_renderPassName] = [];
         }
+        for (const commands of Object.values(this.RC[E_renderPassName.clusteredForward]))
+            commands.clear();
         this.RC[E_renderPassName.postprocess] = [];
         this.RC[E_renderPassName.stage1] = [];
         this.RC[E_renderPassName.stage2] = [];
@@ -203,6 +220,7 @@ export class RenderManager {
         if (!option.uuid) {
             if (
                 option.kind == E_renderPassName.forward ||
+                option.kind == E_renderPassName.clusteredForward ||
                 option.kind == E_renderPassName.transparent ||
                 option.kind == E_renderPassName.MSAA ||
                 option.kind == E_renderPassName.defer ||
@@ -224,6 +242,7 @@ export class RenderManager {
         if (!option.pipeline || !option.drawData) {
             if (
                 option.kind == E_renderPassName.forward ||
+                option.kind == E_renderPassName.clusteredForward ||
                 option.kind == E_renderPassName.transparent ||
                 option.kind == E_renderPassName.MSAA ||
                 // kind == E_renderPassName.defer ||
@@ -255,6 +274,7 @@ export class RenderManager {
 
             case E_renderPassName.shadowmapOpaque:
             case E_renderPassName.forward:
+            case E_renderPassName.clusteredForward:
             case E_renderPassName.MSAA:
             case E_renderPassName.sprite:
                 if (!this.RC[option.kind][option.uuid!]) {
@@ -338,7 +358,14 @@ export class RenderManager {
             // this.renderTimelineDC(this.RC[E_renderPassName.shadowmapTransparent]);
 
             //不透明enity
-            this.renderForwaredDC(this.RC[E_renderPassName.forward], E_renderPassName.forward);
+            if (this.scene.renderMode === 'clusteredForward') {
+                this.renderForwaredDC(
+                    this.RC[E_renderPassName.clusteredForward],
+                    E_renderPassName.clusteredForward,
+                );
+            } else {
+                this.renderForwaredDC(this.RC[E_renderPassName.forward], E_renderPassName.forward);
+            }
 
             //MSAA,未开启MSAA
             this.renderForwaredDC(this.RC[E_renderPassName.MSAA], E_renderPassName.MSAA);
@@ -366,6 +393,11 @@ export class RenderManager {
                 this.RC[E_renderPassName.toneMapping],
                 E_renderPassName.toneMapping,
             );
+            if (this.scene.renderMode === 'clusteredForward') {
+                this.scene.cameraManager.toneMappingDCG.encodeClusteredForwardPresentation(
+                    this.commandEncoder,
+                );
+            }
             //pp
             this.doCommand(this.RC[E_renderPassName.postprocess], E_renderPassName.postprocess);
 
@@ -387,6 +419,7 @@ export class RenderManager {
      * @param commands
      */
     renderForwaredDC(commands: I_renderDrawCommand, renderPassName: E_renderPassName) {
+        const clusteredForward = renderPassName === E_renderPassName.clusteredForward;
         /**
          *for camears by ID
          *  1 获取RPD：loadOp这时为clear
@@ -406,7 +439,7 @@ export class RenderManager {
          */
         for (const mergeID in commands) {
             const perMapOfPipelineOfCamera = commands[mergeID];
-            if (perMapOfPipelineOfCamera.size == 0) continue;
+            if (!clusteredForward && perMapOfPipelineOfCamera.size === 0) continue;
             //1 获取RPD
             let rpd: GPURenderPassDescriptor;
             const uuid: string = mergeID;
@@ -428,7 +461,7 @@ export class RenderManager {
                         );
                 } else rpd = this.scene.getRenderPassDescriptor(mergeID, E_renderForDC.camera);
             }
-            this.autoChangeRPDloadOP(rpd, mergeID + '_' + renderPassName); //每个renderPassName的rpd是不同的,但camera或light的mergeID（uuid）是相同的，所有增加renderPassName的后缀
+            if (!clusteredForward) this.autoChangeRPDloadOP(rpd, mergeID + '_' + renderPassName);
             // console.warn(`${renderPassName}: ${mergeID},loadOp: ${rpd.colorAttachments[0]!.loadOp},${rpd.depthStencilAttachment!.depthLoadOp}`);
             // debugger;
 
@@ -442,7 +475,9 @@ export class RenderManager {
             // todo
 
             //4 遍历每个pipeline，
-            for (const [perPipeLine, dcMap] of perMapOfPipelineOfCamera) {
+            const canDraw =
+                !clusteredForward || this.scene.cameraManager.canDrawClusteredForward(mergeID);
+            for (const [perPipeLine, dcMap] of canDraw ? perMapOfPipelineOfCamera : []) {
                 //4.1  设置pipeline
                 passEncoder.setPipeline(perPipeLine);
                 //4.2  遍历每个drawCommand
@@ -458,10 +493,11 @@ export class RenderManager {
                 }
             }
             passEncoder.end();
-            if (renderPassName === E_renderPassName.forward) {
+            if (clusteredForward || renderPassName === E_renderPassName.forward) {
                 this.camerasWithDepth.add(mergeID);
                 if (!this.scene.MSAA) this.camerasWithColor.add(mergeID);
             }
+            if (clusteredForward) continue;
             if (this.scene.MSAA) {
                 if (renderPassName == E_renderPassName.MSAA) {
                     // 启动 resolve 渲染通道：仅配置附件，不绑定管线、不绘制
@@ -678,12 +714,13 @@ export class RenderManager {
 
     private findDeferColorCopy(uuid: string, commands: commmandType[]) {
         const camera = this.scene.cameraManager.GBufferManager.GBuffer[uuid];
-        if (!camera) return;
+        if (!camera?.forward) return;
+        const gBufferColor = camera.forward.GBuffer[E_GBufferNames.color];
         return commands.find(
             (command) =>
                 command instanceof CopyCommandT2T &&
                 command.input.A === camera.finalRender.color &&
-                command.input.B === camera.forward.GBuffer[E_GBufferNames.color],
+                command.input.B === gBufferColor,
         );
     }
     // /**相同RPD情况下的绘制命令 */

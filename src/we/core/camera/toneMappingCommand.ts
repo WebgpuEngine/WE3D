@@ -59,6 +59,10 @@ export class ToneMappingCommandGenerator {
         }
         this.dcArray = {};
     }
+    remove(uuid: string) {
+        for (const command of this.dcArray[uuid]?.toneMapping ?? []) command.destroy();
+        delete this.dcArray[uuid];
+    }
     add(UUID: string) {
         if (this.dcArray[UUID] == undefined) {
             this.dcArray[UUID] = {
@@ -116,10 +120,9 @@ export class ToneMappingCommandGenerator {
             entries: [
                 {
                     binding: 0,
-                    resource:
-                        this.parent.GBufferManager.GBuffer[UUID].forward.GBuffer[
-                            E_GBufferNames.color
-                        ].createView(),
+                    resource: this.parent
+                        .getGBufferTextureByUUID(UUID, E_GBufferNames.color)
+                        .createView(),
                 },
                 {
                     binding: 1,
@@ -173,7 +176,10 @@ export class ToneMappingCommandGenerator {
             },
         };
         this.dcArray[UUID].toneMapping.push(new BaseDrawCommand(valuesDC));
-        if (UUID === this.parent.defaultCamera.UUID) {
+        if (
+            this.scene.renderMode !== 'clusteredForward' &&
+            UUID === this.parent.defaultCamera.UUID
+        ) {
             const color = this.parent.GBufferManager.GBuffer[UUID].finalRender.color;
             const target = this.scene.finalTarget.color!;
             const copyToColorTexture = new CopyCommandT2T({
@@ -187,6 +193,36 @@ export class ToneMappingCommandGenerator {
             });
             this.dcArray[UUID].toneMapping.push(copyToColorTexture);
         }
+    }
+
+    encodeClusteredForwardPresentation(encoder: GPUCommandEncoder) {
+        const camera = this.parent.defaultCamera;
+        if (!camera) return;
+        const source = this.parent.GBufferManager.GBuffer[camera.UUID].finalRender.color;
+        const target = this.scene.finalTarget.color!;
+        if (source.width < target.width || source.height < target.height) {
+            encoder
+                .beginRenderPass({
+                    label: 'clusteredForward presentation background',
+                    colorAttachments: [
+                        {
+                            view: target.createView(),
+                            clearValue: [0, 0, 0, 1],
+                            loadOp: 'clear',
+                            storeOp: 'store',
+                        },
+                    ],
+                })
+                .end();
+        }
+        encoder.copyTextureToTexture(
+            { texture: source },
+            { texture: target },
+            {
+                width: Math.min(source.width, target.width),
+                height: Math.min(source.height, target.height),
+            },
+        );
     }
     createShaderModule() {
         let returnColor = 'return vec4f( ACESToSRGB(color.rgb), color.a);';

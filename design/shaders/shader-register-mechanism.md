@@ -159,7 +159,7 @@ uv1:      ['', ' uv[2]= attributes.uv1[0]; uv[3]= attributes.uv1[1]; '],
 #weEnd
 ```
 
-渲染模式类型：`T_SHR_RenderMode = 'forward' | 'defer' | 'Msaa' | 'MsaaInfo' | 'blend'`。
+`T_SHR_RenderMode` 包含 `forward`、`defer`、`Msaa`、`MsaaInfo`、`blend`、`transmission`、`clusteredForward` 和 `clusteredForwardPicking`。Clustered Forward 以相机的拾取开关选择 gltfPbr 对应别名。
 
 ### 4.6 `#tag`（GBuffer 注入）
 
@@ -174,6 +174,8 @@ uv1:      ['', ' uv[2]= attributes.uv1[0]; uv[3]= attributes.uv1[1]; '],
 - 否则 `getTag(tagName)`。
 
 不同渲染模式有独立 struct / output 文件（`st_gbuffer / st_MSAA_gbuffer / st_MSAAinfo_gbuffer / st_blend_gbuffer` 等）。
+
+Clustered Forward 的两个结构文件分别对应颜色布局与拾取布局。`WGSL_V_Gbuffers_output` 为拾取模式拼接共用的深度、颜色赋值以及 ID 赋值。`#includeFile` 提供公共片元变量，`getAliasShaderName()` 在取别名时填充用户代码的 `#replace`。 [S3 GBuffer 适配表](../design/WE3D-开发路线图-20261118/s3-clustered-forward/S3-步骤1-独立模式与最小附件.md#32-clustered-forward-gbuffer-适配表)
 
 ---
 

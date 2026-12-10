@@ -466,6 +466,10 @@
   "性能测试 / perf-harness": [
     "performance/perf-harness/perfHarness"
   ],
+  "clusteredForward": [
+    "clusteredForward/clustered_forward_attachments",
+    "clusteredForward/empty_scene"
+  ],
   "gltfPbr": [
     "gltfPbr/.tmp_probe",
     "gltfPbr/.tmp_tokyo_legacy",
@@ -485,6 +489,7 @@
     "gltfPbr/extensions/ext_volume"
   ],
   "gltfPbr / material": [
+    "gltfPbr/material/clustered_forward_attachments",
     "gltfPbr/material/gltfPbr_basic_mr",
     "gltfPbr/material/gltfPbr_batch_b",
     "gltfPbr/material/gltfPbr_core_mr",

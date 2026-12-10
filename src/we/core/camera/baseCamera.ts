@@ -48,6 +48,8 @@ export interface I_BaseCameraValue extends IV_NodeSpace {
      */
     isLookAtGlobal?: boolean;
     viewport?: I_viewport;
+    /** Allocates an ID attachment for this camera in clustered forward mode. */
+    enablePicking?: boolean;
     backGroundColor?: weVec4;
     premultipliedAlpha?: boolean;
     /**
@@ -344,6 +346,7 @@ export abstract class BaseCamera extends NodeObject {
     _control!: CamreaControl;
 
     viewport!: I_viewport;
+    readonly enablePicking: boolean;
 
     /** 背景颜色
      * 无，则使用场景的背景色
@@ -360,6 +363,7 @@ export abstract class BaseCamera extends NodeObject {
         super(option);
         this.type = 'Camera';
         this.inpuValues = option;
+        this.enablePicking = option.enablePicking ?? false;
         if (option.control) this._control = option.control;
         ///////////////////////////////////////////////////////////////////
         //附属属性

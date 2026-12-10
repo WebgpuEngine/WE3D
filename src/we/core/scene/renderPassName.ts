@@ -62,6 +62,7 @@ export enum E_renderPassName {
      *                B、pipeline 排序，就基本没有了，邻近距离形成pipeline集合的概率 是否有性能提升是其一，可以考虑（均衡over draw 和pipeline 切换的性能成本）。
      */
     forward = 'forward',
+    clusteredForward = 'clusteredForward',
     /**
      * 状态：todo
      * 时间：

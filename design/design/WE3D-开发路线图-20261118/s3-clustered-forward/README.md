@@ -1,6 +1,6 @@
 # S3 · Clustered Forward 主线（P1，2026-12-07 重排）
 
-> **状态**：方向草案已登记；本阶段不再是“性能主线 B”，而是 **gltfPbr forward 路径的自然继承**。
+> **状态**：六步基础方案与首版范围已确认。S3 继承 S2 的 gltfPbr 着色语义，并新增独立的场景渲染模式。每步实施前单独细化。 [S3 基础方案](S3-基础方案.md)
 > **上位依据**：`../README.md` 阶段表、`../WE3D-下一步开发方向分析与建议-20261118.md` §六 S3 行、`../gbuffer/关于ClusteredForward的GBuffer扩展理解.md`。
 > **前置**：S2 已在 forward 路径完成 gltfPbr 全 lobe 语义、官方 Compare 人工复核与 GPU 基线入库。
 
@@ -8,7 +8,7 @@
 
 ## 目标
 
-在 S2 forward 已验证的 lobe 公式基础上，把光源访问从全局遍历替换为 cluster 局部列表：
+首版覆盖 gltfPbr 和透视相机。在 S2 forward 已验证的 lobe 公式基础上，不透明通道改用 cluster 局部光源列表：
 
 ```text
 S2 forward:
@@ -18,7 +18,7 @@ S3 clustered forward:
   fragment → clusterLightList[pixelCluster] → shade(同一组 lobeParams)
 ```
 
-本阶段**不重新定义 lobe 语义**，只替换光源访问方式。
+透明在第 5 步接入，沿用全灯遍历。
 
 ## 核心交付
 
@@ -26,17 +26,20 @@ S3 clustered forward:
 - per-cluster light index list、count / offset；
 - 光源剔除 compute / CPU 上传流程；
 - `gltfPbr forward+` shader 变体；
-- material table / featureMask / texture presence flags 在 fragment 内可达；
+- fragment 复用现有材质 uniform、featureMask 与纹理存在标志。材质表按性能数据评估；
 - 与 S2 forward 的命名用例像素 parity；
 - 1024 光源场景的帧时间对照报告；
 - 单 cluster 光源上限与 overflow 策略。
 
+## 分步执行方案
+
+- 步骤 1 · 独立模式与最小附件。 [执行方案](S3-步骤1-独立模式与最小附件.md)
+- 人工验证。 [Clustered Forward 示例入口](../../../../examples/clusteredForward/index.html)
+
 ## 与 GBuffer 的关系
 
-- opaque forward+ 最小只需 `color + depth`；
-- 不需要 `normal` / `pbr` / `lobePixel` GBuffer；
-- `id` 仅拾取需要时保留；
-- 透明物理透射的 snapshot 不属于本阶段，归 S4。
+- 步骤 1 建立 S3 专用相机 GBuffer，由 HDR `color`、`depth` 和按需分配的 `r32uint id` 组成。 [步骤 1 执行方案](S3-步骤1-独立模式与最小附件.md)
+- 步骤 5 的透明 pass 使用同一相机、同一帧 opaque 写入的 `color` 和 `depth`。光学透射另从 HDR `color` 生成背景快照。逐物体背景更新及透明队列重构归 S4。
 
 详见 `../gbuffer/关于ClusteredForward的GBuffer扩展理解.md`。
 

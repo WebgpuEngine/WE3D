@@ -21,8 +21,10 @@ import { BaseGeometry } from '../geometry/baseGeometry';
 import { BaseLight } from '../light/baseLight';
 import { I_BundleOfMaterialForMSAA, I_materialBundleOutput } from '../material/base';
 import { BaseMaterial } from '../material/baseMaterial';
+import { GltfPBRMaterial } from '../material/gltfPbr/GltfPBRMaterial';
 import { boundingBox } from '../math/Box';
 import { E_renderPassName } from '../scene/renderManager';
+import { E_shaderRegisterAlianName } from '../SHR/include';
 
 import { I_EntityAttributes, IV_BaseEntity, E_entityType } from './base';
 import { BaseEntity } from './baseEntity';
@@ -96,6 +98,14 @@ export abstract class EntityBundleMaterial extends BaseEntity {
         } else this._material = input.material;
     }
     override async init(scene: Scene): Promise<void> {
+        if (
+            scene.renderMode === 'clusteredForward' &&
+            (!(this._material instanceof GltfPBRMaterial) || this._material.getTransparent())
+        ) {
+            throw new Error(
+                `clusteredForward requires an opaque gltfPbr material for entity ${this.Name || this.ID}`,
+            );
+        }
         if (this.kind == E_entityType.mesh && this.attributes.vertices.normal == undefined) {
             if (
                 Array.isArray(this.attributes.vertices.position) &&
@@ -440,7 +450,6 @@ export abstract class EntityBundleMaterial extends BaseEntity {
         // 可见的实例ID数组
         const visibleInstanceIDArray: number[] = [];
         // 遍历所有实例ID：可见性可用性判断
-        // if (scope.attributes.indices) {
         for (const i in this.outSideInstance) {
             let visibleOfNode = true;
             let enableOfNode = true;
@@ -464,10 +473,14 @@ export abstract class EntityBundleMaterial extends BaseEntity {
             }
         }
 
+        if (visibleInstanceIDArray.length === 0) {
+            this._visibleInstanceIDBundle = [];
+            return [];
+        }
+
         //3、聚合instance bundle，形成 instance ID 连续的实例ID
         const visibleInstanceIDBundle: { count: number; firstInstance: number }[] = [];
         let firstInstance = visibleInstanceIDArray[0];
-        // let instanceCount = visibleInstanceIDArray.length;
         let lastVisibleInstanceID = visibleInstanceIDArray[0];
 
         //3.1 bundle instance ID 连续的实例ID
@@ -651,22 +664,7 @@ export abstract class EntityBundleMaterial extends BaseEntity {
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     // 生成DC
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-    /**
-     * 生成opacity DC，并push到对应队列
-     *
-     * 1、支持的类型：
-     *      A、不透明
-     *      B、TO
-     *
-     * 2、生成类型
-     *      A、MSAA+infor
-     *      B、MSAA defer+info
-     *      C、defer
-     *      D、forward
-     * @param UUID camera UUID or light merge UUID
-     * @param TO 透明物体的uniform和shader模板
-     * @param specialMaterial 指定的材质，比如：线框（WireFrameMaterial），用于生成线框的MSAA
-     */
+    /** Creates opaque commands for the legacy forward, defer, and MSAA layouts. */
     generateOpacityDC(vsAliasName: string, _material?: BaseMaterial): DrawCommand {
         const vsCode = this.scene.shaderRegister.getAliasShaderName(
             vsAliasName,
@@ -726,20 +724,43 @@ export abstract class EntityBundleMaterial extends BaseEntity {
         return dc;
     }
 
-    /**
-     * 为每个camera创建前向渲染的DrawCommand
-     * @param sht VS shader 模板
-     */
-    // createForwardDC(camera: BaseCamera): void {
+    /** Creates the forward commands selected for the scene's render mode. */
     createForwardDC(sht: string = 'entity.mesh'): void {
-        // let UUID = camera.UUID;
         if (this.kind === E_entityType.lines) {
             sht = 'entity.lines';
         } else if (this.kind === E_entityType.points) {
             sht = 'entity.points';
         }
+        if (this.scene.renderMode === 'clusteredForward') {
+            this.createClusteredForwardDrawCommands(sht);
+            return;
+        }
         const dc = this.generateOpacityDC(sht) as DrawCommand;
         this.renderPassArray[E_renderPassName.forward]!.push(dc);
+    }
+
+    protected createClusteredForwardDrawCommands(vsAlias: string) {
+        const { shaderRegister, cameraManager } = this.scene;
+        const vs = {
+            code: shaderRegister.getAliasShaderName(
+                vsAlias,
+                this.getUserCodeVS(),
+                this.getUserCodeFunction(),
+            ),
+        };
+        this.renderPassArray[E_renderPassName.clusteredForward] = [false, true].map(
+            (enablePicking) => {
+                const fs = this._material.composeShaderBundle(
+                    enablePicking
+                        ? E_shaderRegisterAlianName['material.gltfPbr.clusteredForwardPicking']
+                        : E_shaderRegisterAlianName['material.gltfPbr.clusteredForward'],
+                );
+                const values = this.generateInputValueOfDC(E_renderForDC.camera, { vs, fs });
+                values.render.fragment!.targets =
+                    cameraManager.GBufferManager.getClusteredForwardTargets(enablePicking);
+                return generateDrawCommandAndTrack(this, values);
+            },
+        );
     }
     /**
      * 为每个light创建阴影映射的DrawCommand

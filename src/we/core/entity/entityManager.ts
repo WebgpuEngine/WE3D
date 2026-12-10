@@ -47,6 +47,24 @@ export class EntityManager extends ECSManager<BaseEntity> {
                 entity.visible === true
             ) {
                 entity.update(clock);
+                const clustered = entity.renderPassArray[E_renderPassName.clusteredForward];
+                if (clustered.length > 0) {
+                    for (const camera of this.scene.cameraManager.list) {
+                        const drawData = entity.getDrawModeArrayOfInstances(
+                            camera.UUID,
+                            E_renderForDC.camera,
+                        );
+                        if (drawData.length === 0) continue;
+                        const command = clustered[camera.enablePicking ? 1 : 0];
+                        this.renderManager.push({
+                            command,
+                            kind: E_renderPassName.clusteredForward,
+                            uuid: camera.UUID,
+                            pipeline: command.pipeline,
+                            drawData,
+                        });
+                    }
+                }
                 //camera opacity
                 if (
                     entity.renderPassArray[E_renderPassName.forward].length > 0 ||

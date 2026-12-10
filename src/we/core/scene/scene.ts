@@ -281,7 +281,7 @@ export class Scene {
      * 2、MSAARender：MSAA渲染，MSAA=true
      * 3、forwardRender：前向渲染，MSAA=false
      */
-    renderMode: 'deferRender' | 'MSAARender' | 'forwardRender' = 'forwardRender';
+    renderMode: NonNullable<IV_Scene['renderMode']> = 'forwardRender';
     /**是否使用MSAA，只有renderMode为MSAARender时，才有效。 默认：false     */
     MSAA: boolean = false;
     ////////////////////////////////////////////////////////////////////////////////
@@ -637,6 +637,10 @@ export class Scene {
      * @param height 高度
      */
     reSize(width: number, height: number) {
+        if (this.renderMode === 'clusteredForward') {
+            width = Math.max(1, width);
+            height = Math.max(1, height);
+        }
         console.log('Scene Size:', width, height);
         if (width != this.surface.size.width || height != this.surface.size.height) {
             this.surface.size.width = width;
@@ -705,6 +709,8 @@ export class Scene {
                 const dpr = this.getDPR();
                 const width = Math.ceil(entry.contentRect.width * dpr);
                 const height = Math.ceil(entry.contentRect.height * dpr);
+                if (this.renderMode === 'clusteredForward' && (width === 0 || height === 0))
+                    continue;
                 if (width != this.surface.size.width || height != this.surface.size.height) {
                     this.aspect = width / height;
                     this.flags.reSize.width = width;
@@ -790,6 +796,8 @@ export class Scene {
         this.animationGroupManager.update(this.clock); //动画组更新,需要在动画更新之前
 
         //root update :entiy ,light,camera 共性基础（位置、旋转、缩放、矩阵）
+        if (this.renderMode === 'clusteredForward')
+            this.cameraManager.prepareClusteredForwardCameras();
         this.root.update(this.clock);
 
         /**skins manager update,更新全局的逆绑定矩阵

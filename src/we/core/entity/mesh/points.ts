@@ -204,6 +204,12 @@ export class Points extends EntityBundleMaterial {
      * @param camera
      */
     override createForwardDC(shaderName: string = 'entity.points'): void {
+        if (this.scene.renderMode === 'clusteredForward') {
+            this.createClusteredForwardDrawCommands(
+                this.emulate === 'sprite' ? 'entity.sprite' : shaderName,
+            );
+            return;
+        }
         let dc: DrawCommand;
         if (this.emulate == 'none') {
             super.createForwardDC();

@@ -35,7 +35,7 @@ export interface IV_Scene {
     /**backgroudColor ,默认是[0,0,0,1]*/
     backgroudColor?: [number, number, number, number];
     /**渲染模式，默认：deferRender */
-    renderMode?: 'deferRender' | 'MSAARender' | 'forwardRender';
+    renderMode?: 'deferRender' | 'MSAARender' | 'forwardRender' | 'clusteredForward';
     // surface?: optionSurface,
     /** 是否进行实时渲染*/
     realTimeRender?: boolean;

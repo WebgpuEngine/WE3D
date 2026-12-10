@@ -68,6 +68,8 @@ export class ShaderRegister {
             MsaaInfo: undefined,
             blend: undefined,
             transmission: undefined,
+            clusteredForward: undefined,
+            clusteredForwardPicking: undefined,
         };
         let isMaterial = false;
         if (name.includes('material.')) {
@@ -95,6 +97,13 @@ export class ShaderRegister {
             if (this._aliasShaderCode.has(name + '.transmission')) {
                 materialName.transmission = name + '.transmission';
                 hasShaderName = true;
+            }
+            for (const mode of ['clusteredForward', 'clusteredForwardPicking'] as const) {
+                const alias = `${name}.${mode}`;
+                if (this._aliasShaderCode.has(alias)) {
+                    materialName[mode] = alias;
+                    hasShaderName = true;
+                }
             }
         } else {
             if (this._aliasShaderCode.has(name)) {

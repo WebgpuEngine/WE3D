@@ -132,7 +132,7 @@ describe('ShaderRegister shader 合成', () => {
     });
 
     describe('S2-B1/B2 · 共享 BRDF 与新 glTF PBR 别名', () => {
-        it('material.gltfPbr 5 个 renderMode 别名全部生成', () => {
+        it('material.gltfPbr 既有 renderMode 别名全部生成', () => {
             for (const mode of ['forward', 'defer', 'Msaa', 'MsaaInfo', 'blend']) {
                 expect(sr._aliasShaderCode.has(`material.gltfPbr.${mode}`)).toBe(true);
             }
@@ -140,6 +140,36 @@ describe('ShaderRegister shader 合成', () => {
             expect(name.forward).toBe('material.gltfPbr.forward');
             expect(name.blend).toBe('material.gltfPbr.blend');
         });
+
+        it.each(['clusteredForward', 'clusteredForwardPicking'] as const)(
+            '%s 展开公共 include、附件输出与用户代码',
+            (mode) => {
+                const alias = `material.gltfPbr.${mode}`;
+                const names = sr.getShaderName('material.gltfPbr') as Record<string, string>;
+                const code = sr.getAliasShaderName(
+                    alias,
+                    'materialColor.a = 1.0;',
+                    'fn userProbe() {}',
+                );
+                expect(names[mode]).toBe(alias);
+                expect(code).toContain('fsInput.position.z');
+                expect(code).toContain('materialColor = gltfPbrLight(');
+                expect(code).toContain('output.color = materialColor;');
+                expect(code).toContain('output.depth = depth;');
+                expect(code.includes('@location(1) id: u32')).toBe(
+                    mode === 'clusteredForwardPicking',
+                );
+                expect(code.includes('output.id = entityID;')).toBe(
+                    mode === 'clusteredForwardPicking',
+                );
+                expect(code).toContain('fn userProbe() {}');
+                expect(code).toContain('materialColor.a = 1.0;');
+                expect(code).not.toMatch(/#(?:includeFile|replace|tag|renderMode)\b/);
+                expect(code).not.toContain('output.normal');
+                expect(code).not.toContain('output.pbr');
+                expect(sr.getAliasShaderName(alias)).not.toMatch(/#replace|userProbe/);
+            },
+        );
 
         it('legacy PBR 注册值含两份 G：legacy GeometrySmith + Appendix B.2 高度相关版', () => {
             const code = WGSL_Include['material/PBR/PBRfunction.wgsl'];

@@ -33,6 +33,10 @@ import tag_st_GBuffer_wgsl from '../shaders/gbuffers/st_gbuffer.fs.wgsl?raw';
 import tag_st_MSAA_GBuffer_wgsl from '../shaders/gbuffers/st_MSAA_gbuffer.fs.wgsl?raw';
 import tag_st_MSAAinfo_GBuffer_wgsl from '../shaders/gbuffers/st_MSAAinfo_gbuffer.fs.wgsl?raw';
 import tag_st_blend_GBuffer_wgsl from '../shaders/gbuffers/st_blend_gbuffer.fs.wgsl?raw';
+import WGSL_ClusteredForwardGBuffer from '../shaders/gbuffers/st_clustered_forward_gbuffer.fs.wgsl?raw';
+import WGSL_ClusteredForwardPickingGBuffer from '../shaders/gbuffers/st_clustered_forward_picking_gbuffer.fs.wgsl?raw';
+import WGSL_ClusteredForwardOutput from '../shaders/gbuffers/replace_clustered_forward_gbuffer_output.fs.wgsl?raw';
+import WGSL_ClusteredForwardPickingOutput from '../shaders/gbuffers/replace_clustered_forward_picking_gbuffer_output.fs.wgsl?raw';
 
 // import include_st_transgparent_GBuffer_wgsl from "../shaders/gbuffers/st_transgparentbuffer.fs.wgsl?raw";
 import tag_gbuffer_output_wgsl from '../shaders/gbuffers/replace_gbuffer_output.fs.wgsl?raw';
@@ -107,7 +111,15 @@ import include_ibl_fn_wgsl from '../shaders/graphic/ibl/ibl_fn.wgsl?raw';
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /**渲染模式 */
-export type T_SHR_RenderMode = 'forward' | 'defer' | 'Msaa' | 'MsaaInfo' | 'blend' | 'transmission';
+export type T_SHR_RenderMode =
+    | 'forward'
+    | 'defer'
+    | 'Msaa'
+    | 'MsaaInfo'
+    | 'blend'
+    | 'transmission'
+    | 'clusteredForward'
+    | 'clusteredForwardPicking';
 
 /**
  * legacy PBRfunction 的注册值 = 共享 BRDF 纯函数 + 原有 legacy 特有函数。
@@ -187,6 +199,8 @@ export const WGSL_Include: Record<string, string> = {
  *
  */
 export const WGSL_V_Gbuffers_struct: Record<T_SHR_RenderMode, string> = {
+    clusteredForward: WGSL_ClusteredForwardGBuffer,
+    clusteredForwardPicking: WGSL_ClusteredForwardPickingGBuffer,
     forward: tag_st_GBuffer_wgsl,
     defer: tag_st_GBuffer_wgsl,
     Msaa: tag_st_MSAA_GBuffer_wgsl,
@@ -199,6 +213,8 @@ export const WGSL_V_Gbuffers_struct: Record<T_SHR_RenderMode, string> = {
  * 2、在WGSL文件中的形式如：#tag gbuffers_output
  */
 export const WGSL_V_Gbuffers_output: Record<T_SHR_RenderMode, string> = {
+    clusteredForward: WGSL_ClusteredForwardOutput,
+    clusteredForwardPicking: `${WGSL_ClusteredForwardOutput}\n${WGSL_ClusteredForwardPickingOutput}`,
     forward: tag_gbuffer_output_wgsl,
     defer: tag_gbuffer_output_wgsl,
     Msaa: tag_MSAA_gbuffer_output_wgsl,
@@ -430,6 +446,8 @@ export const WGSL_AliasShaderCode: Record<string, I_aliasShaderCode> = {
         type: 'fs',
         code: WGSL_ShaderCode['material/gltfPBR/gltfPBR.fs.wgsl'],
         renderMode: {
+            clusteredForward: true,
+            clusteredForwardPicking: true,
             forward: true,
             defer: true,
             Msaa: true,
@@ -544,6 +562,8 @@ export enum E_shaderRegisterAlianName {
     'material.pbr.blend' = 'material.pbr.blend',
 
     'material.gltfPbr.forward' = 'material.gltfPbr.forward',
+    'material.gltfPbr.clusteredForward' = 'material.gltfPbr.clusteredForward',
+    'material.gltfPbr.clusteredForwardPicking' = 'material.gltfPbr.clusteredForwardPicking',
     'material.gltfPbr.defer' = 'material.gltfPbr.defer',
     'material.gltfPbr.Msaa' = 'material.gltfPbr.Msaa',
     'material.gltfPbr.MsaaInfo' = 'material.gltfPbr.MsaaInfo',

@@ -834,7 +834,7 @@ fn gltfPbrLight(
 #replace user_shader_code
 
 #weStart
-    #renderMode forward Msaa blend transmission
+    #renderMode forward Msaa blend transmission clusteredForward clusteredForwardPicking
         if (pbr.shadingModel == 0u) {
             materialColor = gltfPbrLight(
                 fsInput, normal, geometricNormal, normalUv, fsInput.tangent, anisotropyDir, anisotropyStrength,

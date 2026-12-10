@@ -41,6 +41,10 @@ export class LinesSkins extends SkinsEntity {
         throw new Error('Method not implemented.');
     }
     override createForwardDC(): void {
+        if (this.scene.renderMode === 'clusteredForward') {
+            this.createClusteredForwardDrawCommands(E_shaderRegisterAlianName['entity.skins']);
+            return;
+        }
         const dc = this.generateOpacityDC(E_shaderRegisterAlianName['entity.skins']) as DrawCommand;
         this.renderPassArray[E_renderPassName.forward].push(dc);
     }

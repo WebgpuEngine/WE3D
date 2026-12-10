@@ -167,7 +167,25 @@ export class Pickup extends BaseInputControl {
         this.GBufferOfID = undefined;
     }
     async getTargetID(x: number, y: number): Promise<pickupTargetOfIDs | false> {
-        if (this.GBufferOfID == undefined) {
+        if (this.scene.renderMode === 'clusteredForward') {
+            const camera = this.scene.cameraManager.defaultCamera;
+            this.GBufferOfID =
+                camera &&
+                this.scene.cameraManager.GBufferManager.findTextureByNameAndUUID(
+                    camera.UUID,
+                    E_GBufferNames.id,
+                );
+            if (!this.GBufferOfID) return false;
+            if (
+                !Number.isInteger(x) ||
+                !Number.isInteger(y) ||
+                x < 0 ||
+                y < 0 ||
+                x >= this.GBufferOfID.width ||
+                y >= this.GBufferOfID.height
+            )
+                return false;
+        } else if (this.GBufferOfID == undefined) {
             if (this.scene.defaultCamera) {
                 this.GBufferOfID = this.scene.cameraManager.getGBufferTextureByUUID(
                     this.scene.defaultCamera.UUID,

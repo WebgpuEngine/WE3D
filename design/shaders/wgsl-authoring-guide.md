@@ -194,7 +194,7 @@ override boundingBoxMaxSize : f32 = 1.0;
 }
 ```
 
-**注意**：返回类型固定写 `ST_GBuffer`（4 种 renderMode 结构体同名，字段不同，见 5.3）。材质资源（group 2）**不要写声明**，直接引用变量名。
+FS 的返回类型写 `ST_GBuffer`，字段由 renderMode 决定。材质资源（group 2）的声明由材质层注入，FS 直接引用变量名。
 
 ### 5.2 FS 约定变量（`commonGBufferValue.wgsl` 初始化）
 
@@ -210,6 +210,8 @@ override boundingBoxMaxSize : f32 = 1.0;
 | Msaa | `st_MSAA_gbuffer.fs.wgsl` | `color`（仅） |
 | MsaaInfo | `st_MSAAinfo_gbuffer.fs.wgsl` | `depth` `id` `normal` `pbr`（无 color） |
 | blend | `st_blend_gbuffer.fs.wgsl` | `depth` `color` |
+| clusteredForward | `st_clustered_forward_gbuffer.fs.wgsl` | `frag_depth: f32`、`location(0) color: vec4f` |
+| clusteredForwardPicking | `st_clustered_forward_picking_gbuffer.fs.wgsl` | `frag_depth: f32`、`location(0) color: vec4f`、`location(1) id: u32` |
 
 ### 5.4 GBuffer output 赋值（`#tag gbuffers_output` 注入）
 
@@ -219,6 +221,8 @@ override boundingBoxMaxSize : f32 = 1.0;
 | Msaa | `replace_MSAA_gbuffer_output.fs.wgsl` | 仅 color |
 | MsaaInfo | `replace_MSAAinfo_gbuffer_output.fs.wgsl` | depth/id/normal/pbr |
 | blend | `replace_blend_gbuffer_output.fs.wgsl` | depth/color |
+| clusteredForward | `replace_clustered_forward_gbuffer_output.fs.wgsl` | depth/color |
+| clusteredForwardPicking | 上一行的共用文件与 `replace_clustered_forward_picking_gbuffer_output.fs.wgsl` | depth/color/id |
 
 ---
 
@@ -231,6 +235,7 @@ override boundingBoxMaxSize : f32 = 1.0;
 | `Msaa` | MSAA 多采样 color pass（仅 color，供 resolve） | 同上 |
 | `MsaaInfo` | MSAA 几何信息 pass（id/normal/pbr） | 同上 |
 | `blend` | 透明混合 pass（color+depth） | `materialColor.a >= 1.0` 丢弃**不透明**片元 |
+| `clusteredForward` / `clusteredForwardPicking` | gltfPbr 不透明颜色、深度与可选 ID | 由 gltfPbr 的 alphaMode 和当前材质路由决定 |
 
 标准写法（`color.fs.wgsl`）：
 

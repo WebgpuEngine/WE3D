@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import type { Scene } from './scene';
 import type { I_renderPassOptions } from './renderManager';
 
@@ -45,6 +45,7 @@ describe('RenderManager — 渲染阶段特征基线（C0）', () => {
         'shadowmapTransparent',
         'MSAA',
         'forward',
+        'clusteredForward',
         'beforeDeferRender',
         'changePbrParamsBeforeDeferRender',
         'defer',
@@ -69,6 +70,7 @@ describe('RenderManager — 渲染阶段特征基线（C0）', () => {
         'shadowmapTransparent',
         'MSAA',
         'forward',
+        'clusteredForward',
         'defer',
         'afterDeferRender',
         'transparent',
@@ -81,7 +83,7 @@ describe('RenderManager — 渲染阶段特征基线（C0）', () => {
         'ndc',
     ];
 
-    it('E_renderPassName 的枚举值与声明顺序固定（21 项）', async () => {
+    it('E_renderPassName 的枚举值与声明顺序固定（22 项）', async () => {
         const { E_renderPassName } = await import('./renderManager');
         expect(Object.values(E_renderPassName)).toEqual(EXPECTED_ENUM_VALUES);
         expect(E_renderPassName.stage1).toBe('stage2');
@@ -151,6 +153,17 @@ describe('RenderManager — 渲染阶段特征基线（C0）', () => {
 
         manager.push({
             command,
+            kind: E_renderPassName.clusteredForward,
+            uuid: 'cam-2',
+            pipeline,
+            drawData,
+        });
+        expect(
+            Array.from(manager.RC[E_renderPassName.clusteredForward]['cam-2'].get(pipeline)!),
+        ).toEqual([[command, drawData]]);
+
+        manager.push({
+            command,
             kind: E_renderPassName.transparent,
             uuid: 'cam-1',
             pipeline,
@@ -192,4 +205,53 @@ describe('RenderManager — 渲染阶段特征基线（C0）', () => {
             } as unknown as I_renderPassOptions),
         ).toThrow(/不支持推送绘制命令/);
     });
+
+    it.each(['forwardRender', 'MSAARender', 'deferRender', 'clusteredForward'] as const)(
+        '%s dispatches the matching opaque camera queue before tone mapping',
+        async (renderMode) => {
+            const { RenderManager, E_renderPassName } = await import('./renderManager');
+            const order: string[] = [];
+            const end = vi.fn();
+            const descriptor: GPURenderPassDescriptor = {
+                label: 'clusteredForward opaque',
+                colorAttachments: [],
+            };
+            const beginRenderPass = vi.fn(() => {
+                order.push('opaque pass');
+                return { end };
+            });
+            const manager = new RenderManager({
+                renderMode,
+                finalTarget: { NDC: false },
+                device: {
+                    createCommandEncoder: () => ({ beginRenderPass, finish: () => ({}) }),
+                    queue: { submit: vi.fn() },
+                },
+                getRenderPassDescriptor: () => descriptor,
+                cameraManager: {
+                    canDrawClusteredForward: () => true,
+                    toneMappingDCG: { encodeClusteredForwardPresentation: vi.fn() },
+                },
+            } as unknown as Scene);
+            manager.initRenderCommandForCamera('cam');
+            const renderOpaque = vi.spyOn(manager, 'renderForwaredDC');
+            vi.spyOn(manager, 'renderComplexQuad').mockImplementation((_, pass) => {
+                order.push(pass);
+            });
+            manager.render();
+            const clustered = renderMode === 'clusteredForward';
+            const expected = clustered
+                ? E_renderPassName.clusteredForward
+                : E_renderPassName.forward;
+            expect(renderOpaque.mock.calls[1]).toEqual([manager.RC[expected], expected]);
+            expect(beginRenderPass).toHaveBeenCalledTimes(clustered ? 1 : 0);
+            if (clustered) {
+                expect(beginRenderPass).toHaveBeenCalledWith(descriptor);
+                expect(end).toHaveBeenCalledOnce();
+                expect(order.indexOf('opaque pass')).toBeLessThan(
+                    order.indexOf(E_renderPassName.toneMapping),
+                );
+            }
+        },
+    );
 });
