@@ -34,6 +34,7 @@ S3 clustered forward:
 ## 分步执行方案
 
 - 步骤 1 · 独立模式与最小附件。 [执行方案](S3-步骤1-独立模式与最小附件.md)
+- 步骤 2 · 分簇坐标与 CPU 参考。 [执行方案](S3-步骤2-分簇坐标与CPU参考.md)
 - 人工验证。 [Clustered Forward 示例入口](../../../../examples/clusteredForward/index.html)
 
 ## 与 GBuffer 的关系

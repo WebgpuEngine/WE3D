@@ -69,6 +69,12 @@ export type { IV_OrthographicCamera } from './core/camera/orthographicCamera';
 export { PerspectiveCamera } from './core/camera/perspectiveCamera';
 export type { IV_PerspectiveCamera } from './core/camera/perspectiveCamera';
 
+// clustered forward CPU reference
+export { ClusterGrid } from './core/clusteredForward/clusterGrid';
+export type { IV_ClusterGrid } from './core/clusteredForward/clusterGrid';
+export { buildClusterLightLists } from './core/clusteredForward/clusterLightLists';
+export type { I_ClusterLight } from './core/clusteredForward/clusterLightLists';
+
 // command
 export type { commmandType, I_drawMode, I_drawModeIndexed, I_viewport } from './core/command/base';
 export { ComputeCommand } from './core/command/ComputeCommand';

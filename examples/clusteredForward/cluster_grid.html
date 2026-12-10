@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>S3-2 分簇坐标</title>
+        <link rel="stylesheet" href="./cluster_debug.css" />
+    </head>
+    <body>
+        <main>
+            <nav><a href="./index.html">返回 Clustered Forward 示例</a></nav>
+            <h1>分簇坐标</h1>
+            <section aria-label="示例说明">
+                <p>
+                    每台相机把 viewport 沿 XY 划成 tile，再把近、远裁剪面之间的视深分层。
+                    一个 tile 和一个视深区间组成一个簇。网格显示当前 Z 层，灰色区域在 viewport 外。
+                    选择固定探针或点击画布，可查看该位置的簇索引。
+                </p>
+                <ol>
+                    <li>选择「双相机对照」。同一像素 <code>(48,32)</code>、视深 <code>d=3</code>，在 A 落到簇 <code>27</code>，在 B 落到簇 <code>10</code>。两台相机各自按 viewport 起点和网格尺寸编号。</li>
+                    <li>保持「双相机对照」并勾选 Reversed-Z。A 的深度缓冲读数从 <code>0.75</code> 变为 <code>0.25</code>，簇索引保持 <code>27</code>。分层使用观察空间的正视深 <code>d</code>。</li>
+                    <li>从初始状态连续点击两次「移动相机」。固定世界点的视深从 <code>2</code> 增至 <code>3</code>，在 A 中从簇 <code>7</code> 进入簇 <code>27</code>。</li>
+                </ol>
+                <p>本页显示 S3-2 的 CPU 参考结果。S3-3 将用相同的样本对照 GPU 结果。</p>
+            </section>
+            <div class="controls">
+                <label>取样预设 <select id="probe" disabled></select></label>
+                <label>视深切片 <select id="slice" disabled></select></label>
+                <label><input id="reversed" type="checkbox" disabled /> Reversed-Z</label>
+                <button id="move-camera" type="button" disabled>移动相机</button>
+            </div>
+            <div class="panels">
+                <figure>
+                    <figcaption>相机 A · 70 × 50 viewport</figcaption>
+                    <canvas id="camera-a" aria-label="相机 A 的分簇网格"></canvas>
+                    <output id="camera-a-result"></output>
+                </figure>
+                <figure>
+                    <figcaption>相机 B · 48 × 32 viewport</figcaption>
+                    <canvas id="camera-b" aria-label="相机 B 的分簇网格"></canvas>
+                    <output id="camera-b-result"></output>
+                </figure>
+            </div>
+            <p id="grid-status" role="status">正在加载固定样本</p>
+        </main>
+        <script type="module" src="./cluster_grid.ts"></script>
+    </body>
+</html>

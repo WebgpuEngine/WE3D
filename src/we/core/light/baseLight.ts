@@ -6,18 +6,9 @@ import { Clock } from '../scene/clock';
 import { isWeColor3 } from '../base/coreFunction';
 import { LightsManager } from './lightsManager';
 import { NodeObject } from '../organization/nodeObject';
+import { E_lightType } from './lightsManagerTypes';
 
-/**
- * 光源的类型
- * 需要与WGSL shader中的struct ST_Light 的kind匹配
- */
-export enum E_lightType {
-    direction,
-    point,
-    spot,
-    area,
-    ambient,
-}
+export { E_lightType } from './lightsManagerTypes';
 export interface I_optionBaseLight extends I_Update {
     /**
      * 位置

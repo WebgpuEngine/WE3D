@@ -467,6 +467,8 @@
     "performance/perf-harness/perfHarness"
   ],
   "clusteredForward": [
+    "clusteredForward/cluster_grid",
+    "clusteredForward/cluster_light_lists",
     "clusteredForward/clustered_forward_attachments",
     "clusteredForward/empty_scene"
   ],
