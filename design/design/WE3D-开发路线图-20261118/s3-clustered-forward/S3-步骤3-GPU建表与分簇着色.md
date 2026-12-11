@@ -80,6 +80,10 @@ CPU 按相机提供同一批 f32 边界、每个 XY tile 的四个归一化侧�
 | Renderer 266 起 / Viewer 207 起，执行 BRDF、可选 lobe 并累加 | 复用 S2 逐灯循环体、阴影记录、feature 门控及纹理采样参数。以一次表面点查询决定灯集合。材质的隐式导数采样继续在灯表迭代外执行。第 4 步扩大 lobe、MASK、unlit、IBL 和阴影的验证。 |
 | Renderer 287–307 / Viewer 231–236，透射在出射点重新求光 | BLEND 和光学透射使用全灯槽位。按 S2 的表面点和出射点分别求光，第 5 步验证跨簇出射。 |
 
+Renderer 1.1.0 的 `punctual.glsl` 用 `smoothstep` 计算聚光衰减，Viewer 1.0.10 和扩展附录用余弦插值平方。Renderer 的透射块在移动求光位置后沿用表面光强，Viewer 在出射点重新求光强。S3 沿用 WE3D S2 的 `smoothstep` 和出射点重算规则，剔除依据是范围球和外锥的共同零贡献边界。
+
+簇查询以当前片元的像素中心和世界位置为输入，每片元查询一次。表访问是整数 storage load，新增纹理采样次数为 0，材质 UV、翻转、LOD 及阴影样本沿用 S2。正视深使用相机上传的 view 矩阵，不读取设备深度。无效坐标、无效表段、容量回退及光学透射统一选择原槽位序列，环境光和 unlit 按既有路径处理。
+
 [WE3D 衰减](../../../../src/we/core/shaders/material/gltfPBR/gltfPBR.fs.wgsl#L204) · [现有灯循环](../../../../src/we/core/shaders/material/gltfPBR/gltfPBR.fs.wgsl#L329)
 
 片元先检查 viewport 的 XY 半开区间和有限视深。Z 内部边界归入较远切片，末边界归入最后一层。Reversed-Z 使用同一套正视深。下例中的查找用上传的 f32 边界。

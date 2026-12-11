@@ -40,6 +40,7 @@ import { BlockPointerCoordinator } from '../bufferBlock/BPC';
 import { I_BolRebulidPercent, I_BolSize, I_BolStrideSizeOfUpdate } from '../bufferBlock/base';
 // import type { PBRMaterial } from "../material/PBR/PBRMaterial";
 import { ShaderRegister } from '../SHR/shaderRegister';
+import ClusterLightManager from '../clusteredForward/clusterLightManager';
 import { IBL } from '../ibl/ibl';
 import { FeatureManager } from '../organization/featureManager';
 import * as events from './sceneEvents';
@@ -282,6 +283,7 @@ export class Scene {
      * 3、forwardRender：前向渲染，MSAA=false
      */
     renderMode: NonNullable<IV_Scene['renderMode']> = 'forwardRender';
+    readonly clusterLightManager = new ClusterLightManager(this);
     /**是否使用MSAA，只有renderMode为MSAARender时，才有效。 默认：false     */
     MSAA: boolean = false;
     ////////////////////////////////////////////////////////////////////////////////
@@ -781,6 +783,8 @@ export class Scene {
     }
 
     async update() {
+        if (this.renderMode === 'clusteredForward')
+            await this.clusterLightManager.applyPendingChanges();
         this.onUpdate();
 
         //texture manager
@@ -817,6 +821,7 @@ export class Scene {
         this.lightsManager.update(this.clock);
         //push DC of MSAA,ToneMapping,Defer to render manager
         this.cameraManager.update(this.clock);
+        if (this.renderMode === 'clusteredForward') this.clusterLightManager.update();
 
         //其他管理器更新（大气层）,在后处理之前
         this.otherManager.update(this.clock);
@@ -888,6 +893,7 @@ export class Scene {
         this.onRender();
         // this.lightManger.render()
         this.renderManager.render(); //包括不透明和透明，depth
+        this.clusterLightManager.markSubmitted();
     }
     /**每帧循环 onAfterRender
      * 1、用户自定义事件
@@ -920,14 +926,19 @@ export class Scene {
         return surface.getBoundingSphere(this);
     }
     async addChild(child: NodeObject | BaseEntity | IV_Node, modelAttachValue?: IV_NodeSpace) {
-        return surface.addChild(this, child, modelAttachValue);
+        const add = () => surface.addChild(this, child, modelAttachValue);
+        return child instanceof NodeObject
+            ? this.clusterLightManager.deferAddition(child, add)
+            : add();
     }
     add = this.addChild;
     remove(child: NodeObject) {
-        return surface.remove(this, child);
+        return this.clusterLightManager.deferChange(child, () => surface.remove(this, child));
     }
     removeFromScene(child: NodeObject) {
-        return surface.removeFromScene(this, child);
+        return this.clusterLightManager.deferChange(child, () =>
+            surface.removeFromScene(this, child),
+        );
     }
 
     //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -1,3 +1,4 @@
+import WGSL_buildLightTable from '../shaders/clusteredForward/buildLightTable.wgsl?raw';
 import include_toneMappingWGSL from '../shaders/colorSpace/toneMapping.wgsl?raw';
 import DeferRenderFS_WGSL from '../shaders/defer/deferRender.fs.wgsl?raw';
 import toneMappingWGSL from '../shaders/toneMapping/toneMapping.wgsl?raw';
@@ -230,6 +231,7 @@ export const WGSL_Replace: Record<string, string> = {
  * 1、为WGSL_AliasShaderCode中的code部分的string赋值
  */
 export const WGSL_ShaderCode: Record<string, string> = {
+    'clusteredForward/buildLightTable.wgsl': WGSL_buildLightTable,
     'entity/mesh/main.vs.wgsl': meshMain_wgsl,
     'entity/shadowmap/main.vs.wgsl': shadowmapMain_wgsl,
     // "entity/line/main.vs.wgsl": lineMain_wgsl,
@@ -266,7 +268,7 @@ export const WGSL_ShaderCode: Record<string, string> = {
 /**alias shader代码 */
 export interface I_aliasShaderCode {
     /**shader类型 ,用途注释*/
-    type: 'vs' | 'fs' | 'quadVs' | 'quadFs' | 'vs+fs';
+    type: 'vs' | 'fs' | 'quadVs' | 'quadFs' | 'vs+fs' | 'compute';
     code: string;
     renderMode?: Partial<Record<T_SHR_RenderMode, boolean>>;
     // renderMode?: Record<string, boolean>
@@ -276,6 +278,10 @@ export interface I_aliasShaderCode {
  * 2、material中的渲染模式部分 ，如：material.color.xxx 是在SHR中注册的别名
  */
 export const WGSL_AliasShaderCode: Record<string, I_aliasShaderCode> = {
+    'clusteredForward.buildLightTable': {
+        type: 'compute',
+        code: WGSL_ShaderCode['clusteredForward/buildLightTable.wgsl'],
+    },
     toneMapping: {
         type: 'vs+fs',
         code: WGSL_ShaderCode['toneMapping/toneMapping.fs.wgsl'],
@@ -502,6 +508,7 @@ export const WGSL_AliasShaderCode: Record<string, I_aliasShaderCode> = {
  *   所以，在ShaderRegister中，增加getShaderName()，以简化，并保障最终一致性，错误时会报错
  */
 export enum E_shaderRegisterAlianName {
+    'clusteredForward.buildLightTable' = 'clusteredForward.buildLightTable',
     toneMapping = 'toneMapping',
     defer = 'defer',
     'entity.mesh' = 'entity.mesh',

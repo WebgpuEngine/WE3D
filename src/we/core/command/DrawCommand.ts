@@ -142,7 +142,10 @@ export class DrawCommand extends BaseDrawCommand {
         if (option.mergeID?.includes('__')) {
             // light ,忽略viewport
         } else if (option.mergeID !== undefined) {
-            const viewport = this.scene.cameraManager.getCameraByUUID(option.mergeID).viewport;
+            const frame = this.scene.clusterLightManager.getFrame(option.mergeID);
+            const viewport = frame
+                ? frame.viewport
+                : this.scene.cameraManager.getCameraByUUID(option.mergeID).viewport;
             if (viewport != undefined) {
                 let minDepth = 0;
                 let maxDepth = 1;

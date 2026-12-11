@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Clustered Forward 直接光对照</title>
+        <link rel="stylesheet" href="../../clusteredForward/cluster_debug.css" />
+    </head>
+    <body>
+        <main>
+            <a href="../../clusteredForward/index.html">返回 Clustered Forward 示例</a>
+            <h1>直接光对照</h1>
+            <p>依次切换点光位置、翻转聚光，再查看仅方向光和全关。接缝两侧的亮区应连续，远端仍受方向光照亮，全关时两侧应为黑色。</p>
+            <fieldset id="controls" disabled>
+                <label>灯光预设
+                    <select id="preset">
+                        <option value="left">点光在左</option>
+                        <option value="seam" selected>点光跨接缝</option>
+                        <option value="right">点光在右</option>
+                        <option value="global">仅方向光</option>
+                        <option value="dark">全关</option>
+                    </select>
+                </label>
+                <label><input id="flip" type="checkbox" /> 翻转聚光</label>
+            </fieldset>
+            <div class="panels">
+                <figure><figcaption>S2 Forward</figcaption><canvas id="forward" style="width:384px;height:384px"></canvas></figure>
+                <figure><figcaption>S3 Clustered Forward · GPU</figcaption><canvas id="clustered" style="width:384px;height:384px"></canvas></figure>
+            </div>
+            <output id="status" role="status">正在初始化 WebGPU</output>
+            <ul id="probes"></ul>
+        </main>
+        <script type="module" src="../../clusteredForward/clustered_forward_direct_lights.ts"></script>
+    </body>
+</html>

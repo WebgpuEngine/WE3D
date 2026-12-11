@@ -54,6 +54,7 @@ export class LightsManager extends ECSManager<BaseLight> {
      * scene 的MVP使用中的lights
      */
     lightsUniformGPUBuffer: GPUBuffer;
+    frameLightTable = new ArrayBuffer(32);
 
     /**
      * @group(0) @binding(2) var<uniform> U_shadowMapMatrix : array<ST_shadowMapMatrix,$lightNumberShadowNumber>;
@@ -385,62 +386,25 @@ export class LightsManager extends ECSManager<BaseLight> {
      * @returns 光源的GPUBuffer,大小=16 + 16 +(this.list.length ||1) * lightStructSize,
      */
     async updateSystemUniformBufferForlights() {
-        const _stageName: string = 'default';
-        const size = lightStructSize;
-        // let lightNumber = lightNumber;
-        const lightRealNumberOfSystem = this.list.length; //this.getLightNumbers();
+        const headerSize = 32;
+        const buffer = new ArrayBuffer(headerSize + this.getLightNumber() * lightStructSize);
+        new Uint32Array(buffer, 0, 1)[0] = this.list.length;
+        const ambient = new Float32Array(buffer, 16, 4);
+        ambient.set(this.ambientLight._color);
+        ambient[3] = this.ambientLight._intensity;
 
-        //  {//不同，注销并新建
-        //     if (this.lightsUniformGPUBuffer) {
-        //         this.lightsUniformGPUBuffer.destroy();
-        //     }
-        //     lightsGPUBuffer = this.device.createBuffer({
-        //         label: 'lightsGPUBuffer',
-        //         size: 16 + 16 + lightNumber * size,
-        //         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-        //     });
-        //     this._lastNumberOfLights = lightNumber;
-        // }
-
-        //总arraybuffer
-        const buffer = new ArrayBuffer(16 + 16 + this.getLightNumber() * size);
-
-        //第一个16，是光源数量
-        const ST_lightNumber = new Uint32Array(buffer, 0, 1);
-        ST_lightNumber[0] = lightRealNumberOfSystem;
-
-        //第二个16，是当前的环境光参数（每个stage的环境光可能不同，室内外）
-        const ST_AmbientLightViews = {
-            color: new Float32Array(buffer, 16, 3),
-            intensity: new Float32Array(buffer, 16 + 12, 1),
-        };
-        ST_AmbientLightViews.color[0] = this.ambientLight._color[0];
-        ST_AmbientLightViews.color[1] = this.ambientLight._color[1];
-        ST_AmbientLightViews.color[2] = this.ambientLight._color[2];
-        ST_AmbientLightViews.intensity[0] = this.ambientLight._intensity;
-
-        //第三部分，lightNumber * size
-        //映射到每个viewer上，并写入新的数据（无论是否有变化）
-        for (let i = 0; i < this.list.length; i++) {
-            const StructBuffer = new Float32Array(buffer, 16 + 16 + size * i, size / 4); //todo，20241117，需要确认是否/4(byte*4 -->float32*1)
-            const lightStructBuffer = this.list[i].getStructBuffer();
-            for (let j = 0; j < size; j++) {
-                StructBuffer[j] = lightStructBuffer[j];
-            }
+        const bytes = new Uint8Array(buffer);
+        for (const [index, light] of this.list.entries()) {
+            const record = light.getStructBuffer();
+            bytes.set(
+                new Uint8Array(record.buffer, record.byteOffset, record.byteLength),
+                headerSize + index * lightStructSize,
+            );
         }
 
-        //生成浮点数据队列
-        const bufferFloat32Array = new Float32Array(buffer);
-        // let bufferFloat32Array = buffer;
-        //将新生成的浮点数据写入到GPUBuffer中，
-        this.device.queue.writeBuffer(
-            this.lightsUniformGPUBuffer,
-            0,
-            bufferFloat32Array.buffer,
-            bufferFloat32Array.byteOffset,
-            bufferFloat32Array.byteLength,
-        );
-        frameStats.addLightsUploadBytes(bufferFloat32Array.byteLength);
+        this.device.queue.writeBuffer(this.lightsUniformGPUBuffer, 0, buffer);
+        frameStats.addLightsUploadBytes(buffer.byteLength);
+        this.frameLightTable = buffer;
         return this.lightsUniformGPUBuffer;
     }
 

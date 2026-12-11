@@ -314,8 +314,8 @@ export abstract class BaseLight extends NodeObject {
     // }
 
     async updateSelf(_clock: Clock) {
-        this._buffer = this.updateStructBuffer();
         this.MVP = this.updateMVP(this.scene);
+        this._buffer = this.updateStructBuffer();
         // let scope=this;
         // console.log("Position = ", scope.Position[0], scope.Position[1], scope.Position[2])
         // console.log("worldPosition = ", scope.worldPosition[0], scope.worldPosition[1], scope.worldPosition[2])
@@ -387,6 +387,7 @@ export abstract class BaseLight extends NodeObject {
 
         //种类
         ST_LightViews.kind[0] = this.Kind;
+        ST_LightViews.id[0] = this.ID;
 
         // let position = this.Position;
         const position = this.worldPosition;

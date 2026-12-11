@@ -81,17 +81,8 @@ export function buildClusterLightLists(
     worldToView: Mat4Arg,
     lights: readonly I_ClusterLight[],
 ): I_ClusterLightLists {
-    if (worldToView.length !== 16 || !Array.from(worldToView).every(Number.isFinite)) {
-        throw new RangeError('Cluster light lists require a finite world-to-view matrix');
-    }
-    const globalLightIndices: number[] = [];
+    const { globalLightIndices, lightBounds } = prepareClusterLights(worldToView, lights);
     const localLightIndices = Array.from({ length: grid.clusterCount }, (): number[] => []);
-    const lightBounds = lights.map((light, index) => {
-        if (light.kind === E_lightType.ambient) return undefined;
-        const bounds = getLightBounds(light, worldToView);
-        if (bounds === undefined) globalLightIndices.push(index);
-        return bounds;
-    });
     const far = grid.getDepthEdges()[grid.depthSlices];
     const localLights = lightBounds.flatMap((bounds, index) => {
         if (bounds === undefined) return [];
@@ -113,3 +104,20 @@ export function buildClusterLightLists(
     }
     return { globalLightIndices, localLightIndices, lightBounds };
 }
+
+/** Prepare the view-space bounds once, before CPU or GPU intersection tests. */
+function prepareClusterLights(worldToView: Mat4Arg, lights: readonly I_ClusterLight[]) {
+    if (worldToView.length !== 16 || !Array.from(worldToView).every(Number.isFinite)) {
+        throw new RangeError('Cluster light lists require a finite world-to-view matrix');
+    }
+    const globalLightIndices: number[] = [];
+    const lightBounds = lights.map((light, index) => {
+        if (light.kind === E_lightType.ambient) return undefined;
+        const bounds = getLightBounds(light, worldToView);
+        if (bounds === undefined) globalLightIndices.push(index);
+        return bounds;
+    });
+    return { globalLightIndices, lightBounds };
+}
+
+export default prepareClusterLights;

@@ -469,12 +469,11 @@
   "clusteredForward": [
     "clusteredForward/cluster_grid",
     "clusteredForward/cluster_light_lists",
+    "clusteredForward/cluster_light_updates",
     "clusteredForward/clustered_forward_attachments",
     "clusteredForward/empty_scene"
   ],
   "gltfPbr": [
-    "gltfPbr/.tmp_probe",
-    "gltfPbr/.tmp_tokyo_legacy",
     "gltfPbr/LittlestTokyo_glb",
     "gltfPbr/fox_gltfPbr",
     "gltfPbr/hen_gltfPbr",
@@ -492,6 +491,7 @@
   ],
   "gltfPbr / material": [
     "gltfPbr/material/clustered_forward_attachments",
+    "gltfPbr/material/clustered_forward_direct_lights",
     "gltfPbr/material/gltfPbr_basic_mr",
     "gltfPbr/material/gltfPbr_batch_b",
     "gltfPbr/material/gltfPbr_core_mr",

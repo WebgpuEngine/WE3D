@@ -19,6 +19,13 @@ import type {
 export { E_renderPassName } from './renderPassName';
 export type { I_renderPassOptions } from './renderManagerTypes';
 
+const V_preRenderPasses = [
+    E_renderPassName.compute,
+    E_renderPassName.texture,
+    E_renderPassName.material,
+    E_renderPassName.renderTarget,
+] as const;
+
 /**
  * 渲染管理器
  * 1、分类渲染通道
@@ -84,12 +91,9 @@ export class RenderManager {
     /**
      * 前四个连续的渲染通道，为了render时，省些代码
      */
-    listCommandType: any[] = [
-        this.RC[E_renderPassName.compute],
-        this.RC[E_renderPassName.texture],
-        this.RC[E_renderPassName.material],
-        this.RC[E_renderPassName.renderTarget],
-    ];
+    get listCommandType(): commmandType[][] {
+        return V_preRenderPasses.map((pass) => this.RC[pass]);
+    }
     // /**
     //  * TTP早期测试使用
     //  */
@@ -338,15 +342,7 @@ export class RenderManager {
             this.commandEncoder = this.device.createCommandEncoder({ label: 'RenderManager' });
 
             //compute ,texture ,material ,renderTarget
-            const listCommandName = [
-                E_renderPassName.compute,
-                E_renderPassName.texture,
-                E_renderPassName.material,
-                E_renderPassName.renderTarget,
-            ];
-            for (let i = 0; i < this.listCommandType.length; i++) {
-                this.doCommand(this.listCommandType[i], listCommandName[i]);
-            }
+            for (const pass of V_preRenderPasses) this.doCommand(this.RC[pass], pass);
 
             //不透明shadowmap
             this.renderForwaredDC(

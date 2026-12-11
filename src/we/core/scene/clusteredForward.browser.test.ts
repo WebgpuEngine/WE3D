@@ -12,10 +12,14 @@ import {
     OrthographicCamera,
     PerspectiveCamera,
     PlaneGeometry,
+    PointLight,
+    SpotLight,
     type IV_Scene,
     type IV_PerspectiveCamera,
 } from '../../index';
 import { E_GBufferNames } from '../gbuffers/base';
+import { ComputeCommand } from '../command/ComputeCommand';
+import ClusterLightTable from '../clusteredForward/clusterLightTable';
 import type { Scene } from './scene';
 
 const V_camera: IV_PerspectiveCamera = {
@@ -93,6 +97,22 @@ function readFloat16(bits: number) {
     return (bits & 0x8000) === 0 ? magnitude : -magnitude;
 }
 
+async function readClusterTable(device: GPUDevice, source: GPUBuffer) {
+    const buffer = device.createBuffer({
+        size: source.size,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
+    try {
+        const encoder = device.createCommandEncoder();
+        encoder.copyBufferToBuffer(source, 0, buffer, 0, source.size);
+        device.queue.submit([encoder.finish()]);
+        await buffer.mapAsync(GPUMapMode.READ);
+        return new Uint32Array(buffer.getMappedRange().slice(0));
+    } finally {
+        buffer.destroy();
+    }
+}
+
 async function readPixel(
     device: GPUDevice,
     texture: GPUTexture,
@@ -140,6 +160,200 @@ function makePlane(size: number, z: number, emissive: [number, number, number], 
 }
 
 describe('S3 · Clustered Forward on WebGPU', () => {
+    it('matches GPU and CPU tables across updates, overflow, and two cameras', async () => {
+        await withScene({}, async (scene) => {
+            const a = new PerspectiveCamera(V_camera);
+            const b = new PerspectiveCamera({
+                ...V_camera,
+                enablePicking: true,
+                size: { width: 160, height: 120 },
+                viewport: { x: 16, y: 8, width: 128, height: 96, minDepth: 0, maxDepth: 1 },
+            });
+            await scene.add(a);
+            await scene.add(b);
+            const global = new DirectionalLight({
+                direction: [0, 0, 1],
+                intensity: 1,
+                shadow: false,
+            });
+            const first = new PointLight({ position: [-0.2, 0, 0], distance: 0.75, shadow: false });
+            const second = new PointLight({ position: [0.2, 0, 0], distance: 0.75, shadow: false });
+            for (const light of [global, first, second]) await scene.add(light);
+            const manager = scene.clusterLightManager;
+            manager.diagnostics = true;
+            const compare = async (camera: PerspectiveCamera) => {
+                const frame = manager.getFrame(camera.UUID)!;
+                const actual = await readClusterTable(scene.device, frame.buffer);
+                const lights = ClusterLightTable.decodeLights(scene.lightsManager.frameLightTable);
+                const { words, input } = ClusterLightTable.prepare(
+                    frame.grid!,
+                    camera.MVP[1],
+                    lights,
+                    scene.device.limits,
+                    manager.localLimit,
+                );
+                if (input) ClusterLightTable.fillOnCPU(words, input);
+                expect(actual).toEqual(words);
+                return actual;
+            };
+            await renderFrame(scene);
+            expect(scene.renderManager.RC[E_renderPassName.compute]).toHaveLength(2);
+            const stable = manager.getFrame(a.UUID);
+            const initial = await compare(a);
+            await compare(b);
+            first.Intensity = 3;
+            await renderFrame(scene);
+            expect(scene.renderManager.RC[E_renderPassName.compute]).toHaveLength(0);
+            expect(manager.getFrame(a.UUID)).toBe(stable);
+
+            first.Position = [-0.35, 0, 0];
+            manager.localLimit = 1;
+            await renderFrame(scene);
+            expect(scene.renderManager.RC[E_renderPassName.compute]).toHaveLength(2);
+            expect((await compare(a)).includes(0xffffffff)).toBe(true);
+            expect((await compare(b)).includes(0xffffffff)).toBe(true);
+
+            manager.localLimit = 64;
+            manager.backend = 'cpu';
+            first.Position = [-0.2, 0, 0];
+            await renderFrame(scene);
+            expect(scene.renderManager.RC[E_renderPassName.compute]).toHaveLength(0);
+            expect(await compare(a)).toEqual(initial);
+
+            scene.remove(global);
+            await renderFrame(scene);
+            const shifted = await compare(a);
+            expect(shifted[14]).toBe(0);
+            const counts = Array.from(
+                { length: shifted[9] },
+                (_, cluster) => shifted[shifted[15] + 2 * cluster + 1],
+            );
+            expect(counts).toContain(2);
+            scene.clock.update();
+            await scene.onBeforeUpdate();
+            await scene.update();
+            scene.remove(b);
+            const third = new PointLight({ position: [0, 0, 0], distance: 1, shadow: false });
+            const added = scene.add(third);
+            expect(scene.cameraManager.list).toContain(b);
+            expect(scene.lightsManager.list).not.toContain(third);
+            scene.render();
+            await scene.renderToSurface();
+            await scene.cleanUp();
+            await renderFrame(scene);
+            await added;
+            expect(manager.getFrame(b.UUID)).toBeUndefined();
+            expect(scene.lightsManager.list).toContain(third);
+        });
+    });
+
+    it('publishes moved and flipped lights in the current slot order', async () => {
+        await withScene({}, async (scene) => {
+            await scene.add(new PerspectiveCamera(V_camera));
+            const first = new PointLight({ position: [-1, 0, 0], distance: 1, shadow: false });
+            const second = new PointLight({ position: [1, 0, 0], distance: 2, shadow: false });
+            const spot = new SpotLight({
+                position: [0, 0, 1],
+                direction: [0, 0, 0],
+                isLookAt: true,
+                angle: Math.PI / 8,
+                angleOut: Math.PI / 4,
+                distance: 3,
+                shadow: false,
+            });
+            for (const light of [first, second, spot]) await scene.add(light);
+            const readSnapshot = () => {
+                const snapshot = new DataView(scene.lightsManager.frameLightTable);
+                return Array.from({ length: snapshot.getUint32(0, true) }, (_, slot) => {
+                    const offset = 32 + slot * 112;
+                    return {
+                        kind: snapshot.getInt32(offset + 80, true),
+                        id: snapshot.getUint32(offset + 84, true),
+                        distance: snapshot.getFloat32(offset + 44, true),
+                        directionZ: snapshot.getFloat32(offset + 40, true),
+                        positionZ: snapshot.getFloat32(offset + 8, true),
+                    };
+                });
+            };
+            await renderFrame(scene);
+            expect(readSnapshot()).toEqual([
+                { kind: 1, id: first.ID, distance: 1, directionZ: 0, positionZ: 0 },
+                { kind: 1, id: second.ID, distance: 2, directionZ: 0, positionZ: 0 },
+                { kind: 2, id: spot.ID, distance: 3, directionZ: -1, positionZ: 1 },
+            ]);
+            spot.Position = [0, 0, -1];
+            scene.remove(first);
+            scene.remove(second);
+            await renderFrame(scene);
+            expect(readSnapshot()).toEqual([
+                { kind: 2, id: spot.ID, distance: 3, directionZ: 1, positionZ: -1 },
+            ]);
+            scene.remove(spot);
+            await renderFrame(scene);
+            expect(readSnapshot()).toEqual([]);
+        });
+    });
+
+    it('executes the current compute queue once per scene frame', async () => {
+        await withScene({}, async (scene) => {
+            await scene.add(new PerspectiveCamera(V_camera));
+            const { device, renderManager } = scene;
+            const counter = device.createBuffer({
+                size: 4,
+                usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+            });
+            const readback = device.createBuffer({
+                size: 4,
+                usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+            });
+            const pipeline = device.createComputePipeline({
+                layout: 'auto',
+                compute: {
+                    module: device.createShaderModule({
+                        code: `
+                            @group(0) @binding(0) var<storage, read_write> counter: u32;
+                            @compute @workgroup_size(1)
+                            fn main() { counter += 1u; }
+                        `,
+                    }),
+                    entryPoint: 'main',
+                },
+            });
+            const bindGroup = device.createBindGroup({
+                layout: pipeline.getBindGroupLayout(0),
+                entries: [{ binding: 0, resource: { buffer: counter } }],
+            });
+            const command = new ComputeCommand({
+                device,
+                label: 'Scene compute queue regression',
+                computeInfo: { pipeline, bindGroups: [bindGroup], dispatchCount: [1, 1, 1] },
+            });
+            try {
+                for (const [frame, expected] of [1, 2, 2].entries()) {
+                    scene.clock.update();
+                    await scene.onBeforeUpdate();
+                    await scene.update();
+                    if (frame < 2) {
+                        renderManager.push({ kind: E_renderPassName.compute, command });
+                    }
+                    scene.render();
+                    const encoder = device.createCommandEncoder();
+                    encoder.copyBufferToBuffer(counter, 0, readback, 0, 4);
+                    device.queue.submit([encoder.finish()]);
+                    await readback.mapAsync(GPUMapMode.READ);
+                    const value = new Uint32Array(readback.getMappedRange())[0];
+                    readback.unmap();
+                    expect(value).toBe(expected);
+                    await scene.renderToSurface();
+                    await scene.cleanUp();
+                }
+            } finally {
+                counter.destroy();
+                readback.destroy();
+            }
+        });
+    });
+
     it.each([false, true])(
         'clears and presents a scene with zero draw commands (picking: %s)',
         async (enablePicking) => {
