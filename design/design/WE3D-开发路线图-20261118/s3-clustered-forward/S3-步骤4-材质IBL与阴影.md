@@ -5,7 +5,7 @@
 ## 1. 前置与当前缺口
 
 - S3-3 已发布相机级 CPU/GPU 簇表及 group(0) binding(5)。步骤 4 的直接光验收以 S3-3 完成两种 opaque 别名的片元查表为前置。硬件预算不足、无效表段和簇溢出时的全灯回退仍须通过对照。
-- gltfPbr 现有 FS 已有 MASK、unlit、双面法线和 IBL 分支，直接光循环尚未乘阴影可见度。S3 的 `BaseEntity.createDrawCommands()` 在创建 opaque 命令后提前返回。阴影可见性验收须观察实际投影与受影，同时比对灯记录和阴影层。 [gltfPbr FS](../../../../src/we/core/shaders/material/gltfPBR/gltfPBR.fs.wgsl) · [阴影命令入口](../../../../src/we/core/entity/baseEntity.ts)
+- gltfPbr FS 已有 MASK、unlit、双面法线和 IBL 分支，直接光通过 `getVisibilityOflight` 使用既有的阴影过滤。S3 已接通 OPAQUE 投影命令，可用全灯路径验证方向光受影。按簇采样、MASK 投影及新过滤方案见 §3。 [gltfPbr FS](../../../../src/we/core/shaders/material/gltfPBR/gltfPBR.fs.wgsl) · [阴影命令入口](../../../../src/we/core/entity/baseEntity.ts)
 - 通过负尺度和反面双面分别验证正反面。当前示例的镜像单面探针在两侧都被剔除。实施时以变换后的有效绕序和 glTF 负行列式规则验证，双黑像素属于缺口。
 
 ## 2. 支持矩阵
@@ -67,4 +67,5 @@ S3 的投影与受影初版选 3×3 PCF 便于固定像素验证和控制逐灯�
 ## 5. 实施记录
 
 - S3 OPAQUE 已提交不透明 caster，活跃灯的阴影层在空队列时也会清深度。MASK 主通道的 0.49、0.50、0.51 探针验证了正反 Z 的 HDR、深度和可选 ID。MASK 在阴影片元的覆盖待按 §3 接入。
-- 示例的方向光在移除首灯后从槽位 1 移到 0，阴影层保持 0，S3 报告 1 个投影绘制批次。四组示例的当前 HDR 探针都符合容差。当前画面来自全灯片元路径，受影和镜像绕序仍待验证。
+- 示例的方向光在移除首灯后从槽位 1 移到 0，阴影层保持 0，S3 报告 1 个投影绘制批次。当前画面来自全灯片元路径，方向光阴影已在接收面读回验证。镜像绕序仍待修正。
+- 经用户确认，四组示例已分别迁移为全屏的 MASK / unlit / 双面、仅 IBL、IBL 加多灯、阴影槽位用例，并生成对应的硬件 GPU 截图基线。MASK 用例读回前后景拾取 ID，阴影用例检查移除前置灯后的投影绘制和受影点亮度。 [e2e 索引](../../../../e2e-cases/index.html)
