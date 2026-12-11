@@ -161,6 +161,59 @@ function makePlane(size: number, z: number, emissive: [number, number, number], 
 
 describe('S3 · Clustered Forward on WebGPU', () => {
     it.each([false, true])(
+        'loads opaque HDR and ID for transparent draws (reversed Z: %s)',
+        async (reversedZ) => {
+            await withScene({ reversedZ }, async (scene) => {
+                const camera = new PerspectiveCamera({ ...V_camera, enablePicking: true });
+                const secondary = new PerspectiveCamera({
+                    ...V_camera,
+                    size: { width: 96, height: 64 },
+                });
+                await scene.add(camera);
+                await scene.add(secondary);
+                const back = await scene.add(makePlane(2, 0, [0, 0, 0.5]));
+                const description = createDefaultGltfMaterialDescription();
+                description.shadingModel = 'unlit';
+                description.alphaMode = 'BLEND';
+                description.pbrMetallicRoughness.baseColorFactor = [0.5, 0, 0, 0.5];
+                const transparent = await scene.add(
+                    new Mesh({
+                        material: new GltfPBRMaterial({ description }),
+                        attributes: { geometry: new PlaneGeometry({ width: 1, height: 1 }) },
+                        position: [0, 0, -0.25],
+                    }),
+                );
+                const { color, id, depth } =
+                    scene.cameraManager.GBufferManager.GBuffer[camera.UUID].clusteredForward!
+                        .GBuffer;
+                await renderFrame(scene);
+                expect(await readPixel(scene.device, color, 300, 300)).toEqual([0, 0, 0.5, 1]);
+                const grid = scene.clusterLightManager.getFrame(camera.UUID)!.grid!;
+                expect(grid.getDepthEdges().at(-1)).toBe(V_camera.far);
+                expect(grid.getClusterCoordinates(300, 300, 3)?.tz).not.toBe(
+                    grid.getClusterCoordinates(300, 300, 3.75)?.tz,
+                );
+                const opaqueID = await readPixel(scene.device, id!, 300, 300);
+                const opaqueDepth = await readPixel(scene.device, depth, 300, 300);
+                expect(opaqueID[0]).toBeGreaterThan(0);
+                transparent.Position = [0, 0, 0.25];
+                await renderFrame(scene);
+                expect((await readPixel(scene.device, color, 300, 300)).slice(0, 3)).toEqual([
+                    0.25, 0, 0.25,
+                ]);
+                expect(await readPixel(scene.device, id!, 300, 300)).toEqual(opaqueID);
+                expect(await readPixel(scene.device, depth, 300, 300)).toEqual(opaqueDepth);
+                for (const view of [camera, secondary]) {
+                    expect(scene.cameraManager.getTransmissionBackdrop(view.UUID)).toBeUndefined();
+                }
+                back.Visible = false;
+                await renderFrame(scene);
+                expect(await readPixel(scene.device, id!, 300, 300)).toEqual([0]);
+            });
+        },
+    );
+
+    it.each([false, true])(
         'preserves MASK HDR, depth and picking at the alpha cutoff (reversed Z: %s)',
         async (reversedZ) => {
             await withScene({ reversedZ }, async (scene) => {
@@ -653,12 +706,7 @@ describe('S3 · Clustered Forward on WebGPU', () => {
                 scene.add(
                     new Mesh({ attributes, material: new ColorMaterial({ color: [1, 1, 1, 1] }) }),
                 ),
-            ).rejects.toThrow('requires an opaque gltfPbr material');
-            const description = createDefaultGltfMaterialDescription();
-            description.alphaMode = 'BLEND';
-            await expect(
-                scene.add(new Mesh({ attributes, material: new GltfPBRMaterial({ description }) })),
-            ).rejects.toThrow('requires an opaque gltfPbr material');
+            ).rejects.toThrow('requires a gltfPbr material');
             const gltf = await createGLTFModel({
                 scene,
                 url: '/models/gltf/base/basic/MetalRoughBox.glb',

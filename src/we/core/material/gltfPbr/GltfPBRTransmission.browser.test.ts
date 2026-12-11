@@ -4,10 +4,10 @@ import { Mesh } from '../../entity/mesh/mesh';
 import { E_GBufferNames } from '../../gbuffers/base';
 import { PlaneGeometry } from '../../geometry/planeGeomertry';
 import { DirectionalLight } from '../../light/DirectionalLight';
+import { PointLight } from '../../light/pointLight';
 import { Scene } from '../../scene/scene';
 import { Texture } from '../../texture/texture';
 import { createDefaultGltfMaterialDescription } from '../../../model/gltf/gltfMaterialParser';
-import { ColorMaterial } from '../standard/colorMaterial';
 import { GltfPBRMaterial } from './GltfPBRMaterial';
 
 function readFloat16(bits: number): number {
@@ -18,7 +18,7 @@ function readFloat16(bits: number): number {
 }
 
 describe('P-06 transmission in the transparent render pass', () => {
-    it.each(['forwardRender', 'MSAARender'] as const)(
+    it.each(['forwardRender', 'MSAARender', 'clusteredForward'] as const)(
         '%s uses continuous transmission and preserves coverage',
         async (renderMode) => {
             const canvas = document.createElement('canvas');
@@ -188,9 +188,12 @@ describe('P-06 transmission in the transparent render pass', () => {
                 light.Intensity = 0;
                 pbr.roughnessFactor = 0;
                 const sharp = await renderPixel(255);
+                const panelDescription = createDefaultGltfMaterialDescription();
+                panelDescription.shadingModel = 'unlit';
+                panelDescription.pbrMetallicRoughness.baseColorFactor = [0.125, 0.5, 0.25, 1];
                 const panel = new Mesh({
                     attributes: { geometry: new PlaneGeometry({ width: 1, height: 1 }) },
-                    material: new ColorMaterial({ color: [0.125, 0.5, 0.25, 1] }),
+                    material: new GltfPBRMaterial({ description: panelDescription }),
                     position: [0, 0, -0.5],
                 });
                 await scene.add(panel);
@@ -234,6 +237,20 @@ describe('P-06 transmission in the transparent render pass', () => {
                     }
                 }
                 const volumeFront = await renderPixel(255, 170);
+                const exitOnly = new PointLight({
+                    position: [0, 0, -0.92],
+                    distance: 0.29,
+                    intensity: 2,
+                    shadow: false,
+                });
+                await scene.add(exitOnly);
+                // At the center the entry is at Z=0, and the 0.75-unit ray exits at Z=-0.75.
+                // Only the exit lies inside the point light's range.
+                const volumeWithExitLight = await renderPixel(255, 255);
+                exitOnly.Intensity = 0;
+                const volumeWithoutExitLight = await renderPixel(255, 255);
+                expect(volumeWithExitLight[1]).toBeGreaterThan(volumeWithoutExitLight[1] + 0.001);
+                scene.remove(exitOnly);
                 surface.Position = [2, 0, 0];
                 const mirroredVolume = new Mesh({
                     attributes: { geometry: new PlaneGeometry({ width: 1, height: 1 }) },

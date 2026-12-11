@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>跨簇透射出射光</title>
+        <link rel="stylesheet" href="../../clusteredForward/cluster_debug.css" />
+    </head>
+    <body>
+        <main data-preset="exit">
+            <a href="../../clusteredForward/index.html">返回 Clustered Forward 示例</a>
+            <h1>跨簇透射出射光</h1>
+            <p>用默认的有色体积比较点光开关后的中心 HDR。初始点光只覆盖出射点，移动体积后出射点离开光源范围。切换材质可对照薄面、IOR 和体积吸收。</p>
+            <div class="controls">
+                <label>渲染模式 <select id="mode"><option value="clusteredForward">S3 Clustered Forward</option><option value="forwardRender">S2 Forward</option></select></label>
+                <label>材质 <select id="profile"><option value="volume">有色体积 · IOR 1.5</option><option value="thin">薄面 · IOR 1.5</option><option value="highIor">有色体积 · IOR 2.42</option><option value="clearVolume">无吸收体积 · IOR 1.5</option></select></label>
+                <button id="action" disabled>切换点光或体积位置</button>
+            </div>
+            <div class="panels">
+                <canvas id="render" style="width:420px;height:360px"></canvas>
+                <canvas id="camera-b" aria-label="相机 B" hidden style="display:revert"></canvas>
+            </div>
+            <output id="status" role="status">正在初始化 WebGPU</output>
+            <output id="pick" aria-live="polite">点击主画布拾取</output>
+        </main>
+        <script type="module" src="../../clusteredForward/transparencyPresets.ts"></script>
+    </body>
+</html>

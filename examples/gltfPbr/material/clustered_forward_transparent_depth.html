@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>透明混排与遮挡</title>
+        <link rel="stylesheet" href="../../clusteredForward/cluster_debug.css" />
+    </head>
+    <body>
+        <main data-preset="depth">
+            <a href="../../clusteredForward/index.html">返回 Clustered Forward 示例</a>
+            <h1>透明混排与遮挡</h1>
+            <p>切换绿片与玻璃的前后位置，再切换到纯 BLEND。观察前景遮挡和快照状态。</p>
+            <div class="controls">
+                <label>渲染模式 <select id="mode"><option value="clusteredForward">S3 Clustered Forward</option><option value="forwardRender">S2 Forward</option></select></label>
+                <button id="action" disabled>切换渲染状态</button>
+            </div>
+            <div class="panels">
+                <canvas id="render" style="width:420px;height:360px"></canvas>
+                <canvas id="camera-b" aria-label="相机 B" hidden style="display:revert"></canvas>
+            </div>
+            <output id="status" role="status">正在初始化 WebGPU</output>
+            <output id="pick" aria-live="polite">点击主画布拾取</output>
+        </main>
+        <script type="module" src="../../clusteredForward/transparencyPresets.ts"></script>
+    </body>
+</html>

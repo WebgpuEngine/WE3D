@@ -493,11 +493,6 @@ export abstract class BaseEntity extends NodeSpace {
     }
     /** 创建绘制命令 */
     createDrawCommands() {
-        if (this.scene.renderMode === 'clusteredForward') {
-            this.createForwardDC();
-            this.createShadowMapDC();
-            return;
-        }
         //创建透明DC
         if (this.transparent === true) {
             this.createTransparent();

@@ -443,10 +443,8 @@ export class CameraManager extends ECSManager<BaseCamera> {
         return this.GBufferManager.getRPDByID(UUID);
     }
     getRpdOfTransparentByUUID(UUID: string): GPURenderPassDescriptor {
-        const forward = this.GBufferManager.GBuffer[UUID].forward;
-        if (!forward)
-            throw new Error(`Transparent pass is unavailable for clusteredForward camera ${UUID}`);
-        return forward.blendRPD;
+        const entry = this.GBufferManager.GBuffer[UUID];
+        return (entry.clusteredForward ?? entry.forward).blendRPD;
     }
 
     //////////////////////////////////get texture  部分

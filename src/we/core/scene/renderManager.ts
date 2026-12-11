@@ -555,6 +555,10 @@ export class RenderManager {
         for (const mergeID in commands) {
             const list = commands[mergeID];
             if (list.length == 0) continue;
+            const clustered =
+                this.scene.renderMode === 'clusteredForward' &&
+                renderPassName === E_renderPassName.transparent;
+            if (clustered && !this.scene.cameraManager.canDrawClusteredForward(mergeID)) continue;
             //1 获取RPD
             let rpd: GPURenderPassDescriptor;
             const uuid: string = mergeID;
@@ -574,7 +578,7 @@ export class RenderManager {
                     this.hasTransmissionDraw(list)
                 ) {
                     rpd = this.prepareTransmissionPass(mergeID, rpd);
-                } else {
+                } else if (!clustered) {
                     this.autoChangeRPDloadOP(rpd, mergeID + '_' + E_renderPassName.forward);
                 }
             }
@@ -667,7 +671,8 @@ export class RenderManager {
             this.camerasWithDepth.add(uuid);
         }
         if (!cameraManager.deferRender || this.camerasWithDeferColor.has(uuid)) {
-            const viewport = cameraManager.getCameraByUUID(uuid).viewport;
+            const frame = this.scene.clusterLightManager?.getFrame(uuid);
+            const viewport = frame ? frame.viewport : cameraManager.getCameraByUUID(uuid).viewport;
             cameraManager.GBufferManager.captureTransmissionBackdrop(
                 uuid,
                 this.commandEncoder,

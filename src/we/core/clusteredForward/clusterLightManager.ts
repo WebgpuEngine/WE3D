@@ -133,6 +133,7 @@ class ClusterLightManager {
         const viewport = camera.viewport ? { ...camera.viewport } : undefined;
         const view = camera.MVP[1];
         const projection = camera.MVP[2];
+        const { near, far } = camera.inpuValues;
         const gridKey = [
             size.width,
             size.height,
@@ -140,8 +141,8 @@ class ClusterLightManager {
             viewport?.y,
             viewport?.width,
             viewport?.height,
-            camera.Near,
-            camera.Far,
+            near,
+            far,
             ...projection,
         ].join(',');
         const key = [
@@ -164,8 +165,8 @@ class ClusterLightManager {
             grid ??= new ClusterGrid({
                 size,
                 viewport,
-                near: camera.Near,
-                far: camera.Far,
+                near,
+                far,
                 projection,
             });
             table = ClusterLightTable.prepare(

@@ -166,39 +166,28 @@ export class Pickup extends BaseInputControl {
     onResize() {
         this.GBufferOfID = undefined;
     }
-    async getTargetID(x: number, y: number): Promise<pickupTargetOfIDs | false> {
-        if (this.scene.renderMode === 'clusteredForward') {
-            const camera = this.scene.cameraManager.defaultCamera;
-            this.GBufferOfID =
-                camera &&
-                this.scene.cameraManager.GBufferManager.findTextureByNameAndUUID(
-                    camera.UUID,
-                    E_GBufferNames.id,
-                );
-            if (!this.GBufferOfID) return false;
-        } else if (this.GBufferOfID == undefined) {
-            if (this.scene.defaultCamera) {
-                this.GBufferOfID = this.scene.cameraManager.getGBufferTextureByUUID(
-                    this.scene.defaultCamera.UUID,
-                    E_GBufferNames.id,
-                );
-                // this.GBufferOfWorldPosition = this.scene.cameraManager.getGBufferTextureByUUID(this.scene.defaultCamera.UUID, E_GBufferNames.worldPosition);
-            } else {
-                console.warn('pickup failed,default camera not found');
-                return false;
-            }
-        }
+    async getTargetID(
+        x: number,
+        y: number,
+        cameraUUID?: string,
+    ): Promise<pickupTargetOfIDs | false> {
+        const { cameraManager } = this.scene;
+        const uuid = cameraUUID ?? cameraManager.defaultCamera?.UUID;
+        const texture = uuid
+            ? cameraManager.GBufferManager.findTextureByNameAndUUID(uuid, E_GBufferNames.id)
+            : undefined;
+        this.GBufferOfID = texture;
         if (
-            this.GBufferOfID &&
+            texture &&
             Number.isInteger(x) &&
             Number.isInteger(y) &&
             x >= 0 &&
             y >= 0 &&
-            x < this.GBufferOfID.width &&
-            y < this.GBufferOfID.height
+            x < texture.width &&
+            y < texture.height
         ) {
             let ids: pickupTargetOfIDs;
-            const resultOfID = await this.copyTextureToBuffer(this.GBufferOfID, x, y);
+            const resultOfID = await this.copyTextureToBuffer(texture, x, y);
             // console.log(resultOfID);
             // const resultOfWorldPosition = await this.copyTextureToBuffer(this.GBufferOfWorldPosition!, x, y);
 

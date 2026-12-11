@@ -100,10 +100,10 @@ export abstract class EntityBundleMaterial extends BaseEntity {
     override async init(scene: Scene): Promise<void> {
         if (
             scene.renderMode === 'clusteredForward' &&
-            (!(this._material instanceof GltfPBRMaterial) || this._material.getTransparent())
+            !(this._material instanceof GltfPBRMaterial)
         ) {
             throw new Error(
-                `clusteredForward requires an opaque gltfPbr material for entity ${this.Name || this.ID}`,
+                `clusteredForward requires a gltfPbr material for entity ${this.Name || this.ID}`,
             );
         }
         if (this.kind == E_entityType.mesh && this.attributes.vertices.normal == undefined) {

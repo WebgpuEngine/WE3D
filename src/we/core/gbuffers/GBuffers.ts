@@ -51,6 +51,7 @@ type T_CameraGBufferEntry =
           clusteredForward: {
               GBuffer: I_ClusteredForwardCameraGBuffer;
               RPD: GPURenderPassDescriptor;
+              blendRPD: GPURenderPassDescriptor;
               colorAttachmentTargets: GPUColorTargetState[];
           };
           finalRender: I_GBufferGroup[string]['finalRender'];
@@ -394,6 +395,7 @@ export class GBuffers {
             });
         }
         const finalColor = createAttachment('tone mapping output', options.presentationFormat, 0);
+        const depthView = depth.createView();
         this.GBuffer[id] = {
             clusteredForward: {
                 GBuffer: textures,
@@ -402,9 +404,18 @@ export class GBuffers {
                     label: `clusteredForward opaque ${id}`,
                     colorAttachments,
                     depthStencilAttachment: {
-                        view: depth.createView(),
+                        view: depthView,
                         depthClearValue: input.depthClearValue,
                         depthLoadOp: 'clear',
+                        depthStoreOp: 'store',
+                    },
+                },
+                blendRPD: {
+                    label: `clusteredForward transparent ${id}`,
+                    colorAttachments: [{ ...colorAttachments[0], loadOp: 'load' }],
+                    depthStencilAttachment: {
+                        view: depthView,
+                        depthLoadOp: 'load',
                         depthStoreOp: 'store',
                     },
                 },

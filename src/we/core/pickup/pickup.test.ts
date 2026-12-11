@@ -49,5 +49,10 @@ describe('Clustered Forward ID attachment selection', () => {
         expect(copy).toHaveBeenLastCalledWith(resized, 700, 1);
         expect(await pickup.getTargetID(800, 1)).toBe(false);
         expect(copy).toHaveBeenCalledTimes(3);
+        await pickup.getTargetID(10, 10, 'secondary');
+        expect(cameraManager.GBufferManager.findTextureByNameAndUUID).toHaveBeenLastCalledWith(
+            'secondary',
+            'id',
+        );
     });
 });
