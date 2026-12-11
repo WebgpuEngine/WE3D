@@ -472,7 +472,13 @@
     "clusteredForward/cluster_light_lists",
     "clusteredForward/cluster_light_updates",
     "clusteredForward/clustered_forward_attachments",
-    "clusteredForward/empty_scene"
+    "clusteredForward/clustered_forward_direct_lights",
+    "clusteredForward/clustered_forward_materials",
+    "clusteredForward/clustered_forward_transmission_cameras",
+    "clusteredForward/clustered_forward_transmission_exit",
+    "clusteredForward/clustered_forward_transparent_depth",
+    "clusteredForward/empty_scene",
+    "clusteredForward/toji_sponza"
   ],
   "gltfPbr": [
     "gltfPbr/LittlestTokyo_glb",
@@ -491,12 +497,6 @@
     "gltfPbr/extensions/ext_volume"
   ],
   "gltfPbr / material": [
-    "gltfPbr/material/clustered_forward_attachments",
-    "gltfPbr/material/clustered_forward_direct_lights",
-    "gltfPbr/material/clustered_forward_materials",
-    "gltfPbr/material/clustered_forward_transmission_cameras",
-    "gltfPbr/material/clustered_forward_transmission_exit",
-    "gltfPbr/material/clustered_forward_transparent_depth",
     "gltfPbr/material/gltfPbr_basic_mr",
     "gltfPbr/material/gltfPbr_batch_b",
     "gltfPbr/material/gltfPbr_core_mr",

@@ -3,17 +3,17 @@
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>双相机透射与拾取</title>
-        <link rel="stylesheet" href="../../clusteredForward/cluster_debug.css" />
+        <title>透明混排与遮挡</title>
+        <link rel="stylesheet" href="./cluster_debug.css" />
     </head>
     <body>
-        <main data-preset="cameras">
-            <a href="../../clusteredForward/index.html">返回 Clustered Forward 示例</a>
-            <h1>双相机透射与拾取</h1>
-            <p>依次调整 B 的偏移视口和主画布尺寸。S3 的 B 可独立改变附件尺寸。点击任一画布读取其不透明物体 ID。</p>
+        <main data-preset="depth">
+            <a href="./index.html">返回 Clustered Forward 示例</a>
+            <h1>透明混排与遮挡</h1>
+            <p>切换绿片与玻璃的前后位置，再切换到纯 BLEND。观察前景遮挡和快照状态。</p>
             <div class="controls">
                 <label>渲染模式 <select id="mode"><option value="clusteredForward">S3 Clustered Forward</option><option value="forwardRender">S2 Forward</option></select></label>
-                <button id="action" disabled>调整尺寸与 FXAA</button>
+                <button id="action" disabled>切换渲染状态</button>
             </div>
             <div class="panels">
                 <canvas id="render" style="width:420px;height:360px"></canvas>
@@ -22,6 +22,6 @@
             <output id="status" role="status">正在初始化 WebGPU</output>
             <output id="pick" aria-live="polite">点击主画布拾取</output>
         </main>
-        <script type="module" src="../../clusteredForward/transparencyPresets.ts"></script>
+        <script type="module" src="./transparencyPresets.ts"></script>
     </body>
 </html>

@@ -105,7 +105,7 @@ let clusterIndex = tile.x + Nx * (tile.y + Ny * tz);
 
 | 页面 | 操作与功能 | 人工验收 |
 | --- | --- | --- |
-| `examples/gltfPbr/material/clustered_forward_direct_lights.html` | 左右并排呈现 `forwardRender` 和 `clusteredForward`。同一透视相机、基准 MR 材质、灯与曝光。关闭 IBL、环境光和阴影以隔离直接光。方向光常亮，有限点光可切换左侧、跨 XY 接缝、右侧。聚光可翻转。另提供仅方向光、全关状态。探针显示簇 ID、全局/局部槽位和候选数。 | 灯的亮区跟随预设，跨簇时光照连续。远端空局部簇仍有方向光。全关后直接光为零。至少一个有几何的探针候选数小于总灯数，同一预设的两模式取样满足 §6 容差。 |
+| `examples/clusteredForward/clustered_forward_direct_lights.html` | 左右并排呈现 `forwardRender` 和 `clusteredForward`。同一透视相机、基准 MR 材质、灯与曝光。关闭 IBL、环境光和阴影以隔离直接光。方向光常亮，有限点光可切换左侧、跨 XY 接缝、右侧。聚光可翻转。另提供仅方向光、全关状态。探针显示簇 ID、全局/局部槽位和候选数。 | 灯的亮区跟随预设，跨簇时光照连续。远端空局部簇仍有方向光。全关后直接光为零。至少一个有几何的探针候选数小于总灯数，同一预设的两模式取样满足 §6 容差。 |
 | `examples/clusteredForward/cluster_light_updates.html` | 同一 S3 Scene 两台透视相机，B 使用带偏移的 viewport 并启用拾取。通过控件切换 GPU/CPU 建表、移动点光、翻转聚光、删除靠前槽位、增灯、修改 B 的 viewport 和尺寸、将局部上限降到 1 并恢复。显示每台相机的当前建表方式、帧号、网格、探针灯槽位及溢出数。 | 下一次 update 的首帧反映新的灯和槽位，两种建表方式的固定探针和 HDR 结果一致。调整 B 时 A 的网格与绑定有效。用两盏重叠有限灯触发至少一个簇溢出，回退画面满足 §6 同帧全灯容差，恢复容量后溢出归零。 |
 
 示例 A 的 S3 视图使用默认 GPU 建表，该页也登记在 gltfPbr 示例目录，供用户明确复核并映射 e2e。示例 B 的多状态由浏览器连续帧断言覆盖。 [Clustered Forward 示例索引](../../../../examples/clusteredForward/index.html) · [gltfPbr 示例索引](../../../../examples/gltfPbr/index.html)

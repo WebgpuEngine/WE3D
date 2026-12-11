@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="icon" href="data:," />
+        <link rel="stylesheet" href="../../clusteredForward/cluster_debug.css" />
+        <title>Sponza · WE3D 点光对照</title>
+    </head>
+    <body>
+        <main>
+            <a href="../index.html">返回 gltfPbr 示例</a>
+            <h1>Sponza 点光对照</h1>
+            <div class="controls">
+                <label>渲染模式
+                    <select id="mode">
+                        <option value="clusteredForward">Clustered Forward</option>
+                        <option value="forwardRender">Forward</option>
+                    </select>
+                </label>
+                <label>点光数
+                    <select id="count">
+                        <option>16</option>
+                        <option>64</option>
+                        <option selected>128</option>
+                        <option>256</option>
+                        <option>512</option>
+                        <option>1024</option>
+                    </select>
+                </label>
+                <label>流动灯范围 <input id="range" type="number" min="0.1" max="5" step="0.1" value="2" /></label>
+                <button id="animate" type="button" disabled>播放流动灯</button>
+            </div>
+            <canvas id="render" style="width:min(640px, 100%); aspect-ratio:16 / 9; background:#000" aria-label="Sponza 中庭"></canvas>
+            <output id="status" role="status">正在下载并加载 Sponza GLB</output>
+            <p>拖动画布转向，WASD 移动。切换渲染模式会回到同一初始镜头与灯光位置。</p>
+            <p>当前 WE3D 的 Clustered Forward 会建簇表，两种模式的 gltfPbr 片元均遍历全灯。</p>
+            <p><a href="https://github.com/toji/webgpu-clustered-shading">参考项目</a> · <a href="/models/gltf/toji-sponza/README.md">模型来源与许可说明</a></p>
+        </main>
+        <script type="module" src="./toji_sponza.ts"></script>
+    </body>
+</html>
