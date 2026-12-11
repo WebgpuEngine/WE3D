@@ -419,6 +419,8 @@ export const WGSL_AliasShaderCode: Record<string, I_aliasShaderCode> = {
         type: 'fs',
         code: WGSL_ShaderCode['material/texture/cubeSkyTexture.fs.wgsl'],
         renderMode: {
+            clusteredForward: true,
+            clusteredForwardPicking: true,
             forward: true,
             defer: false,
             Msaa: true,
@@ -554,6 +556,8 @@ export enum E_shaderRegisterAlianName {
     'material.cube.MsaaInfo' = 'material.cube.MsaaInfo',
 
     'material.cubeSky.forward' = 'material.cubeSky.forward',
+    'material.cubeSky.clusteredForward' = 'material.cubeSky.clusteredForward',
+    'material.cubeSky.clusteredForwardPicking' = 'material.cubeSky.clusteredForwardPicking',
     'material.cubeSky.Msaa' = 'material.cubeSky.Msaa',
     'material.cubeSky.MsaaInfo' = 'material.cubeSky.MsaaInfo',
 

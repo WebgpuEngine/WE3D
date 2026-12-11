@@ -467,6 +467,7 @@
     "performance/perf-harness/perfHarness"
   ],
   "clusteredForward": [
+    "clusteredForward/LittlestTokyo_glb",
     "clusteredForward/benchmark",
     "clusteredForward/cluster_grid",
     "clusteredForward/cluster_light_lists",

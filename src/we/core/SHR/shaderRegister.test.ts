@@ -171,6 +171,24 @@ describe('ShaderRegister shader 合成', () => {
             },
         );
 
+        it('S3：clusteredForward 变体声明簇表并按模式选择光源槽位', () => {
+            for (const mode of ['clusteredForward', 'clusteredForwardPicking'] as const) {
+                const code = sr.getAliasShaderName(`material.gltfPbr.${mode}`);
+                expect(code).toContain('@group(0) @binding(5) var<storage, read> u_clusterTable');
+                expect(code).toContain(
+                    'fn gltfPbrPrepareLights(position : vec4f, worldPosition : vec3f)',
+                );
+                expect(code).toContain('fn gltfPbrLightSlot(range : st_gltfPbrLightRange');
+            }
+            const forward = sr.getAliasShaderName('material.gltfPbr.forward');
+            expect(forward).not.toContain(
+                '@group(0) @binding(5) var<storage, read> u_clusterTable',
+            );
+            expect(forward).toContain(
+                'fn gltfPbrPrepareLights(_position : vec4f, _worldPosition : vec3f)',
+            );
+        });
+
         it('legacy PBR 注册值含两份 G：legacy GeometrySmith + Appendix B.2 高度相关版', () => {
             const code = WGSL_Include['material/PBR/PBRfunction.wgsl'];
             expect(code).toContain('fn GeometrySmith');

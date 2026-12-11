@@ -114,7 +114,7 @@ fn shadowMapVisibilityPCSS(onelight:  st_light, shadow_map_index:i32,position: v
              offset = vec2(0.0);
         }
        //  let offset = disk[i] * oneOverShadowDepthTextureSize;
-        visibility += textureSampleCompare(
+        visibility += textureSampleCompareLevel(
             u_shadowmap_depth_texture,                  //t: texture_depth_2d_array
             u_shadowmap_sampler,                              //s: sampler_comparison,
             shadowPos.xy + offset,                      //coords: vec2<f32>,
@@ -155,7 +155,7 @@ fn shadowMapVisibilityPCF(onelight:  st_light,shadow_map_index:i32, position: ve
     }
     for (var i = 0 ; i <= NUM_SAMPLES; i++) {
         var offset = disk[i] * oneOverShadowDepthTextureSize;
-        visibility += textureSampleCompare(
+        visibility += textureSampleCompareLevel(
             u_shadowmap_depth_texture,                  //t: texture_depth_2d_array
             u_shadowmap_sampler,                              //s: sampler_comparison,
             shadowPos.xy + offset,                      //coords: vec2<f32>,
@@ -187,7 +187,7 @@ fn shadowMapVisibilityPCF_3x3(onelight:  st_light,shadow_map_index:i32, position
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let offset = vec2f(vec2(x, y)) * oneOverShadowDepthTextureSize;
-            visibility += textureSampleCompare(
+            visibility += textureSampleCompareLevel(
                 u_shadowmap_depth_texture,                  //t: texture_depth_2d_array
                 u_shadowmap_sampler,                              //s: sampler_comparison,在scene中是：compare: 'less'
                 shadowPos.xy + offset,                      //coords: vec2<f32>,
@@ -218,7 +218,7 @@ fn shadowMapVisibilityHard(onelight:  st_light,shadow_map_index:i32, position: v
     if(u_mvp.reversedZ == 1){
         bias = -bias;
     }
-    visibility += textureSampleCompare(
+    visibility += textureSampleCompareLevel(
         u_shadowmap_depth_texture,                  //t: texture_depth_2d_array
         u_shadowmap_sampler,                              //s: sampler_comparison,
         shadowPos.xy,                      //coords: vec2<f32>,

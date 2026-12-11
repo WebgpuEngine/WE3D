@@ -219,6 +219,130 @@ fn gltfPbrPunctualLightAt(light : st_light, position : vec3f) -> vec4f {
     return vec4f(direction, attenuation);
 }
 
+struct st_gltfPbrLightRange {
+    total : u32,
+    fullRange : u32,
+    globalOffset : u32,
+    globalCount : u32,
+    localOffset : u32,
+    localCount : u32,
+};
+
+const V_gltfPbrClusterOverflow : u32 = 0xffffffffu;
+
+fn gltfPbrFullLightRange() -> st_gltfPbrLightRange {
+    var range : st_gltfPbrLightRange;
+    range.total = u_lights.lightNumber;
+    range.fullRange = 1u;
+    range.globalOffset = 0u;
+    range.globalCount = 0u;
+    range.localOffset = 0u;
+    range.localCount = 0u;
+    return range;
+}
+
+#weStart
+    #renderMode forward defer Msaa MsaaInfo blend transmission
+fn gltfPbrPrepareLights(_position : vec4f, _worldPosition : vec3f) -> st_gltfPbrLightRange {
+    return gltfPbrFullLightRange();
+}
+
+fn gltfPbrLightSlot(_range : st_gltfPbrLightRange, index : u32) -> u32 {
+    return index;
+}
+    #renderMode clusteredForward clusteredForwardPicking
+@group(0) @binding(5) var<storage, read> u_clusterTable : array<u32>;
+
+fn gltfPbrClusterDepthSlice(edgeOffset : u32, slices : u32, depth : f32) -> u32 {
+    var upper = slices;
+    for (var slice : u32 = 0u; slice < slices; slice = slice + 1u) {
+        if (depth < bitcast<f32>(u_clusterTable[edgeOffset + slice])) {
+            upper = slice;
+            break;
+        }
+    }
+    return upper;
+}
+
+fn gltfPbrPrepareLights(position : vec4f, worldPosition : vec3f) -> st_gltfPbrLightRange {
+    let tableLength = arrayLength(&u_clusterTable);
+    if (tableLength < 16u || (u_clusterTable[10] & 1u) != 0u) {
+        return gltfPbrFullLightRange();
+    }
+    let viewport = vec4f(
+        bitcast<f32>(u_clusterTable[0]), bitcast<f32>(u_clusterTable[1]),
+        bitcast<f32>(u_clusterTable[2]), bitcast<f32>(u_clusterTable[3]));
+    let xy = position.xy - viewport.xy;
+    if (xy.x < 0.0 || xy.y < 0.0 || xy.x >= viewport.z || xy.y >= viewport.w) {
+        return gltfPbrFullLightRange();
+    }
+    let tileWidth = f32(u_clusterTable[4]);
+    let tileHeight = f32(u_clusterTable[5]);
+    let columns = u_clusterTable[6];
+    let rows = u_clusterTable[7];
+    let slices = u_clusterTable[8];
+    let clusterCount = u_clusterTable[9];
+    if (tileWidth <= 0.0 || tileHeight <= 0.0 || columns == 0u || rows == 0u || slices == 0u ||
+        clusterCount != columns * rows * slices) {
+        return gltfPbrFullLightRange();
+    }
+    let depth = -(u_mvp.view * vec4f(worldPosition, 1.0)).z;
+    if (!(depth >= 0.0)) {
+        return gltfPbrFullLightRange();
+    }
+    let edgeOffset = u_clusterTable[12];
+    let globalOffset = u_clusterTable[13];
+    let globalCount = u_clusterTable[14];
+    let clusterOffset = u_clusterTable[15];
+    if (edgeOffset > tableLength || slices + 1u > tableLength - edgeOffset ||
+        globalOffset > tableLength || globalCount > tableLength - globalOffset ||
+        clusterOffset > tableLength || clusterCount > (tableLength - clusterOffset) / 2u) {
+        return gltfPbrFullLightRange();
+    }
+    let upper = gltfPbrClusterDepthSlice(edgeOffset, slices, depth);
+    if (upper == 0u) {
+        return gltfPbrFullLightRange();
+    }
+    let tz = min(upper - 1u, slices - 1u);
+    let tx = min(u32(xy.x / tileWidth), columns - 1u);
+    let ty = min(u32(xy.y / tileHeight), rows - 1u);
+    let clusterIndex = tx + columns * (ty + rows * tz);
+    if (clusterIndex >= clusterCount) {
+        return gltfPbrFullLightRange();
+    }
+    let record = clusterOffset + clusterIndex * 2u;
+    let localOffset = u_clusterTable[record];
+    let localCount = u_clusterTable[record + 1u];
+    if (localCount == V_gltfPbrClusterOverflow) {
+        return gltfPbrFullLightRange();
+    }
+    if (localCount > 0u && (localOffset > tableLength || localCount > tableLength - localOffset)) {
+        return gltfPbrFullLightRange();
+    }
+    if (globalCount > u_lights.lightNumber || localCount > u_lights.lightNumber - globalCount) {
+        return gltfPbrFullLightRange();
+    }
+    var range : st_gltfPbrLightRange;
+    range.total = globalCount + localCount;
+    range.fullRange = 0u;
+    range.globalOffset = globalOffset;
+    range.globalCount = globalCount;
+    range.localOffset = localOffset;
+    range.localCount = localCount;
+    return range;
+}
+
+fn gltfPbrLightSlot(range : st_gltfPbrLightRange, index : u32) -> u32 {
+    if (range.fullRange != 0u) {
+        return index;
+    }
+    if (index < range.globalCount) {
+        return u_clusterTable[range.globalOffset + index];
+    }
+    return u_clusterTable[range.localOffset + index - range.globalCount];
+}
+#weEnd
+
 fn gltfPbrLight(
     fsInput : st_vertex_output,
     normal : vec3f,
@@ -325,10 +449,15 @@ fn gltfPbrLight(
     }
 
     var Lo = vec3f(0.0);
+    let lightRange = gltfPbrPrepareLights(fsInput.position, worldPosition);
 
-    if (u_lights.lightNumber > 0u) {
-        for (var i : u32 = 0u; i < u_lights.lightNumber; i = i + 1u) {
-            let light = u_lights.lights[i];
+    if (lightRange.total > 0u) {
+        for (var i : u32 = 0u; i < lightRange.total; i = i + 1u) {
+            let slot = gltfPbrLightSlot(lightRange, i);
+            if (slot >= u_lights.lightNumber) {
+                continue;
+            }
+            let light = u_lights.lights[slot];
             let incidentLight = gltfPbrPunctualLightAt(light, worldPosition);
             let wi = incidentLight.xyz;
             let attenuation = incidentLight.w;

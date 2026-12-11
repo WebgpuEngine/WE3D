@@ -690,6 +690,71 @@ describe('S3 · Clustered Forward on WebGPU', () => {
         });
     });
 
+    it('matches forward with finite point lights through the cluster light list', async () => {
+        const pixels: number[][] = [];
+        const centerCounts: number[] = [];
+        const presets: Array<{
+            position: [number, number, number];
+            color: [number, number, number];
+            distance: number;
+        }> = [
+            { position: [-0.25, 0, 1], color: [1, 0.2, 0.2], distance: 1.5 },
+            { position: [0.25, 0, 1], color: [0.2, 0.4, 1], distance: 1.5 },
+            { position: [-2.5, 0, 1], color: [1, 1, 1], distance: 0.5 },
+            { position: [2.5, 0, 1], color: [1, 1, 1], distance: 0.5 },
+        ];
+        for (const renderMode of ['forwardRender', 'clusteredForward'] as const) {
+            await withScene({ renderMode }, async (scene) => {
+                if (renderMode === 'clusteredForward') scene.clusterLightManager.diagnostics = true;
+                const camera = new PerspectiveCamera(V_camera);
+                await scene.add(camera);
+                const description = createDefaultGltfMaterialDescription();
+                Object.assign(description.pbrMetallicRoughness, {
+                    baseColorFactor: [0.6, 0.35, 0.15, 1],
+                    metallicFactor: 0.25,
+                    roughnessFactor: 0.5,
+                });
+                await scene.add(
+                    new Mesh({
+                        material: new GltfPBRMaterial({ description }),
+                        attributes: { geometry: new PlaneGeometry({ width: 1.2, height: 1.2 }) },
+                    }),
+                );
+                for (const preset of presets) {
+                    await scene.add(
+                        new PointLight({
+                            position: preset.position,
+                            color: preset.color,
+                            intensity: 3,
+                            distance: preset.distance,
+                            shadow: false,
+                        }),
+                    );
+                }
+                const color = scene.cameraManager.getGBufferTextureByUUID(
+                    camera.UUID,
+                    E_GBufferNames.color,
+                );
+                await renderFrame(scene);
+                pixels.push(await readPixel(scene.device, color, 300, 300));
+                if (renderMode === 'clusteredForward') {
+                    const frame = scene.clusterLightManager.getFrame(camera.UUID)!;
+                    const table = await readClusterTable(scene.device, frame.buffer);
+                    const coordinates = frame.grid!.getClusterCoordinates(300, 300, 3)!;
+                    centerCounts.push(table[table[15] + coordinates.index * 2 + 1]);
+                }
+            });
+        }
+        expect(centerCounts[0]).toBeGreaterThan(0);
+        expect(centerCounts[0]).toBeLessThan(presets.length);
+        expect(pixels[0].slice(0, 3).some((channel) => channel > 0.005)).toBe(true);
+        pixels[0].slice(0, 3).forEach((channel, index) => {
+            expect(Math.abs(pixels[1][index] - channel)).toBeLessThanOrEqual(
+                Math.max(0.002, Math.abs(channel) * 0.005),
+            );
+        });
+    });
+
     it('routes a loaded opaque GLB through both layouts and guards unsupported cameras', async () => {
         await withScene({}, async (scene) => {
             await expect(

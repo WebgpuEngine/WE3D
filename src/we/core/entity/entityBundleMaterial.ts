@@ -98,13 +98,10 @@ export abstract class EntityBundleMaterial extends BaseEntity {
         } else this._material = input.material;
     }
     override async init(scene: Scene): Promise<void> {
-        if (
-            scene.renderMode === 'clusteredForward' &&
-            !(this._material instanceof GltfPBRMaterial)
-        ) {
-            throw new Error(
-                `clusteredForward requires a gltfPbr material for entity ${this.Name || this.ID}`,
-            );
+        const isSky = (this._material as { cubeType?: string } | undefined)?.cubeType === 'sky';
+        const supportsCF = this._material instanceof GltfPBRMaterial || isSky;
+        if (scene.renderMode === 'clusteredForward' && !supportsCF) {
+            throw new Error(`clusteredForward requires a gltfPbr material: ${this.ID}`);
         }
         if (this.kind == E_entityType.mesh && this.attributes.vertices.normal == undefined) {
             if (
@@ -748,13 +745,15 @@ export abstract class EntityBundleMaterial extends BaseEntity {
                 this.getUserCodeFunction(),
             ),
         };
+        const aliases = (
+            (this._material as { cubeType?: string } | undefined)?.cubeType === 'sky'
+                ? ['material.cubeSky.clusteredForward', 'material.cubeSky.clusteredForwardPicking']
+                : ['material.gltfPbr.clusteredForward', 'material.gltfPbr.clusteredForwardPicking']
+        ) as [keyof typeof E_shaderRegisterAlianName, keyof typeof E_shaderRegisterAlianName];
         this.renderPassArray[E_renderPassName.clusteredForward] = [false, true].map(
             (enablePicking) => {
-                const fs = this._material.composeShaderBundle(
-                    enablePicking
-                        ? E_shaderRegisterAlianName['material.gltfPbr.clusteredForwardPicking']
-                        : E_shaderRegisterAlianName['material.gltfPbr.clusteredForward'],
-                );
+                const fsAlias = aliases[enablePicking ? 1 : 0];
+                const fs = this._material.composeShaderBundle(E_shaderRegisterAlianName[fsAlias]);
                 const values = this.generateInputValueOfDC(E_renderForDC.camera, { vs, fs });
                 values.render.fragment!.targets =
                     cameraManager.GBufferManager.getClusteredForwardTargets(enablePicking);
