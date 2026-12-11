@@ -7,6 +7,7 @@ import { CopyCommandT2T } from '../command/copyCommandT2T';
 import { DrawCommand } from '../command/DrawCommand';
 import { SimpleDrawCommand } from '../command/SimpleDrawCommand';
 import { E_GBufferNames } from '../gbuffers/base';
+import { mergeLightUUID } from '../light/lightsManagerTypes';
 import { Scene } from './scene';
 import { E_renderPassName } from './renderPassName';
 import type {
@@ -345,10 +346,17 @@ export class RenderManager {
             for (const pass of V_preRenderPasses) this.doCommand(this.RC[pass], pass);
 
             //不透明shadowmap
-            this.renderForwaredDC(
-                this.RC[E_renderPassName.shadowmapOpaque],
-                E_renderPassName.shadowmapOpaque,
-            );
+            const shadowCommands = this.RC[E_renderPassName.shadowmapOpaque];
+            if (this.scene.renderMode === 'clusteredForward') {
+                const lights = this.scene.lightsManager;
+                for (const layer of lights.getShdowMapsStructArray()) {
+                    const light = lights.getByID(layer.light_id);
+                    if (light)
+                        shadowCommands[mergeLightUUID(light.UUID, layer.matrix_self_index)] ??=
+                            new Map();
+                }
+            }
+            this.renderForwaredDC(shadowCommands, E_renderPassName.shadowmapOpaque);
 
             //透明shadowmap
             // this.renderTimelineDC(this.RC[E_renderPassName.shadowmapTransparent]);
@@ -416,6 +424,9 @@ export class RenderManager {
      */
     renderForwaredDC(commands: I_renderDrawCommand, renderPassName: E_renderPassName) {
         const clusteredForward = renderPassName === E_renderPassName.clusteredForward;
+        const clearClusteredShadow =
+            this.scene.renderMode === 'clusteredForward' &&
+            renderPassName === E_renderPassName.shadowmapOpaque;
         /**
          *for camears by ID
          *  1 获取RPD：loadOp这时为clear
@@ -435,7 +446,10 @@ export class RenderManager {
          */
         for (const mergeID in commands) {
             const perMapOfPipelineOfCamera = commands[mergeID];
-            if (!clusteredForward && perMapOfPipelineOfCamera.size === 0) continue;
+            if (clearClusteredShadow && !this.scene.lightsManager.getLightByMergeID(mergeID))
+                continue;
+            if (!clusteredForward && !clearClusteredShadow && perMapOfPipelineOfCamera.size === 0)
+                continue;
             //1 获取RPD
             let rpd: GPURenderPassDescriptor;
             const uuid: string = mergeID;

@@ -492,6 +492,7 @@
   "gltfPbr / material": [
     "gltfPbr/material/clustered_forward_attachments",
     "gltfPbr/material/clustered_forward_direct_lights",
+    "gltfPbr/material/clustered_forward_materials",
     "gltfPbr/material/gltfPbr_basic_mr",
     "gltfPbr/material/gltfPbr_batch_b",
     "gltfPbr/material/gltfPbr_core_mr",

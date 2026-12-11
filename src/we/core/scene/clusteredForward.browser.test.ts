@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
     createDefaultGltfMaterialDescription,
     createGLTFModel,
@@ -160,6 +160,91 @@ function makePlane(size: number, z: number, emissive: [number, number, number], 
 }
 
 describe('S3 · Clustered Forward on WebGPU', () => {
+    it.each([false, true])(
+        'preserves MASK HDR, depth and picking at the alpha cutoff (reversed Z: %s)',
+        async (reversedZ) => {
+            await withScene({ reversedZ }, async (scene) => {
+                const camera = new PerspectiveCamera({ ...V_camera, enablePicking: true });
+                await scene.add(camera);
+                const back = await scene.add(makePlane(1.5, 0, [0, 0, 0.5]));
+                const description = createDefaultGltfMaterialDescription();
+                description.alphaMode = 'MASK';
+                description.alphaCutoff = 0.5;
+                description.emissiveFactor = [0.5, 0, 0];
+                const createMask = (alpha: number, x: number) =>
+                    new Mesh({
+                        material: new GltfPBRMaterial({
+                            description: {
+                                ...description,
+                                pbrMetallicRoughness: {
+                                    ...description.pbrMetallicRoughness,
+                                    baseColorFactor: [1, 1, 1, alpha],
+                                },
+                            },
+                        }),
+                        attributes: { geometry: new PlaneGeometry({ width: 0.35, height: 0.5 }) },
+                        position: [x, 0, 0.25],
+                    });
+                for (const [alpha, x] of [
+                    [0.49, -0.5],
+                    [0.5, 0],
+                    [0.51, 0.5],
+                ]) {
+                    await scene.add(createMask(alpha, x));
+                }
+                await renderFrame(scene);
+                const { color, depth, id } =
+                    scene.cameraManager.GBufferManager.GBuffer[camera.UUID].clusteredForward!
+                        .GBuffer;
+                expect(await readPixel(scene.device, color, 205, 300)).toEqual([0, 0, 0.5, 1]);
+                const [backId] = await readPixel(scene.device, id!, 205, 300);
+                const [backDepth] = await readPixel(scene.device, depth, 205, 300);
+                expect(backId).toBeGreaterThan(0);
+                for (const x of [300, 395]) {
+                    expect(await readPixel(scene.device, color, x, 300)).toEqual([0.5, 0, 0, 1]);
+                    const [maskId] = await readPixel(scene.device, id!, x, 300);
+                    const [maskDepth] = await readPixel(scene.device, depth, x, 300);
+                    expect(maskId).toBeGreaterThan(0);
+                    expect(maskId).not.toBe(backId);
+                    expect(
+                        reversedZ ? maskDepth - backDepth : backDepth - maskDepth,
+                    ).toBeGreaterThan(0);
+                }
+                back.Visible = false;
+                await renderFrame(scene);
+                expect(await readPixel(scene.device, id!, 205, 300)).toEqual([0]);
+            });
+        },
+    );
+
+    it('submits the opaque caster after removing the light ahead of its shadow slot', async () => {
+        await withScene({}, async (scene) => {
+            await scene.add(new PerspectiveCamera(V_camera));
+            const leading = new PointLight({ position: [0, 0, 1], distance: 1, shadow: false });
+            const shadow = new DirectionalLight({
+                direction: [0.2, 0.4, 1],
+                intensity: 1,
+                shadow: true,
+            });
+            await scene.add(leading);
+            await scene.add(shadow);
+            const mesh = await scene.add(makePlane(1.2, 0, [0.5, 0.25, 0.125]));
+            await renderFrame(scene);
+            const queues = scene.renderManager.RC[E_renderPassName.shadowmapOpaque];
+            expect(Object.values(queues).reduce((total, queue) => total + queue.size, 0)).toBe(1);
+            const before = new DataView(scene.lightsManager.frameLightTable, 32 + 112, 112);
+            scene.remove(leading);
+            await renderFrame(scene);
+            const after = new DataView(scene.lightsManager.frameLightTable, 32, 112);
+            expect(after.getUint32(84, true)).toBe(shadow.ID);
+            expect(after.getInt32(92, true)).toBe(before.getInt32(92, true));
+            expect(Object.values(queues).reduce((total, queue) => total + queue.size, 0)).toBe(1);
+            mesh.Visible = false;
+            await renderFrame(scene);
+            expect(Object.values(queues).reduce((total, queue) => total + queue.size, 0)).toBe(0);
+        });
+    });
+
     it('matches GPU and CPU tables across updates, overflow, and two cameras', async () => {
         await withScene({}, async (scene) => {
             const a = new PerspectiveCamera(V_camera);
@@ -282,8 +367,17 @@ describe('S3 · Clustered Forward on WebGPU', () => {
                 { kind: 2, id: spot.ID, distance: 3, directionZ: -1, positionZ: 1 },
             ]);
             spot.Position = [0, 0, -1];
-            scene.remove(first);
-            scene.remove(second);
+            const warnings = vi.spyOn(console, 'warn');
+            try {
+                scene.remove(first);
+                scene.remove(second);
+                expect(warnings).not.toHaveBeenCalledWith(
+                    '[destroy] _destroy failed',
+                    expect.anything(),
+                );
+            } finally {
+                warnings.mockRestore();
+            }
             await renderFrame(scene);
             expect(readSnapshot()).toEqual([
                 { kind: 2, id: spot.ID, distance: 3, directionZ: 1, positionZ: -1 },

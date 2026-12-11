@@ -37,12 +37,17 @@ describe('Clustered Forward ID attachment selection', () => {
             'id',
         );
         expect(copy).toHaveBeenLastCalledWith(original, 1, 1);
+        expect(await pickup.getTargetID(0, 0)).toEqual({
+            stageID: 0,
+            nodeID: 1,
+            instanceID: 0,
+        });
 
         const resized = { width: 800, height: 600 };
         cameraManager.GBufferManager.findTextureByNameAndUUID.mockReturnValue(resized);
         await pickup.getTargetID(700, 1);
         expect(copy).toHaveBeenLastCalledWith(resized, 700, 1);
         expect(await pickup.getTargetID(800, 1)).toBe(false);
-        expect(copy).toHaveBeenCalledTimes(2);
+        expect(copy).toHaveBeenCalledTimes(3);
     });
 });

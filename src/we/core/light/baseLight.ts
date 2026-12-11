@@ -99,6 +99,10 @@ interface optionBaseShadowMapOfST_Light {
 }
 
 export abstract class BaseLight extends NodeObject {
+    override _destroy(): void {
+        // LightsManager owns the GPU light tables and shadow resources.
+    }
+
     /**
      * type of lights
      * 光源的类型

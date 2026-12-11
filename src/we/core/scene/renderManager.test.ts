@@ -228,6 +228,7 @@ describe('RenderManager — 渲染阶段特征基线（C0）', () => {
                     queue: { submit: vi.fn() },
                 },
                 getRenderPassDescriptor: () => descriptor,
+                lightsManager: { getShdowMapsStructArray: () => [] },
                 cameraManager: {
                     canDrawClusteredForward: () => true,
                     toneMappingDCG: { encodeClusteredForwardPresentation: vi.fn() },

@@ -17,9 +17,6 @@ export class DirectionalLight extends BaseLight {
     declare _direction: Vec3;
     declare _intensity: number;
     async readyForGPU(): Promise<void> {}
-    _destroy(): void {
-        throw new Error('Method not implemented.');
-    }
     saveJSON() {
         throw new Error('Method not implemented.');
     }

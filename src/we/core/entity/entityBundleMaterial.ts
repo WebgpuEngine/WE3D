@@ -762,14 +762,16 @@ export abstract class EntityBundleMaterial extends BaseEntity {
             },
         );
     }
-    /**
-     * 为每个light创建阴影映射的DrawCommand
-     * 注意：
-     *      1、目前VS的SHT，只使用了一个通用的SHT_MeshShadowMapVS
-     * @param sht VS shader 模板
-     */
+    /** Build the depth-only command shared by shadow layers. */
     createShadowMapDC(sht: string = 'entity.shadowmap'): void {
         if (this.inputValues.shadow?.generate === false) {
+            return;
+        }
+        if (
+            this.scene.renderMode === 'clusteredForward' &&
+            this._material instanceof GltfPBRMaterial &&
+            this._material.inputValues.description.alphaMode === 'MASK'
+        ) {
             return;
         }
         //mesh VS 模板输出

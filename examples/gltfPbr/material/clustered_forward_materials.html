@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Clustered Forward 材质、IBL 与阴影</title>
+        <link rel="stylesheet" href="../../clusteredForward/cluster_debug.css" />
+    </head>
+    <body>
+        <main>
+            <a href="../../clusteredForward/index.html">返回 Clustered Forward 示例</a>
+            <h1>材质、IBL 与阴影</h1>
+            <label>预设
+                <select id="preset">
+                    <option value="coverage">MASK、unlit 与双面</option>
+                    <option value="ibl">仅 IBL</option>
+                    <option value="mixed">IBL 与多灯</option>
+                    <option value="shadow">阴影与灯表槽位</option>
+                </select>
+            </label>
+            <p id="instructions"></p>
+            <div class="panels">
+                <figure>
+                    <figcaption>S2 Forward</figcaption>
+                    <canvas id="forward" style="width:420px;height:420px"></canvas>
+                    <output id="forward-pick" aria-live="polite">点击画面拾取</output>
+                </figure>
+                <figure>
+                    <figcaption>S3 Clustered Forward</figcaption>
+                    <canvas id="clustered" style="width:420px;height:420px"></canvas>
+                    <output id="clustered-pick" aria-live="polite">点击画面拾取</output>
+                </figure>
+            </div>
+            <output id="status" role="status">正在初始化 WebGPU</output>
+            <ul id="probes"></ul>
+        </main>
+        <script type="module" src="../../clusteredForward/clustered_forward_materials.ts"></script>
+    </body>
+</html>

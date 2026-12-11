@@ -200,6 +200,7 @@ export class EntityManager extends ECSManager<BaseEntity> {
                                 mergeID,
                                 E_renderForDC.light,
                             );
+                            if (clustered.length > 0 && instanaceArray.length === 0) continue;
                             //遍历shadowmap 的render pass，获得DC集合
                             const shadowMapDC =
                                 entity.renderPassArray[E_renderPassName.shadowmapOpaque];
