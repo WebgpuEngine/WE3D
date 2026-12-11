@@ -38,6 +38,7 @@ S3 clustered forward:
 - 步骤 3 · GPU 建表与分簇着色，纳入 CPU 建表对照。 [执行方案](S3-步骤3-GPU建表与分簇着色.md)
 - 步骤 4 · 材质、IBL 与阴影。 [执行方案](S3-步骤4-材质IBL与阴影.md)
 - 步骤 5 · 透明与附件消费者。 [执行方案](S3-步骤5-透明与附件消费者.md)
+- 步骤 6 · 性能与最终验收。 [执行计划](S3-步骤6-性能与最终验收.md)
 - 人工验证。 [Clustered Forward 示例入口](../../../../examples/clusteredForward/index.html)
 
 ## 与 GBuffer 的关系
