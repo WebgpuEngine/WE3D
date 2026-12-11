@@ -6,6 +6,30 @@
         <link rel="icon" href="data:," />
         <link rel="stylesheet" href="./cluster_debug.css" />
         <title>Sponza · WE3D 点光对照</title>
+        <style>
+            #render { width: min(640px, 100%); aspect-ratio: 16 / 9; background: #000; }
+            body.sponza-fullscreen { margin: 0; overflow: hidden; background: #000; }
+            body.sponza-fullscreen main { position: relative; width: 100vw; height: 100vh; }
+            body.sponza-fullscreen #render {
+                width: 100vw; height: 100vh; max-width: none; aspect-ratio: auto; border-radius: 0;
+            }
+            body.sponza-fullscreen > main > a,
+            body.sponza-fullscreen > main > h1,
+            body.sponza-fullscreen > main > p { display: none; }
+            body.sponza-fullscreen .controls {
+                position: fixed; top: 8px; left: 8px; z-index: 1;
+                margin: 0; padding: 8px; color: #fff; background: rgba(0, 0, 0, 0.6); border-radius: 4px;
+            }
+            body.sponza-fullscreen .controls button,
+            body.sponza-fullscreen .controls select,
+            body.sponza-fullscreen .controls input {
+                color: #192434; background: #fff;
+            }
+            body.sponza-fullscreen #status {
+                position: fixed; bottom: 8px; left: 8px; z-index: 1;
+                margin: 0; padding: 4px 8px; color: #fff; background: rgba(0, 0, 0, 0.6); border-radius: 4px;
+            }
+        </style>
     </head>
     <body>
         <main>
@@ -30,8 +54,9 @@
                 </label>
                 <label>流动灯范围 <input id="range" type="number" min="0.1" max="5" step="0.1" value="2" /></label>
                 <button id="animate" type="button" disabled>播放流动灯</button>
+                <button id="fullscreen" type="button">全屏</button>
             </div>
-            <canvas id="render" style="width:min(640px, 100%); aspect-ratio:16 / 9; background:#000" aria-label="Sponza 中庭"></canvas>
+            <canvas id="render" aria-label="Sponza 中庭"></canvas>
             <output id="status" role="status">正在下载并加载 Sponza GLB</output>
             <p>拖动画布转向，WASD 移动。切换渲染模式会回到同一初始镜头与灯光位置。</p>
             <p>注意：当前 WE3D 的 Clustered Forward 仅建簇表，gltfPbr 片元仍遍历全灯；官方 demo 的流畅度来自片元只遍历簇内灯。此页建议用 16/64 灯观察画面，1024 仅作压力对照。</p>

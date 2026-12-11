@@ -17,21 +17,31 @@ const mode = document.querySelector<HTMLSelectElement>('#mode')!;
 const count = document.querySelector<HTMLSelectElement>('#count')!;
 const range = document.querySelector<HTMLInputElement>('#range')!;
 const animate = document.querySelector<HTMLButtonElement>('#animate')!;
+const fullscreenButton = document.querySelector<HTMLButtonElement>('#fullscreen')!;
 const status = document.querySelector<HTMLOutputElement>('#status')!;
 const renderMode = params.get('mode') === 'forwardRender' ? 'forwardRender' : 'clusteredForward';
 const lightCount = Number([...count.options].find((option) => option.value === params.get('count'))?.value ?? 16);
 const requestedRange = Number(params.get('range') ?? 2);
 const lightRange = requestedRange >= 0.1 && requestedRange <= 5 ? requestedRange : 2;
+const fullscreen = params.get('fullscreen') === '1';
+document.body.classList.toggle('sponza-fullscreen', fullscreen);
+fullscreenButton.textContent = fullscreen ? '退出全屏' : '全屏';
 mode.value = renderMode;
 count.value = String(lightCount);
 range.value = String(lightRange);
+const writeParams = (nextFullscreen = fullscreen) => {
+    const search = new URLSearchParams({ mode: mode.value, count: count.value, range: range.value });
+    if (nextFullscreen) search.set('fullscreen', '1');
+    location.search = search.toString();
+};
 const reload = () => {
     if (!range.reportValidity()) return;
-    location.search = new URLSearchParams({ mode: mode.value, count: count.value, range: range.value }).toString();
+    writeParams();
 };
 mode.onchange = reload;
 count.onchange = reload;
 range.onchange = reload;
+fullscreenButton.onclick = () => writeParams(!fullscreen);
 
 let seed = 14821;
 function randomBetween(min: number, max: number) {

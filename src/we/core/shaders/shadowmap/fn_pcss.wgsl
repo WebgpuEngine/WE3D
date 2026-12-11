@@ -268,6 +268,7 @@ fn checkPixelInShadowRangOfPointLight(pixelWorldPosition : vec3f, onelight :  st
 
 //根据光源类型获取阴影可见度
 fn getVisibilityOflight(onelight:  st_light,worldPosition: vec3f, normal: vec3f) -> f32 {
+            if (onelight.shadow == 0) { return 1.0; } //无阴影灯跳过 PCSS 采样
             var computeShadow = false;                      //是否计算阴影
             var shadow_map_index = onelight.shadow_map_array_index;         //当前光源的阴影贴图索引
             var visibility = 0.0; 
@@ -291,11 +292,7 @@ fn getVisibilityOflight(onelight:  st_light,worldPosition: vec3f, normal: vec3f)
            // visibility = shadowMapVisibilityPCF_3x3(onelight,shadow_map_index,  worldPosition, normal);
            // visibility = shadowMapVisibilityPCF(onelight, shadow_map_index, worldPosition, normal,0.08);
         //    visibility = shadowMapVisibilityHard(onelight, shadow_map_index, worldPosition, normal);
-           if (onelight.shadow ==0 ) //没有阴影
-           {
-                visibility = 1.0;
-           }
-           else if(computeShadow ==false){//不计算阴影，visibility为0
+           if(computeShadow ==false){//不计算阴影，visibility为0
                 visibility = 0.0;
             }
             //统一工作流问题 end
