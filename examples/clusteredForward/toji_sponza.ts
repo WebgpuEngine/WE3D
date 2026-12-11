@@ -1,7 +1,15 @@
 import {
     createGLTFModel, E_ToneMappingType, PerspectiveCamera, PointLight, Scene,
 } from '@we3d';
-import { renderFrame } from '../../clusteredForward/frame';
+
+async function renderWithoutSync(scene: Scene) {
+    scene.clock.update();
+    await scene.onBeforeUpdate();
+    await scene.update();
+    scene.render();
+    await scene.renderToSurface();
+    await scene.cleanUp();
+}
 
 type Vector = [number, number, number];
 const params = new URLSearchParams(location.search);
@@ -11,7 +19,7 @@ const range = document.querySelector<HTMLInputElement>('#range')!;
 const animate = document.querySelector<HTMLButtonElement>('#animate')!;
 const status = document.querySelector<HTMLOutputElement>('#status')!;
 const renderMode = params.get('mode') === 'forwardRender' ? 'forwardRender' : 'clusteredForward';
-const lightCount = Number([...count.options].find((option) => option.value === params.get('count'))?.value ?? 128);
+const lightCount = Number([...count.options].find((option) => option.value === params.get('count'))?.value ?? 16);
 const requestedRange = Number(params.get('range') ?? 2);
 const lightRange = requestedRange >= 0.1 && requestedRange <= 5 ? requestedRange : 2;
 mode.value = renderMode;
@@ -140,7 +148,7 @@ try {
     }
 
     scene.device.pushErrorScope('validation');
-    await renderFrame(scene);
+    await renderWithoutSync(scene);
     const validation = await scene.device.popErrorScope();
     if (validation) throw new Error(validation.message);
     status.value = `${renderMode} · ${lightCount} 盏点光 · ${scene.canvas.width}×${scene.canvas.height}`;
@@ -158,7 +166,7 @@ try {
             moveCamera(step);
             if (moving) advanceLights(step);
             previous = now;
-            await renderFrame(scene);
+            await renderWithoutSync(scene);
             frames++;
             if (now - reportAt >= 1000) {
                 status.value = `${renderMode} · ${lightCount} 盏点光 · ${scene.canvas.width}×${scene.canvas.height} · ${(frames * 1000 / (now - reportAt)).toFixed(1)} FPS`;
