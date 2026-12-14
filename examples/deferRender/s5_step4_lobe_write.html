@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>S5-4 · 几何 pass 写 lobe（console 输出）</title>
+    <style>
+        html, body { margin: 0; height: 100%; background: #101216; color: #e8e8e8; font: 13px/1.6 sans-serif; }
+        main { padding: 16px; }
+        #render { display: block; width: 480px; height: 360px; background: #000; }
+        p.note { max-width: 760px; color: #b9c2cf; }
+    </style>
+    <script src="./s5_step4_lobe_write.ts" type="module"></script>
+</head>
+<body>
+    <main>
+        <p><a href="../index.html">返回示例目录</a></p>
+        <h1>S5-4 · 几何 pass 写 lobe 自检</h1>
+        <p class="note">打开浏览器 DevTools 的 Console 面板查看逐项 PASS/FAIL 与 SUMMARY。
+            本示例逐用例创建独立离屏 canvas（各持一个 GPUDevice，避免跨 device 复用 swapchain 报错），
+            不写 DOM 结果、不截图、不生成基线，只读回 GBuffer 的 lobePixel0 解码后逐槽核对。</p>
+    </main>
+</body>
+</html>

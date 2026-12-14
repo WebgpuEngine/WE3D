@@ -418,7 +418,7 @@ out       = f_sheenIBL + base · scalingIBL
 | 契约项 | 内容 | 状态 |
 | --- | --- | --- |
 | 字段清单 | `sheenColor`(3) / `sheenRoughness` / `sheenFlags` / Charlie LUT（group3 binding5/6） | ✅ 已登记 |
-| 位宽 / 默认值 | 未注入 LUT 时 1×1 零占位；`E(x)` 取 LUT R、IBL 取 B；8bit 量化容差待登记 | 🔵 待 S5 defer 兼容路径定 lobe 通道格式 |
+| 位宽 / 默认值 | 未注入 LUT 时 1×1 零占位；`E(x)` 取 LUT R、IBL 取 B；8bit 量化容差待登记 | ✅ S5-3 已定通道格式（`lobePixel0` = `rgba32uint`，sheen 占 `b.xyz` color + `b.w` roughness，见 `../../gbuffer/README.md` §1.1.1）；8bit 容差与逐像素写入值待 S5-4 登记 |
 | defer 消费点 | IBL + `lambdaSheen` + Charlie LUT；**依赖 S5 defer 兼容补齐把 group3 接入 defer 全屏 pass**（§12.1 / §12.2） | ⬜ S5 |
 | S2 侧验收 | 登记「LUT 门禁按 feature bit 而非贴图存在性」（§12.1 风险 4）；断言 defer 下 sheen 不外推；5 renderMode 编译 smoke | ⬜ 待实施 |
 

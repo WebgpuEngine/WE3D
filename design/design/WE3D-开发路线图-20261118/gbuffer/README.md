@@ -327,12 +327,12 @@ final = emissive * (1 - clearcoatFactor * clearcoatFresnel) + final
 | D-01 | deferRender 未纳入 gltfPbr 设计 | 阻断 | S5 defer 兼容补齐 + S2 契约预留 | ✅ 阶段已定 |
 | D-04 | `pbr` GBuffer 容量口径错误（实为 128bit 全满） | 阻断 | 逐位复核 + 容量核算 + 选项 A/B/C/D | ✅ 已复核 |
 | D-05 | `acceptShadow` / `shadowKind` 各占 8bit 且零消费 | 中 | 合并为 1 字节 `shadow`（bit7=acceptShadow, bit6..4=shadowKind），`pbr.a` 低位改 `lobeFlags` | ✅ S5-1 已落地（像素零漂移，CI 全绿） |
-| D-06 | `featureMask` defer 全屏不可读 | 阻断 | 方案 A 逐像素透传低 32 位；方案 B 按 `materialID` 查表 | ✅ 契约已定 |
-| D-07 | `gltfPbrIblIntensity` 借 `pbr.transmission.z` 槽 | 中 | 登记公共量，建议独立槽 | ⬜ 待裁决 |
+| D-06 | `featureMask` defer 全屏不可读 | 阻断 | 方案 B：按 `entityID → materialId` 查 `st_materialParams.featureMask` | ✅ S5-3 已落地（资源链路：`entityID` binding2 + group2 storage buffer + `lobeFlags` 已接线；WGSL 消费在 S5-5） |
+| D-07 | `gltfPbrIblIntensity` 借 `pbr.transmission.z` 槽 | 中 | 登记公共量，建议独立槽 | ✅ S5-3 已落地（D4 裁决：`st_materialParams.iblIntensity` 独立 f32 字段） |
 | D-08 | `volumeAtten` 无条件乘 `direct` | 中 | 裁决为透射附属或透传 3 参数 | ✅ S4 已裁定透射附属、不进 GBuffer（P-08 §6） |
 | D-09 | iridescence / volume 厚度纹理链缺失 | 中 | 登记缺口，补齐后重登记透传项 | ⬜ S4/S8（原 S6，2026-12-10 三次重排后移） |
 | D-10 | lobe 参数复用关系未系统化 | 低 | 共享 / 派生 / 独立对照（§2.3） | ✅ 已补 |
-| D-11 | WebGPU 预算未前置 | 中 | 写清 32→128B 与 68B / 6 attachments | ✅ 已补；待实测 |
+| D-11 | WebGPU 预算未前置 | 中 | 写清 32→128B 与 68B / 6 attachments | ✅ S5-3 已实测：`maxColorAttachmentBytesPerSample` 36→52，adapter 校验通过（本机 52），116 GPU e2e 全绿；68B 留 `lobePixel1` 满配档 |
 | D-14 | GBuffer 编解码零回归保护 | 中 | 新增契约单测 | ✅ S5-1 已补（`gbufferEncoding.browser.test.ts`：真实 GPU 往返 / 默认 0x80 / 饱和 / 三材质 fs 与输出解包一致性） |
 | D-15 | forward / defer shader 分裂 | 阻断 | S5 对齐 forward/forward+ | ⬜ S5 |
 | D-18 | P-01/02/03 无契约回填 | 中 | 三个 plan 补「契约预留回填」小节 | ✅ 已补 |

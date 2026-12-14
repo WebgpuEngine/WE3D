@@ -956,6 +956,25 @@ fn gltfPbrLight(
 
     materialColor.a = select(1.0, clamp(materialColor.a, 0.0, 1.0), pbr.alphaMode == 2u);
 
+    // S5-4：纹理采样后的逐像素派生量 → lobePixel0 固定槽（三 renderMode 共用）。
+    // 不重采样材质纹理；per-material 常量已在 st_materialParams（S5-3）。
+    deferSpecularA = specularA;
+    deferSpecularColorTex = specularColorTex;
+    deferCcFactor = ccFactor;
+    deferCcRoughness = ccRoughness;
+    deferCcNormal = ccNormal;
+    deferSheenColor = sheenColor;
+    deferSheenRoughness = sheenRoughness;
+    deferAnisoDir = anisotropyDir;
+    // lobeFlags：feature 位 19–24 → bit0–5（快速开关，与 featureMask 同源，不新造位表）。
+    lobeFlags =
+        (select(0u, 1u, gltfPbrHasFeature(19u)) << 0u) |
+        (select(0u, 1u, gltfPbrHasFeature(20u)) << 1u) |
+        (select(0u, 1u, gltfPbrHasFeature(21u)) << 2u) |
+        (select(0u, 1u, gltfPbrHasFeature(22u)) << 3u) |
+        (select(0u, 1u, gltfPbrHasFeature(23u)) << 4u) |
+        (select(0u, 1u, gltfPbrHasFeature(24u)) << 5u);
+
 #replace user_shader_code
 
 #weStart

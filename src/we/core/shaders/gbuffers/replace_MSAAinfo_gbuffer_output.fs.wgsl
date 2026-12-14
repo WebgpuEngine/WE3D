@@ -12,7 +12,11 @@
     let emissive_shadow=encode_vec3f_and_u8_to_u32(emissiveRGB, shadow);
     let emissiveintensity_lobeflags=encode_vec3f_and_u8_to_u32(emissiveIntensity, lobeFlags);
     output.pbr = vec4u(r_m_ao_materialkind,albedo_acceptlight,emissive_shadow,emissiveintensity_lobeflags);
-    // S5-3: 与 forward/defer 同步，MSAAinfo 也写 lobePixel0 默认值。
-    output.lobePixel0 = vec4u(0u);
+    // S5-4: 与 forward/defer 共用同一派生量打包，三模式 lobePixel0 内容一致。
+    output.lobePixel0 = packLobePixel0(
+        deferSpecularA, deferSpecularColorTex,
+        deferCcFactor, deferCcRoughness, deferCcNormal,
+        deferSheenColor, deferSheenRoughness, deferAnisoDir,
+    );
 
 //end :replace_infor_gbuffer.output.fs.wgsl 

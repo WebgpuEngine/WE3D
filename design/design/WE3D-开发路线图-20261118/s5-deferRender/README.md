@@ -12,7 +12,8 @@
 - [S5 工作方案](./S5-工作方案.md)：现状缺口、方向裁决（D1–D6）、分步实施（数字步骤 1–6）、门禁与交付物；**实施入口**。
 - [S5 步骤 1 · shadow 合并（后补方案）](./S5-步骤1-shadow合并.md)：已落地；位契约、逐文件改动、CPU 端为何不改、验证记录。
 - [S5 步骤 2 · 非默认相机 defer 回写](./S5-步骤2-非默认相机defer回写.md)：✅ 已落地（2026-12-14，代码 + browser test + 双相机示例 + 3 e2e/基线，`npm run ci` 116 GPU e2e 全绿）；S4 H7 收口。
-- [S5 步骤 3 · B+ 资源与 RPD](./S5-步骤3-B+资源与RPD.md)：执行方案（2026-12-14 定稿）；material storage buffer + 映射、lobePixel0 target/52B、defer bindings/layout、slot 预算门禁；主验证手段为 console 自检示例。
+- [S5 步骤 3 · B+ 资源与 RPD](./S5-步骤3-B+资源与RPD.md)：已落地（2026-12-14）；material storage buffer + 映射、lobePixel0 target/52B、defer bindings/layout、slot 预算门禁、GPU map 读回；主验证手段为 console 自检示例。
+- [S5 步骤 4 · 几何 pass 写 lobe](./S5-步骤4-几何pass写lobe.md)：已落地（2026-12-14）；采样后派生量写入 lobePixel0 固定槽 + lobeFlags、octahedral 编解码；console 自检示例（4 用例解码逐槽对照，真实 GPU 4/4 PASS）。
 - [S5 草案 · deferRender 聚合 gltfPbr lobe](./S5-草案-deferRender-gltfPbr-lobe聚合.md)：方向指引；具体槽位 / 精度以 GBuffer 方案与 S5 工作方案为准。
 
 ## 前置顺序（必须先做）

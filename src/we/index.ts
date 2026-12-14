@@ -415,3 +415,8 @@ export {
     getDeferResourceDiagnostics,
     getDeferMaterialTable,
 } from './core/scene/sceneDeferDiagnostics';
+export { getDeferLobeWriteDiagnostics } from './core/scene/sceneDeferLobeDiagnostics';
+export type {
+    I_DeferLobePixelSlots,
+    I_DeferLobeWriteDiagnostics,
+} from './core/scene/sceneDeferLobeDiagnostics';

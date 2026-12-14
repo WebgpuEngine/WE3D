@@ -312,7 +312,7 @@ check('11 lobePixel0 换代重建', /* ... */);
 4. `getDeferResourceDiagnostics(scene)` / `getDeferMaterialTable(scene)` 公共 API（`sceneDeferDiagnostics.ts`）+ `src/we/index.ts` barrel + `check:exports` 基线刷新；
 5. L1 vitest + L2 `deferResources.browser.test.ts` + L3 console 自检示例（含 `index.html` 入口、`examples:generate`）；
 6. `npm run ci` 全绿记录、`git diff -- tests/e2e/baseline/` 为空的证明；
-7. GBuffer 方案 D-06 / D-11 / D-15 状态回填（本步完成资源与 RPD 骨架，D-15 全量 parity 待步骤 5/6）。
+7. GBuffer 方案 D-06 / D-07 / D-11 状态回填（✅ 已回填：D-06 资源链路落地、D-07 独立字段落地、D-11 52B 实测）；D-15 全量 parity 仍待步骤 5/6。
 
 ---
 

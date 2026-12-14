@@ -483,7 +483,8 @@
   ],
   "deferRender": [
     "deferRender/defer_transmission_cameras",
-    "deferRender/s5_step3_resource_probe"
+    "deferRender/s5_step3_resource_probe",
+    "deferRender/s5_step4_lobe_write"
   ],
   "gltfPbr": [
     "gltfPbr/LittlestTokyo_glb",

@@ -290,3 +290,83 @@ fn encodeLightAndShadowToF32(acceptShadow: u32, shadowKind: u32, materialKind: u
     let packedU32 = (acceptShadow << 7u) | (shadowKind << 4) | (acceptlight << 3) | materialKind;
     return f32(packedU32) / 255.0;
 }
+
+//////////////////////////////////////////////////////////////////////////////
+// S5-4 · lobePixel0 的 octahedral 方向编码与 16 槽打包（D3 固定槽语义）
+//////////////////////////////////////////////////////////////////////////////
+
+fn encodeOctahedralToU8x2(dir : vec3f) -> vec2u {
+    let n = normalize(dir);
+    let l = abs(n.x) + abs(n.y) + abs(n.z);
+    var p = vec2f(n.x / l, n.y / l);
+    if (n.z < 0.0) {
+        p = vec2f(1.0 - abs(p.y), 1.0 - abs(p.x)) * sign(p);
+    }
+    let q = clamp(p * 0.5 + 0.5, vec2f(0.0), vec2f(1.0));
+    return vec2u(u32(q.x * 255.0 + 0.5), u32(q.y * 255.0 + 0.5));
+}
+
+fn decodeU8x2ToOctahedral(a : u32, b : u32) -> vec3f {
+    let p = vec2f(f32(a & 0xFFu), f32(b & 0xFFu)) / 255.0 * 2.0 - 1.0;
+    var n = vec3f(p.x, p.y, 1.0 - abs(p.x) - abs(p.y));
+    let t = max(-n.z, 0.0);
+    n.x = n.x + select(-t, t, n.x >= 0.0);
+    n.y = n.y + select(-t, t, n.y >= 0.0);
+    return normalize(n);
+}
+
+struct st_lobePixelFields {
+    specularA : f32,
+    specularColor : vec3f,
+    ccFactor : f32,
+    ccRoughness : f32,
+    ccNormal : vec3f,
+    sheenColor : vec3f,
+    sheenRoughness : f32,
+    anisoDir : vec2f,
+}
+
+fn packLobePixel0(
+    specularA : f32,
+    specularColorTex : vec3f,
+    ccFactor : f32,
+    ccRoughness : f32,
+    ccNormal : vec3f,
+    sheenColor : vec3f,
+    sheenRoughness : f32,
+    anisoDir : vec2f,
+) -> vec4u {
+    let r = encode_vec3f_and_u8_to_u32(
+        vec3f(specularA, specularColorTex.r, specularColorTex.g),
+        clamp(u32(specularColorTex.b * 255.0 + 0.5), 0u, 255u),
+    );
+    let ccOct = encodeOctahedralToU8x2(ccNormal);
+    let g = (clamp(u32(ccFactor * 255.0 + 0.5), 0u, 255u) << 24u) |
+            (clamp(u32(ccRoughness * 255.0 + 0.5), 0u, 255u) << 16u) |
+            ((ccOct.x & 0xFFu) << 8u) |
+            (ccOct.y & 0xFFu);
+    let b = encode_vec3f_and_u8_to_u32(
+        sheenColor,
+        clamp(u32(sheenRoughness * 255.0 + 0.5), 0u, 255u),
+    );
+    let a = (clamp(u32((anisoDir.x * 0.5 + 0.5) * 255.0 + 0.5), 0u, 255u) << 24u) |
+            (clamp(u32((anisoDir.y * 0.5 + 0.5) * 255.0 + 0.5), 0u, 255u) << 16u);
+    return vec4u(r, g, b, a);
+}
+
+fn unpackLobePixel0(v : vec4u) -> st_lobePixelFields {
+    let r = decode_u32_to_u8x4(v.r);
+    let g = decode_u32_to_u8x4(v.g);
+    let b = decode_u32_to_u8x4(v.b);
+    let a = decode_u32_to_u8x4(v.a);
+    return st_lobePixelFields(
+        f32(r.x) / 255.0,
+        vec3f(f32(r.y), f32(r.z), f32(r.w)) / 255.0,
+        f32(g.x) / 255.0,
+        f32(g.y) / 255.0,
+        decodeU8x2ToOctahedral(g.z, g.w),
+        vec3f(f32(b.x), f32(b.y), f32(b.z)) / 255.0,
+        f32(b.w) / 255.0,
+        vec2f(f32(a.x), f32(a.y)) / 255.0 * 2.0 - 1.0,
+    );
+}

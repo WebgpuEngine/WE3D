@@ -127,4 +127,22 @@ describe('S5-1 · shadow 字节编解码契约（D-14）', () => {
         expect(WGSL_DEFER).toContain('shadowBits.shadowKind');
         expect(WGSL_DEFER).toContain('let lobeFlags:u32=pbr_a.a;');
     });
+
+    it('S5-4：三模式统一 packLobePixel0，gltfPBR 写派生量且不改 gltfPbrLight 调用', () => {
+        for (const [name, code] of [
+            ['forward/defer output', WGSL_GBUFFER_OUT],
+            ['MsaaInfo output', WGSL_MSAAINFO_OUT],
+        ] as const) {
+            expect(code, name).toContain('packLobePixel0(');
+            expect(code, name).not.toContain('output.lobePixel0 = vec4u(0u)');
+        }
+        expect(WGSL_ENCODE).toContain('fn packLobePixel0(');
+        expect(WGSL_ENCODE).toContain('fn unpackLobePixel0(');
+        expect(WGSL_ENCODE).toContain('fn encodeOctahedralToU8x2(');
+        expect(WGSL_ENCODE).toContain('fn decodeU8x2ToOctahedral(');
+        expect(WGSL_GLTFPBR).toContain('deferSpecularA = specularA');
+        expect(WGSL_GLTFPBR).toContain('deferSheenColor = sheenColor');
+        expect(WGSL_GLTFPBR).toContain('deferAnisoDir = anisotropyDir');
+        expect(WGSL_GLTFPBR).toContain('gltfPbrLight(');
+    });
 });

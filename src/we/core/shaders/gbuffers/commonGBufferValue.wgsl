@@ -26,6 +26,16 @@
     //S5-1：acceptShadow/shadowKind 合并后的单字节（bit7=acceptShadow, bit6..4=shadowKind）
     var shadow:u32 = 128u;
     var lobeFlags:u32 = 0u;
+    // S5-4：逐像素 lobe 派生量（lobePixel0 固定槽），几何 pass 采样后赋值。
+    // 默认值即各 lobe 缺席时的 C5 退化值；specular 为乘性量，默认 1.0（u8=255，D7 裁决）。
+    var deferSpecularA : f32 = 1.0;
+    var deferSpecularColorTex : vec3f = vec3f(1.0);
+    var deferCcFactor : f32 = 0.0;
+    var deferCcRoughness : f32 = 0.0;
+    var deferCcNormal : vec3f = vec3f(0.0, 0.0, 1.0);
+    var deferSheenColor : vec3f = vec3f(0.0);
+    var deferSheenRoughness : f32 = 0.0;
+    var deferAnisoDir : vec2f = vec2f(0.0);
     var acceptlight:u32 = 1;
     var materialKind:u32 = 0;
     var defer_4xU8InF16:u32 = 0;
