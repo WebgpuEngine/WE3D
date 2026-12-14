@@ -94,7 +94,7 @@ U2 / U3 使 pass 数与物理透明物体数量无关：每帧只 copy 一次、
 | H4 | transparent 保持单次 `beginRenderPass` / `end()`，`loadOp='load'` | `autoChangeRPDloadOP` 只调用一次，不重复 stamp；无 pass 切分 |
 | H5 | 排序粒度保持 DC × instance | 与 B 共队列按距离排序；不再为 copy 按 entity 分组 |
 | H6 | 透射材质 bind group 按相机缓存 | 同相机共用固定 snapshot view，跨相机用 UUID 区分，换代时失效 |
-| H7 | defer 开启时 copy 源应是 **defer 合成之后**的 color | `DeferDrawCommandGenerator.ts:256-262` 已把 `finalRender.color` copy 回 `gbuffers.color`，发生在 transparent 之前；S5 defer 兼容补齐后须复核该回写仍成立 |
+| H7 | defer 开启时 copy 源应是 **defer 合成之后**的 color | ✅ 基础回写已由 S5 步骤 2（2026-12-14）覆盖所有 defer 相机：`DeferDrawCommandGenerator.add()` 为每台相机生成 `finalRender.color → gbuffers.color` copy，发生在 transparent 之前；非默认相机快照可用由 3 e2e + browser test 验证。完整 parity 待 S5 步骤 5/6 |
 | H8 | 新增 gltfPbr e2e 用例 / GPU 基线有人工复核门槛 | `AGENTS.md` §三.5；增删后 `npm run e2e-index` |
 
 **成本登记**：有物理透射 draw 的相机每帧 **1 次全屏 color copy + 逐级生成 mip**，每相机共享 1 张快照；transparent 不切分 render pass。
@@ -248,4 +248,4 @@ GBuffer / defer 相关缺陷 D-01 / D-04 ~ D-11 / D-14 / D-15 / D-18 见 `../gbu
 2. 多相机共享 snapshot：**按相机 UUID 各持一张**，由 `GBuffers` 按源纹理身份管理换代，同相机同帧至多一次 copy + 一条 mip 链，不跨相机复用。见 H3 / H6、T1/T2 落地记录。
 3. `volume`：**透射附属、不进 GBuffer**。厚度图走线性 G + 各自 UV 变换，沿出射 ray 施加 Beer–Lambert 吸收；直接灯与快照背景共用该衰减，零路径 / +∞ 哨兵 / c=0/1 有显式保护。见 P-08 §6；与 GBuffer 方案 §9 同项口径一致。
 
-> 遗留复核项（不阻塞收口）：非默认 defer 相机的合成回写（H7）归 S5；CompareTransmission 官方示例逐项人工复核、是否单独建 gltfPbr e2e / 基线由用户拍板。
+> 遗留复核项（不阻塞收口）：非默认 defer 相机的合成回写（H7）已由 S5 步骤 2 完成基础回写，完整 parity 待 S5 步骤 5/6；CompareTransmission 官方示例逐项人工复核、是否单独建 gltfPbr e2e / 基线由用户拍板。
