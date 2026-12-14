@@ -1,0 +1,282 @@
+# S5 步骤 5 · defer 全屏 pass 接 IBL + lobe BRDF（执行方案）
+
+> **状态**：方案定稿（2026-12-14），待实施。本文是 [S5 工作方案](./S5-工作方案.md) §3 数字步骤 5 的可执行细化。
+> **定位**：承上（S5-3 已建 material storage buffer + group3 layout 接线、S5-4 已把逐像素派生量写进 `lobePixel0` + `lobeFlags`）启下（步骤 6 三模式回归与收口）。本步让 defer 全屏 pass **消费**这些资源，按 `featureMask` 求 IBL + punctual，与 S2 forward 逐项 parity（D6）。
+> **依据**：[S5 工作方案](./S5-工作方案.md) §2（D1/D3/D6）、§3 步骤 5；[GBuffer 方案](../gbuffer/README.md) §1.1.1 / §2.4 / §6；[P-03 sheen §12.1/§12.2/§13](../s2/plans/P-03-sheen.md)；[S3-步骤5 透明与附件消费者](../s3-clustered-forward/S3-步骤5-透明与附件消费者.md) §5（D6 parity 口径来源）；[S2 WGSL 硬性流程](../s2/WGSL编码硬性流程.md)。
+> **前置阅读**：`design/shaders/shader-register-mechanism.md`、`design/shaders/wgsl-authoring-guide.md`（本步大改 WGSL，编码前必读）；S2 已冻结的 lobe 公式、feature 位表、层序**只读不改**。
+> **验证特色**：本步**有像素语义变化**（defer 从 legacy PBR/Phong 升级为 gltfPbr 全 lobe），但既有 6 张 deferRender 基线是 legacy 路径用例（无 lobe 材质），应零漂移；新增 parity 用 **S3-5 同款 HDR 探针逐通道 `≤ max(0.002, 0.005×|S2|)`**（D6），以 console 自检示例输出对照值，经用户人工复核后再建 e2e / 局部基线（`AGENTS.md` §三.5）。
+
+---
+
+## 1. 目标与范围
+
+让 defer 全屏 pass 对 gltfPbr 不透明像素产生与 S2 forward 一致的光照结果：
+
+1. 把 `gltfPbrLight()` 的**数学主体**提取为共享 WGSL include，参数来源解耦（forward 从 `u_gltfPbr_uniform`、defer 从 `st_materialParams` + `lobePixel0` + GBuffer）；
+2. `deferRender.fs.wgsl` 解包 `lobePixel0`、查 material table、按 `featureMask`/`lobeFlags` 门控，消费 group3 IBL（SH / prefiltered / DFG / Charlie sheen LUT）；
+3. `materialKind=0` unlit 早退保留；legacy `materialKind=1/2`（PBR/Phong）路径不动，保证既有 6 张基线零漂移；
+4. 层序沿用 S2：sheen 能量削减 → clearcoat `mix` → emissive 尾加（GBuffer 方案 §6.1）。
+
+**本步不做**（硬边界）：
+
+- **不改**任何 lobe 公式 / feature 位表 / 默认值 / 层序（S2 冻结契约）。
+- **不改** S2 forward 的 `gltfPbrLight()` 调用语义与实参；共享化重构后 forward 必须逐像素零漂移。
+- **不聚合** transmission / volume 到 defer（继续走 S4 透明链，D2）；defer 不透明路径 `hasTransmission=false`、`volumeThickness=0`。
+- **不建** `lobePixel1`（满配 19 槽 > 16 的 iridescence 逐像素量 / anisotropy frame 留 S5-6 或后续变更，见 §3.5）。
+- **不先建** e2e / GPU 基线（先 parity 示例验证正确 + 用户人工复核，通过后在本步转换建 e2e；见 §4.4）。
+
+---
+
+## 2. 现状与缺口（源码证据，2026-12-14 复核）
+
+| 事实 | 证据 | 本步动作 |
+| --- | --- | --- |
+| `deferRender.fs.wgsl` include 了 `bindgroup3.wgsl` + `ibl_fn.wgsl` + `deferMaterialParams.wgsl`，但**无 `u_ibl_*` 引用**（静态消除）；`fs()` 已取 `_materialId=u_entityMaterialId[_entityID]`、`lobeFlags=pbr_a.a` 但都未消费 | `deferRender.fs.wgsl:3-8,31-41,55-61,99` | 在 `:60-61` 后解包 lobe + 查表，在 `:135` 分派 gltfPbr 路径，接 IBL |
+| defer 仍是 legacy `calcLightAndShadow(...)`（Schlick-GGX / Phong + ambient），无 IBL / lobe | `deferRender.fs.wgsl:110-149,175-288`；`PBRfunction.wgsl:5-8` | 保留 legacy 分支给 materialKind=1/2；新增 materialKind=1（gltfPbr）分支走共享函数 |
+| `gltfPbrLight()` 29 形参、返回 `vec4f`，完整实现 IBL + punctual + 全 lobe | `gltfPBR.fs.wgsl:341-369`（签名）、`:371-445`（预计算）、`:446-565`（punctual）、`:567-685`（IBL）、`:687-706`（合成） | 提取为共享 include；forward 保留同名包装，defer 用同函数不同参数源 |
+| **关键障碍**：`:371 let pbr = u_gltfPbr_uniform;` 直接读 forward group2 binding1，defer 无此 uniform；`gltfPbrHasFeature()` 也读它 | `gltfPBR.fs.wgsl:145-150,371,375-387,399-425,567-680,689-697` | 把 uniform 读取改为参数注入（见 §3.1），不复制公式 |
+| `gltfPbrPrepareLights()` 有 renderMode 双版本（全灯 / clustered 查表），defer 全屏无 clustered 宏上下文 | `gltfPBR.fs.wgsl:242-250`（全灯）、`:251-338`（clustered） | 共享 include 固定取全灯版；defer 无 cluster，与 S2 forward 同语义 |
+| group3 IBL 7 个 binding 已就绪：0 storage SH、1/2 prefiltered+sampler、3/4 DFG、5/6 Charlie sheen LUT；`scene.IBL` 在 `Scene.init()` 必定创建（含 1×1 零占位） | `bindgroup3/bindgroup.wgsl:2-10`；`ibl_fn.wgsl:2-9`（`st_ibl_one`）；`ibl.ts:119-150,254-368`；`scene.ts:555` | defer 直接消费，`scene.IBL` 始终可用，无需空 bindGroup 分支；门控按 feature bit 不按贴图存在性（P-03 §12.1 风险 4） |
+| `DeferDrawCommandGenerator` 已按 `scene.IBL` 挂 group3（当前 `useIBL` 条件），layout `[g0,g1,g2,(g3)]`，bindGroups 按序 push | `DeferDrawCommandGenerator.ts:268-284,311-313`；诊断 `iblGroup` `:285-291` | WGSL 开始引用 `u_ibl_*` 后 group3 不再静态消除；保持 4 groups 常驻，`iblGroup` 诊断值固定为 3 |
+| `lobePixel0` 固定槽已写入派生量，`unpackLobePixel0()` 已在 `encodeAndDecode.wgsl` 实现（S5-4），`lobeFlags`= feature 19–24 → bit0–5 | `encodeAndDecode.wgsl:packLobePixel0/unpackLobePixel0`（S5-4）；`gltfPBR.fs.wgsl:969-976` | defer 端直接调 `unpackLobePixel0()`，按 `lobeFlags` 短路未启用 lobe |
+| S3-5 parity 口径（D6）：读 tone mapping 前 rgba16float，探针逐通道 `≤ max(0.002, 0.005×abs(S2))`，ID/pass/资源身份精确断言；实现为浏览器示例双模式渲染 + DOM/console 输出 | `S3-步骤5…md:66`；`clustered_forward_materials.ts:58-114`；`directLights.ts:97-104` | S5-5 parity 示例复用同款探针与 `readHDR` 范式，改 console 输出 |
+| 现有 gltfPbr 测试只有 6 模式编译 smoke + 传输纯函数 compute，**没有 forward vs defer / clustered 像素 parity** | `GltfPBRShader.browser.test.ts:55-77,79-181` | 新增 defer parity browser test + 源码断言 |
+
+**结论**：S5-5 的核心不是「接 IBL」（资源已接线），而是 **把 `gltfPbrLight()` 从 forward uniform 解耦为共享纯函数**，并在 defer 端用同一函数 + 不同参数源求光照。这是本步最大改动与最大风险（forward 零漂移 + defer parity 双重约束）。
+
+---
+
+## 3. 实施契约（方案）
+
+### 3.1 共享 `gltfPbrLight` 提取与参数解耦（核心）
+
+**目标**：一份公式、两种参数源，forward 零漂移、defer parity。落点 `src/we/core/shaders/function/brdf/gltfPbrLight.wgsl`（新文件），按 `include.ts` 的 `V_PBRFunctionWithBrdf` 模式注册（`include.ts:128-140,165,168-180`）：
+
+```
+// 新 include：gltfPbrLight.wgsl（纯函数，不含任何 @group 声明）
+struct st_gltfPbrLightParams {
+    // 原 u_gltfPbr_uniform 中被 gltfPbrLight 读取的字段（逐字段搬运，不改语义）
+    featureMaskLow : u32, featureMaskHigh : u32,
+    specularIor : vec4f, specularColor : vec4f,   // specularFactor / iorF0 / compat / flags
+    clearcoat : vec4f, sheen : vec4f, sheenFlags : f32,
+    iridescence : vec4f, iridescenceFlags : f32,
+    anisotropy : vec4f, transmission : vec4f,
+    emissiveFactor : vec4f, mrAlpha : vec4f, alphaMode : u32,
+    // 逐像素派生量（原 29 形参中的 lobe 相关项）
+    normal : vec3f, geometricNormal : vec3f, normalUv : vec2f, vertexTangent : vec4f,
+    anisotropyDir : vec2f, anisotropyStrength : f32,
+    albedo : vec3f, metallic : f32, roughness : f32, rawRoughness : f32, ao : f32,
+    color : vec4f, emissiveColor : vec3f, emissiveIntensity : vec3f,
+    specularA : f32, specularColorTex : vec3f,
+    ccFactor : f32, ccRoughness : f32, ccNormal : vec3f,
+    sheenColor : vec3f, sheenRoughness : f32,
+    iridescenceFactor : f32, iridescenceThickness : f32,
+    hasTransmission : bool, frontFacing : bool,
+}
+fn gltfPbrLightShared(worldPosition : vec3f, defaultCameraPosition : vec3f, p : st_gltfPbrLightParams) -> vec4f { /* 原 :371-706 数学，pbr.* → p.*，gltfPbrHasFeature → hasFeatureBit(p.featureMask*, bit) */ }
+fn hasFeatureBit(low : u32, high : u32, bit : u32) -> bool { /* 与 gltfPbrHasFeature 同逻辑（bit<32 查 low，否则 high） */ }
+```
+
+- 原 `gltfPBR.fs.wgsl:341-369` 的 `gltfPbrLight()` 改为**薄包装**：填 `st_gltfPbrLightParams.pbr.* = u_gltfPbr_uniform.*`、逐像素项用原形参，然后 `return gltfPbrLightShared(fsInput.worldPosition, defaultCameraPosition, params);`。
+- 原 `:371-706` 数学体**整段移入**共享 include（不复制）；`u_gltfPbr_uniform` / `gltfPbrHasFeature` / `u_transmissionViewport` 三类直接读取全部改为 `p.*` 注入。
+- `gltfPbrPrepareLights()` 全灯版（`:242-250`）随共享函数一起提取；clustered 版（`:251-338`）**留在原文件**给 S3，不动。
+- **零漂移保障**：forward 包装构造的 `params` 字段与旧 `pbr.*` 一一相等（逐字段对照表见 §3.4），`gltfPbrLightShared` 体内公式与旧代码**逐行同构**（仅替换变量前缀）；先跑 forward parity 单测/基线零漂移再接 defer。
+
+### 3.2 共享 include 的依赖收敛
+
+`gltfPbrLightShared` 依赖的纯函数（全在 `WGSL_Include`，`include.ts:79-94,168-180`）：`brdf_f/d/g/metal_dielectric/ibl`、`lobe_specular/clearcoat/sheen/iridescence/anisotropy/transmission/volume`、`ibl_fn`（含 `st_ibl_one`）。共享 include **只放函数与结构体**，不重复声明任何 `@group` binding。
+
+- `u_ibl_*`（group3）由 `bindgroup3.wgsl` 提供——forward 与 defer 都 include 它（`gltfPBR.fs.wgsl:5`；`deferRender.fs.wgsl:4`），共享函数只需引用变量名。
+- Charlie sheen LUT 采样 `u_ibl_sheen_lut`（group3 binding5/6）在共享函数内，门控按 `hasSheen`（feature bit 21），**不按贴图存在性**（P-03 §12.1 风险 4：CompareSheen「有 feature 无贴图」也必须能编译/采样占位 LUT）。
+- `u_transmissionViewport`（forward group2 binding38，`:615-622`）：defer 无 transmission，共享函数内该分支需参数化——把透射 IBL 相关量作为 `p.hasTransmission` 门控，defer 传 false 时该分支不执行；但 WGSL 静态引用仍要求 binding 存在，故**把 `u_transmissionViewport` 的读取移出共享函数**，改为由调用方传入 viewport（forward 从 binding38 取，defer 传固定值）。
+
+### 3.3 defer 全屏 pass 消费链（`deferRender.fs.wgsl`）
+
+插入点（现状行号见 §2）：
+
+1. `:60-61` 之后：
+   - `let lobe = unpackLobePixel0(textureLoad(u_lobePixel0, uv, 0));` — 需在 group1 binding9 增加 `u_lobePixel0: texture_2d<u32>` 声明（S5-3 已绑 view，WGSL 声明待补）。
+   - `let mp = u_materialParams[_materialId];` — 取 per-material 常量。
+   - 按 `lobeFlags` 短路：`specular = (lobeFlags & 0x10)!=0 ? lobe.specularA : 1.0`（D7：`specularA` 默认 1.0 已在 S5-4 写入，可直接用 lobe 值，flags 仅作快速早退）。
+2. `:62-100` 的 GBuffer 解码保持不变（`pbr` / `normal` / `depth` / `emissive` / AO / 阴影位置不动）。
+3. 把 `:135` 的 `calcLightAndShadow(...)` 改为分派：
+   - `materialKind==0` unlit：保留 `:151-153` 早退（直接输出 `color`）。
+   - `materialKind==1` 且 gltfPbr feature 位有效：构造 `st_gltfPbrLightParams`（来自 `mp` + `lobe` + GBuffer + 重建的 worldPosition / wo），调用 `gltfPbrLightShared(...)`。
+   - `materialKind==1` 但无 gltfPbr feature（legacy PBR）或 `materialKind==2` Phong：保留 legacy `calcLightAndShadow(...)` 调用。
+   - **门控铁律**：feature bit 未置路径必须走 legacy 退化分支，数值与旧 defer 完全一致（批次 2/3 退化契约 C5）；不是「feature 关了但仍走 gltfPbr 全 0 参数」。
+4. 层序由共享函数保证（sheen 削减 → clearcoat `mix` → emissive 尾加），defer 端不重排。
+5. `u_ibl_*` 由 group3 提供，按 `lobeFlags`/`featureMask` 决定哪些 LUT 参与；`scene.IBL` 始终有 1×1 零占位，feature 开但无贴图也能采样（P-03 §12.1 风险 4）。
+
+### 3.4 参数来源映射表（forward → defer）
+
+| `gltfPbrLightShared` 参数 | forward 来源 | defer 来源 | 一致性保障 |
+| --- | --- | --- | --- |
+| `featureMaskLow/High` | `u_gltfPbr_uniform.featureMask*` | `st_materialParams.featureMask` | 同一份 S2 冻结位表；S5-3 写入 |
+| `ior / iorF0 / compat` | `pbr.specularIor.y/z` | `mp.ior / mp.iorF0 / mp.compat` | S5-3 storage buffer 已存 |
+| `specularFactor / specularColorFactor` | `pbr.specularIor.x / pbr.specularColor.rgb` | `mp.specularWeight / mp.specularColorFactor` | 同上 |
+| `specularA / specularColorTex` | 局部采样变量 | `lobe.specularA / lobe.specularColor`（S5-4 写 `vec4u` 槽） | 采样结果直接透传 |
+| `ccFactor / ccRoughness / ccNormal` | 局部采样变量 | `lobe.ccFactor / lobe.ccRoughness / decodeOctahedral(lobe.ccNormalOct)` | 同上 |
+| `sheenColor / sheenRoughness` | 局部采样变量 | `lobe.sheenColor / lobe.sheenRoughness` | 同上 |
+| `iridescenceFactor / Thickness` | 局部采样变量 | **per-material** `mp.iridescence.*`（S5-3 存 factor/ior/nm；逐像素纹理量未进 `lobePixel0`） | 见 §3.5 缺口 |
+| `anisotropyDir / Strength / rotation` | 局部采样 + `pbr.anisotropy.y` | `lobe.anisoDir` + `mp.anisotropy.*` | frame 需 tangent，见 §3.5 |
+| `albedo / metallic / roughness / ao / emissive*` | 局部采样变量 | GBuffer `pbr` 解码（S5-3/4 既有） | 已验证同值 |
+| `worldPosition / wo` | `fsInput.worldPosition` / `defaultCameraPosition` | `uv_and_depth_to_world_pos()`（`:44-53`）+ `u_camera_VP_position.position` | 深度重建误差需 parity 实测 |
+| `light / shadow` | `gltfPbrPrepareLights()` 全灯版 | 同函数（共享 include） | 同灯集、同阴影采样 |
+
+### 3.5 数据缺口与处置（**须用户拍板，编码前确认**）
+
+defer 的 GBuffer 无法完整恢复 forward 的全部逐像素量，以下缺口必须在编码前裁决（WGSL 硬性流程第 3 步）：
+
+| 缺口 | forward 有 / defer 缺 | 影响 lobe | 候选处置 |
+| --- | --- | --- | --- |
+| `geometricNormal`（未扰动几何法线） | forward `fsInput.normal`；defer GBuffer `normal` 存**扰动后**法线 | clearcoat F0、anisotropy frame、sheen frame 的 NdotV 基准 | A：用扰动法线近似（简单，parity 可能有差）；B：把几何法线写进 `lobePixel1`（需扩 GBuffer，回 D3） |
+| `vertexTangent`（TBN 切线） | forward `fsInput.tangent`；defer 无 | anisotropy 各向异性 D/G | A：用 `anisoDir` +  reconstructed frame 近似；B：写 `lobePixel1`；C：本步 parity 排除 anisotropy，S5-6 补 |
+| `rawRoughness`（clamp 前粗糙度） | forward 局部；defer `pbr.r` 存 clamp 后 | 仅 aniso alphas 派生 | 近似用 `pbr.r`（差异常 < 0.005） |
+| `iridescence` 逐像素 factor/thickness 纹理结果 | forward 采样局部；defer 只有 per-material `mp.iridescence.*`（S5-3） | iridescence 薄膜 | A：per-material 常量近似（无逐像素纹理）；B：`lobePixel1`（D3） |
+| `transmission / volume` | forward 有；defer 不聚合 | — | D2 已裁决：走 S4 透明链，defer 传 `hasTransmission=false` |
+
+**推荐裁决（待用户拍板）**：先做 **base + specular/ior + clearcoat + sheen + emissive + IBL + unlit** 的 parity（D6 口径），anisotropy / iridescence 逐像素纹理链在 defer 的 parity 暂以「per-material 近似」覆盖，若实测超差则登记偏离并留 S5-6 / `lobePixel1` 变更——**不偷偷改 GBuffer 预算或 lobe 公式**。
+
+### 3.6 `DeferDrawCommandGenerator` 收口
+
+- `scene.IBL` 恒存在（`scene.ts:555`），`useIBL` 分支可简化为**常驻 group3**：`bindGroupLayouts=[g0,g1,g2,g3]`、`uniforms.push(g0,g1,g2,g3)`；诊断 `iblGroup` 固定为 3（不再 -1）。
+- `createShaderModule()`（`:352-366`）当前无缓存键；共享 include 改动后 shader 代码由 `shaderRegister` 生成的 alias `defer` 提供，增改 include 会自动反映，无需额外 version 键。
+- 换代/销毁：group2 bindGroup 随 material table 换代重建（S5-3 已实现），本步不动。
+
+### 3.7 WGSL 硬性流程定位
+
+按 [WGSL 编码硬性流程](../s2/WGSL编码硬性流程.md)：先原理（本文 §3）→ GLSL/WGSL 对照（`gltfPbrLightShared` 每行与旧 `gltfPbrLight` 逐字段对照）→ **用户确认 §3.5 的缺口处置与 §3.1 的共享化方案** → 再编码。**未拍板前不得编码**。
+
+---
+
+## 4. 验证方案
+
+### 4.1 分层与分工
+
+| 层 | 手段 | 覆盖 | 产物 |
+| --- | --- | --- | --- |
+| L1 forward 零漂移 | `npm run ci` 既有 116 e2e + 源码断言 | 共享化重构后 forward 像素不变 | CI 全绿、基线零改动 |
+| L2 browser test | GPU 编译 smoke + 源码断言 | 6 renderMode 仍可编译；共享函数体逐行同构 | `GltfPBRShader.browser.test.ts` 扩展 |
+| L3 **parity 自检示例** | console 输出 HDR 探针 S2 vs S5 逐通道差值 | D6 口径 `≤ max(0.002, 0.005×abs(S2))` | `examples/deferRender/s5_step5_parity.html/.ts` |
+| L4 e2e 转换与门禁 | 用户复核 parity 示例 → 转 e2e（§4.4）+ `npm run ci` | 像素回归零；parity 达标；新增 e2e 全过 | 5 个 `e2e-cases/deferRender/defer_gltfPbr_*` 用例 + 5 张局部基线 |
+
+### 4.2 parity 自检示例（D6 验证载体）
+
+**文件**：`examples/deferRender/s5_step5_parity.html` / `.ts`，入口追加 `examples/deferRender/index.html`，从 `@we3d` 导入。**直接 copy S2 官方 Compare 示例的 IBL lobe 三个**（`examples/gltfPbr/extensions/ext_specular.ts` / `ext_clearcoat.ts` / `ext_sheen.ts`，场景均经 `ext_helper.ts:54-121` 的 `setupExtScene()` 建立：官方 Compare GLB + IBL + 固定相机），不另造程序化球/棋盘。parity 做法参照 `clustered_forward_materials.ts:58-114`：同一 Compare 场景分别以 `forwardRender`（S2 基准）与 `deferRender`（S5 候选）各建独立 canvas / Scene，用 `new Scene + init`（不 `run`，避免 S5-4 踩过的 rAF / 跨 device 报错），读 tone mapping 前 rgba16float 探针像素，逐通道比较并 console 输出。
+
+**复用 S2 的现成资产与参数（不重做）**：
+
+| 官方 Compare 示例 | GLB 资产 | IBL（来自 `ext_helper.ts`） | 相机 / 特殊设置 |
+| --- | --- | --- | --- |
+| `CompareSpecular`（P-06） | `/models/gltf/base/extensions/CompareSpecular/CompareSpecular.glb` | `sky` | 两球对照；IBL 高光染色 |
+| `CompareClearcoat`（P-02） | `…/CompareClearcoat/CompareClearcoat.glb` | `sky` | 三球横向 ±1.1 → `cameraZ=3.8`（`ext_helper.ts:74`） |
+| `CompareSheen`（P-05） | `…/CompareSheen/CompareSheen.glb` | `sky` | 基准球 + sheen 球；Charlie LUT R/B 通道，门控按 feature bit（无贴图也采样） |
+
+- 探针取自球面上的固定像素点（沿用 S3-5「固定面内探针」，每模型 4–6 点），在 forward/defer 两模式用**同一 UV 坐标**读 HDR。
+- `readHDR` 复用 `directLights.ts:97-104`（`copyTextureToBuffer` + f16 解码），forward 读 `buffers.forward.GBuffer.color`，defer 读 tone mapping 前最终色纹理（`finalRender.color`）。
+- `scene.gltfPbrIblIntensity = 1`（`ext_helper.ts:69`）与 S2 一致；不新增灯光/环境，保证 S2 与 S5 仅渲染模式不同。
+
+#### 4.2.1 示例测什么（逐项，基于三个官方 Compare 示例）
+
+| # | console 检查名 | 复用的 S2 官方示例 | 验证点 |
+| --- | --- | --- | --- |
+| 01 | `CompareSpecular parity` | `ext_specular.ts`（P-06） | specularFactor / specularColorFactor 染色 F0；`specularA`/`specColorTex` 从 lobePixel0 透传一致；IBL 高光可见 |
+| 02 | `CompareClearcoat parity` | `ext_clearcoat.ts`（P-02） | clearcoat factor/roughness/normal 第二层高光；cc `mix` 层序；三球均 ≤ D6 容差 |
+| 03 | `CompareSheen parity` | `ext_sheen.ts`（P-05） | Charlie sheen LUT（group3 binding5/6）按 feature bit 21 采样；sheen 能量削减与层序 |
+| 04 | `unlit early-out` | 同场加一个 `shadingModel=unlit` 材质 | `materialKind=0` defer 早退输出 = forward unlit |
+| 05 | `legacy defer unchanged` | 非 gltfPbr 的 PBR/Phong 球 | legacy `calcLightAndShadow` 路径未受影响（零漂移佐证） |
+| 06 | `shadow/ID identity` | 官方 Compare 场景开阴影 + enablePicking（若 GLB 无灯则补一盏定向灯） | 阴影采样与拾取 ID 精确一致 |
+
+> 覆盖映射：01–03 = S5-5 核心（defer 接 IBL + specular/clearcoat/sheen lobe BRDF，D6 parity）；04–05 = 退化路径不回退；06 = 资源身份。**不覆盖**：transmission / volume（D2 已裁决走 S4 透明链，本步 defer 不聚合）；iridescence / anisotropy（§3.5 缺口，待拍板后方可纳入 parity）。三个官方 Compare 示例均不含透射材质，故不存在「透明部分无法 parity」的问题。
+
+#### 4.2.2 console 输出什么（预期格式）
+
+```
+[S5-5] PASS 01 CompareSpecular parity — maxΔ=0.0011 tol=0.0025 probes=6/6
+[S5-5] PASS 02 CompareClearcoat parity — maxΔ=0.0018 tol=0.0023 probes=6/6
+[S5-5] PASS 03 CompareSheen parity — maxΔ=0.0009 tol=0.0020 probes=6/6
+[S5-5] PASS 04 unlit early-out — maxΔ=0.0000 tol=0.0020 probes=4/4
+[S5-5] PASS 05 legacy defer unchanged — maxΔ=0.0000 tol=0.0020 probes=6/6
+[S5-5] PASS 06 shadow/ID identity — shadow=exact id=exact
+[S5-5] SUMMARY 6/6 PASS · 0 FAIL · D6 tolerance ≤ max(0.002, 0.005×|S2|)
+```
+
+- 每行 `maxΔ` = 该 Compare 场景所有探针逐通道最大绝对差，`tol` = 对应通道 `max(0.002, 0.005×abs(S2))` 的最大值，`probes=n/m` = 达标探针数；任一探针超差该行 FAIL 并列出 `label 通道 S2=x S5=y Δ=... tol=...`。
+- 任一 FAIL 即不达标，不得据此建 e2e / 基线。
+- **人工复核门槛**：parity 示例由用户逐项复核通过后，才在本步（§4.4）新增 gltfPbr defer e2e 与局部 GPU 基线（`AGENTS.md` §三.5；不得以程序化截图/SwiftShader 替代）。
+
+### 4.3 browser test 与源码断言
+
+- `GltfPBRShader.browser.test.ts` 扩展：6 模式编译 smoke 继续全绿；新增源码断言——共享 include 存在、`gltfPBR.fs.wgsl` 的 `gltfPbrLight` 改为薄包装（含 `gltfPbrLightShared(`）、`deferRender.fs.wgsl` 含 `gltfPbrLightShared(` 与 `u_lobePixel0`。
+- 新增 `deferParity.browser.test.ts`（可选 L2 佐证）：加载 **CompareSpecular** 官方 GLB（与示例同源），用 S3-5 同款 `readHDR` 断言 forward vs defer 探针逐通道 ≤ D6；`pushErrorScope('validation')` 包全程。
+- 既有 `deferResources.browser.test.ts` / `deferLobeWrite.browser.test.ts` 继续通过（S5-3/4 契约不回退）。
+
+### 4.4 示例验证正确后转 e2e + 门禁与基线纪律
+
+> 用户 2026-12-14 追加要求：本步**必须建 e2e**，但必须在 parity 示例验证正确并经用户人工复核后，才把示例的固定预设转为 e2e 用例与局部基线（与 S5-2 §3.2.2 的双相机示例转 e2e 流程一致）。不是「留到步骤 6 才建」。
+
+**门槛**：只有 §4.2 示例 6/6 PASS 且用户逐项人工复核通过（`AGENTS.md` §三.5）后，才创建 e2e 用例与基线；未通过不得建。
+
+**转换：parity 示例 → e2e 用例**
+
+- **目录**：`e2e-cases/deferRender/`（沿用既有拼写），与现有 6 个单相机 defer 用例同目录；每个用例「一状态一 `.html`/`.ts` 对 + 单画布全屏黑底」模板（参照 `box.html/.ts` 与 `e2e-cases-convention.md` §三最小模板：canvas `#000000` 背景 + `backgroudColor:[0,0,0,1]` + `@we3d` 导入）。
+- **固定预设**：从 parity 示例迁移三个官方 Compare 场景为固定状态（固定 GLB / IBL sky / `gltfPbrIblIntensity=1` / `cameraZ` 按 `ext_helper.ts:74` / 固定探针 UV / `toneMapping:linear`），关闭随机与时间动画，保证截图可复现。
+- **拟新增用例**（与 §4.2.1 的 6 项对应；固定状态每例一截图）：
+
+| 用例文件（`.html/.ts`） | 固定状态 | 人工复核后验证点 |
+| --- | --- | --- |
+| `defer_gltfPbr_specular.html/.ts` | `CompareSpecular.glb` + IBL sky，deferRender | specular lobe 染色 F0；与 S2 forward 同场 parity |
+| `defer_gltfPbr_clearcoat.html/.ts` | `CompareClearcoat.glb` + IBL sky，三球 | clearcoat 第二层高光与层序 |
+| `defer_gltfPbr_sheen.html/.ts` | `CompareSheen.glb` + IBL sky，基准球 + sheen 球 | Charlie LUT 按 feature bit 采样与能量削减 |
+| `defer_gltfPbr_unlit.html/.ts` | unlit 材质 + deferRender | `materialKind=0` 早退输出正确 |
+| `defer_gltfPbr_legacy.html/.ts` | 非 gltfPbr 的 PBR/Phong + deferRender | legacy 路径零漂移 |
+
+> `shadow/ID identity`（§4.2.1 第 06 项）作为程序断言并入上述用例（读回 ID / 阴影像素），不单独建截图用例。transmission/volume 不建（D2）。
+
+- **程序断言守护**：每个用例 TS 内读回固定探针 HDR 并与硬编码的 S2 参考值逐通道断言 D6 容差（`≤ max(0.002, 0.005×abs(S2))`），让 e2e 不仅截图、还数值验证 parity。
+- **基线**：用户复核通过后，用 GPU 硬件版对**新增用例**局部生成基线（`npm run test:baseline` 按用例过滤，避免全量）；**既有 6 张 deferRender 基线与其他全部基线零改动**。
+- **收尾**：`npm run e2e-index` 刷新索引、`npm run examples:generate` 刷新示例索引；`npm run ci` 全绿；用例数与基线数登记到实施记录。
+- WGSL 改动按 §3.7 硬性流程；涉及 S1/S2 冻结契约（feature 位表 / 层序 / lobe 公式）的变更一律走 RFC 修订——本步**只读**这些契约。
+
+---
+
+## 5. 验证矩阵与退出判据
+
+| 项 | 判据 |
+| --- | --- |
+| forward 零漂移 | 共享化重构后，全部 forward e2e 与基线零改动（`gltfPbrLightShared` 与旧数学逐行同构） |
+| legacy defer 零漂移 | 非 gltfPbr 材质仍走 `calcLightAndShadow`，既有 6 张 deferRender 基线零改动 |
+| gltfPbr parity | §4.2 示例（复用 S2 三个官方 Compare：Specular / Clearcoat / Sheen）6 项全 PASS，逐通道 `≤ max(0.002, 0.005×abs(S2))`；未达标不得转 e2e |
+| 门控按 feature bit | feature 未置路径与批次 2/3 退化一致；sheen LUT 在「有 feature 无贴图」时仍可采样 1×1 占位（P-03 §12.1 风险 4） |
+| unlit 早退 | `materialKind=0` defer 输出 = forward unlit，不进入 lobe 计算 |
+| group3 / IBL | `scene.IBL` 常驻，pipeline layout 4 groups，`iblGroup=3`，无 validation error |
+| 缺口处置 | §3.5 拍板项已按裁决实现并在示例标注（近似 / 排除 / lobePixel1），不得静默改 GBuffer 预算 |
+| e2e（复核后必建） | §4.4 的 5 个 `e2e-cases/deferRender/` 用例（含程序断言 D6 容差）+ 5 张局部 GPU 基线；既有 6 张 deferRender 基线与其他全部基线零改动；`npm run e2e-index` 已刷新 |
+| 门禁 | `npm run ci` 全绿（含真实 GPU e2e）；`git diff -- tests/e2e/baseline/` 仅含新增用例基线；parity 示例与 e2e 固定预设经用户人工复核 |
+
+---
+
+## 6. 风险与边界
+
+- **最大风险：共享化重构影响 forward**：`gltfPbrLight` 数学体 370 行、依赖 20+ 纯函数与 group uniform，提取中任何字段漏搬 / 顺序错都会改 forward 像素。**必须先做「只重构不改行为」提交并跑 full CI 零漂移，再接 defer**；两步分开可定位。
+- **parity 受数据缺口限制**：geometricNormal / vertexTangent / iridescence 逐像素量缺失（§3.5），若裁决用近似而实测超 D6 容差，须登记偏离并留后续，不得偷改 lobe 公式或 GBuffer 预算。
+- **深度重建误差**：defer 的 worldPosition 由 depth + invVP 重建（`:44-53`），与 forward 的 `fsInput.worldPosition` 有浮点差；parity 探针需覆盖近/远平面。
+- **legacy 与 gltfPbr 分派**：`materialKind` 编码中 gltfPbr（PBR 模型）也是 1，与 legacy PBR 相同——**必须靠 featureMask/lobeFlags 区分**（gltfPbr 走 S2 feature 位，legacy 无这些位），不能只判 materialKind。
+- **sheen LUT 门控**：按 feature bit 21 而非贴图存在性（P-03 §12.1 风险 4），否则 CompareSheen（有 feature 无贴图）会触发 validation error 或数值分叉。
+- **unlit 与 lobePixel0**：unlit 像素 S5-4 也写了退化默认 `lobePixel0`，S5-5 必须先 `materialKind==0` 早退再解包，避免误算。
+- **transmission / volume**：D2 已裁决走 S4 透明链；defer 不透明路径 `hasTransmission=false`、`volumeThickness=0`，共享函数该分支不应被门控打开。
+- **命名合规**：新增 WGSL include 用 `gltfPbrLight.wgsl`（lowerCamel 函数名、结构体 `st_`）；TS 侧示例/测试按 `I_`/`getXxx`，入 barrel 过 `check:exports`。
+
+---
+
+## 7. 交付物清单
+
+1. 本文（步骤 5 执行方案）；
+2. 新共享 WGSL `src/we/core/shaders/function/brdf/gltfPbrLight.wgsl` + `include.ts` 注册 + `gltfPBR.fs.wgsl` 薄包装改造（**独立提交、forward 零漂移**）；
+3. `deferRender.fs.wgsl` 消费链改造 + `DeferDrawCommandGenerator` group3 常驻；
+4. L2 browser test 扩展/新增 + 源码断言；
+5. L3 parity 自检示例 `examples/deferRender/s5_step5_parity.html/.ts`（含 `index.html`、`examples:generate`）；
+6. §3.5 缺口处置的用户拍板记录；
+7. **e2e**：§4.4 的 5 个 `e2e-cases/deferRender/defer_gltfPbr_*.html/.ts` 用例 + 5 张局部 GPU 基线（示例人工复核通过后建），`npm run e2e-index` 刷新；
+8. `npm run ci` 全绿记录、`git diff -- tests/e2e/baseline/` 仅含新增用例基线的证明（既有基线零改动）；
+9. parity 示例与 e2e 固定预设的人工复核通过记录。
