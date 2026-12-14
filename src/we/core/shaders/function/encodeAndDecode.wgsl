@@ -221,6 +221,23 @@ fn encodeLightAndShadowFromU8x4ToF32(
     let packedU8 = (a << 7u) | (s << 4u) | (l << 3u) | m;
     return f32(packedU8) / 255.0;
 }
+// S5 步骤 1：光/影合并字节（shadow）编解码
+// 位布局：bit7 = acceptShadow，bit6..4 = shadowKind，bit3..0 = 保留（默认 0）
+// 默认 acceptShadow=1, shadowKind=0 → shadow = 0x80 = 128
+// 该字节占用 pbr.b 低 8 位；pbr.a 低 8 位改作 lobeFlags。
+struct st_ShadowBits {
+    acceptShadow: u32,
+    shadowKind: u32,
+}
+fn encodeShadowToU8bit(acceptShadow: u32, shadowKind: u32) -> u32 {
+    let a = clamp(acceptShadow, 0u, 1u);
+    let s = clamp(shadowKind, 0u, 7u);
+    return ((a << 7u) | (s << 4u)) & 0xFFu;
+}
+fn decodeShadowFromU8bit(packed: u32) -> st_ShadowBits {
+    let p = packed & 0xFFu;
+    return st_ShadowBits((p >> 7u) & 1u, (p >> 4u) & 7u);
+}
 // light and shadow 参数编码为 u32（范围[0,255]）,按照位操作
 // 4*u8 -> u32(8bit )
 // 输入：4个u8(每个u8必须是0~255)

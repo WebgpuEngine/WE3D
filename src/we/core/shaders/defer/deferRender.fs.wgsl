@@ -79,14 +79,16 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
 
 
     
-    let acceptShadow:u32=pbr_b.a;
+    let shadowBits = decodeShadowFromU8bit(pbr_b.a);
+    let acceptShadow:u32=shadowBits.acceptShadow;
     let emissiveRGB:vec3f= vec3f(decode_u8_to_f32(pbr_b.r), decode_u8_to_f32(pbr_b.g), decode_u8_to_f32(pbr_b.b) );
     // var  emissiveRGB = vec3f(0.0);
     // emissiveRGB.r = albedo.a;
     // emissiveRGB.g = emissiveIntensity.a;
     // emissiveRGB.b = RMAO.a;
 
-    let shadowKind:u32=pbr_a.a;
+    let shadowKind:u32=shadowBits.shadowKind;
+    let lobeFlags:u32=pbr_a.a;
     let emissiveIntensity:vec3f= vec3f(decode_u8_to_f32(pbr_a.r), decode_u8_to_f32(pbr_a.g), decode_u8_to_f32(pbr_a.b) );
     // let  emissiveIntensity = textureLoad(u_emissiveIntensityTexture,uv,0);
 

@@ -1,6 +1,6 @@
 # gltfPbr 透明 / 透射方案（唯一入口）
 
-> **状态**：S4 透明独立补齐的主题方案；2026-12-07 改为对齐 O3 `glTF-Sample-Renderer` 的「单次共享透射背景」路线（删除逐物体 copy / pass 切分设定）。
+> **状态**：S4 透明独立补齐的主题方案（S4 已于 2026-12-14 收口，见 `../s4-transparent/README.md`）；2026-12-07 改为对齐 O3 `glTF-Sample-Renderer` 的「单次共享透射背景」路线（删除逐物体 copy / pass 切分设定），该路线已随 S2/S3 全部落地。
 > **本文件已合并**：此前三路径、透射链路、架构增补、缺陷补充中所有透明、透射、volume 相关文档。旧分散文件已删除，**任何引用请只指向本文件**。
 > **关联**：`../s2/S2-工作方案.md`、`../s3-clustered-forward/README.md`、`../s4-transparent/README.md`、`../s5-deferRender/README.md`、`../gbuffer/README.md`（S5 defer 兼容投影）、`../s1/rfc-04-extensions-and-alpha.md` §5、`./abuffer-oit-plan.md`、`./关于glTF-Sample-Renderer的transmission与BLEND扩展理解.md`、`./WE3D透明渲染极简建议草案.md`、`./WE3D(0.03)透明与不透明渲染的判断与实现.md`（当前源码快照）。
 > **阅读顺序**：路线图总 README → S2 工作方案 → S3 Clustered Forward → 本文件 / S4 README → S5 defer 兼容 README → GBuffer 方案。
@@ -12,7 +12,7 @@
 - 本文件管 **alpha 透明（coverage）** 与 **物理透明（BTDF / transmission / ior / volume）**；不透明 GBuffer 与 defer lobe 兼容投影由 `../gbuffer/README.md` 管。
 - S2：先在 forward 路径冻结全 lobe 语义与三路径表，并作为后续路径的语义基准。
 - S3：Clustered Forward 主路径；提供稳定、正确且可度量的不透明背景。
-- S4：本阶段实施三路径、共享 snapshot、transmission / ior 透明语义 / volume；T1–T5 与人工复核、局部 GPU 基线一起收口。
+- S4：三路径、共享 snapshot、transmission / ior 透明语义 / volume 已随 S2 T1/T2 + P-06/07/08 与 S3-5 落地，人工复核与局部 GPU 基线完成，阶段已收口（见 `../s4-transparent/README.md`）。
 - S5：defer 兼容补齐只改变背景来源——defer 开启时 transparent 开始时 `gbuffers.color` 已是 defer 合成后的不透明结果；共享 backdrop 的 copy 时机仍在 transparent 之前，须复核 H7。
 
 ---
@@ -242,8 +242,10 @@ GBuffer / defer 相关缺陷 D-01 / D-04 ~ D-11 / D-14 / D-15 / D-18 见 `../gbu
 
 ---
 
-## 10. 待确认
+## 10. 三项裁定（S4 收口时已按实现确认）
 
-1. `transmission × BLEND` 同时命中时的优先级：**建议物理透明主导、alpha 作为 coverage 乘子**；展开依据见 `./关于glTF-Sample-Renderer的transmission与BLEND扩展理解.md`，拍板草案见 `./WE3D透明渲染极简建议草案.md`。
-2. 多相机场景共享 snapshot 是否按相机各持一张（`getGBufferTextureByUUID` 已按 UUID 管理）；同一相机帧内不重建。
-3. `volume` 规范裁决：透射附属（不进 GBuffer）或保持当前 direct 衰减（透传 3 参数），与 GBuffer 方案 §9 同项联动。
+1. `transmission × BLEND` 优先级：**物理透射主导、alpha 作为 coverage 乘子**，FS 一次性输出 `coverage * C_surface + (1 - coverage) * C_destination`，走既有 `one / one-minus-src-alpha`，不新增 overlay pass。依据见 `./关于glTF-Sample-Renderer的transmission与BLEND扩展理解.md`、`./WE3D透明渲染极简建议草案.md`；实现见 P-06 §7 与 `gltfPBR.fs.wgsl`。
+2. 多相机共享 snapshot：**按相机 UUID 各持一张**，由 `GBuffers` 按源纹理身份管理换代，同相机同帧至多一次 copy + 一条 mip 链，不跨相机复用。见 H3 / H6、T1/T2 落地记录。
+3. `volume`：**透射附属、不进 GBuffer**。厚度图走线性 G + 各自 UV 变换，沿出射 ray 施加 Beer–Lambert 吸收；直接灯与快照背景共用该衰减，零路径 / +∞ 哨兵 / c=0/1 有显式保护。见 P-08 §6；与 GBuffer 方案 §9 同项口径一致。
+
+> 遗留复核项（不阻塞收口）：非默认 defer 相机的合成回写（H7）归 S5；CompareTransmission 官方示例逐项人工复核、是否单独建 gltfPbr e2e / 基线由用户拍板。

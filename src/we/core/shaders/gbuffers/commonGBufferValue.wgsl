@@ -23,6 +23,9 @@
     //光影的通用初始化数据
     var acceptShadow:u32 = 1;
     var shadowKind:u32 = 0;
+    //S5-1：acceptShadow/shadowKind 合并后的单字节（bit7=acceptShadow, bit6..4=shadowKind）
+    var shadow:u32 = 128u;
+    var lobeFlags:u32 = 0u;
     var acceptlight:u32 = 1;
     var materialKind:u32 = 0;
     var defer_4xU8InF16:u32 = 0;

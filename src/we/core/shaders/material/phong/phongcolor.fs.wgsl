@@ -93,8 +93,8 @@ struct st_bulin_phong {
     shadowKind = 0;
     acceptlight = 1;
     materialKind = 2;
-    //延迟渲染的GBuffer输出,8位. 每个位分别表示;接受阴影、阴影、其他、材质类型
-    defer_4xU8InF16=encodeLightAndShadowFromU8x4ToU8bit(acceptShadow,shadowKind,acceptlight,materialKind);   //光源与阴影代码
+    //S5-1：合并为 shadow 单字节写入 pbr.b 低 8 位
+    shadow=encodeShadowToU8bit(acceptShadow,shadowKind);   //光源与阴影代码
     albedo=inSpecularColor;
     ao=shininess;
     RMAO=vec3f(roughness,metallic,ao);   

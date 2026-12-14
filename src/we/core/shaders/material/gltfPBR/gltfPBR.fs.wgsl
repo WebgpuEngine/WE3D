@@ -940,7 +940,8 @@ fn gltfPbrLight(
     acceptlight = 1;
     // RFC-03 C4：unlit 在 defer 路径写 materialKind=0，全屏光照阶段直接输出颜色。
     materialKind = select(1u, 0u, pbr.shadingModel == 1u);
-    defer_4xU8InF16 = encodeLightAndShadowFromU8x4ToU8bit(acceptShadow, shadowKind, acceptlight, materialKind);
+    //S5-1：合并为 shadow 单字节写入 pbr.b 低 8 位
+    shadow = encodeShadowToU8bit(acceptShadow, shadowKind);
     RMAO = vec3f(roughness, metallic, ao);
 
     // The material's positive thickness factor defines the boundary, including zero-thickness texels.

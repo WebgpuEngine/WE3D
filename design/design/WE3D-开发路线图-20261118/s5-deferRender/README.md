@@ -1,15 +1,17 @@
-# S5 · deferRender 兼容补齐（P1，2026-12-07 二次重排）
+# S5 · deferRender 兼容补齐（P1，2026-12-14 工作方案定稿）
 
-> **状态**：草案已登记；本阶段从原 S3 后移，定位由“主实现路径”改为「与已验证 forward / forward+ 等价的兼容路径」。
+> **状态**：工作方案已定稿、六项方向裁决已于 2026-12-14 由用户逐项拍板冻结（见 [S5 工作方案](./S5-工作方案.md) §2），可按 §3 分步开工。本阶段从原 S3 后移，定位由“主实现路径”改为「与已验证 forward / forward+ 等价的兼容路径」。
 > **阶段口径**：`22f984f` 曾把 defer 提前为 S3，现已被 2026-12-07 二次调整取代；阶段顺序以 `../README.md` 为准。
-> **目标**：让已有 defer 全屏光照 pass 消费 IBL 与 gltfPbr，但不再承担定义 lobe 语义的职责。
-> **上位依据**：`../README.md` 阶段表、`../WE3D-下一步开发方向分析与建议-20261118.md` §六 S5 行、`../gbuffer/README.md`。
+> **目标**：让已有 defer 全屏光照 pass 消费 IBL 与 gltfPbr，但不再承担定义 lobe 语义的职责；transmission / volume 继续走 S4 透明链。
+> **上位依据**：`../README.md` 阶段表、`../WE3D-下一步开发方向分析与建议-20261118.md` §六 S5 行、`../gbuffer/README.md`、`../s4-transparent/README.md`。
 
 ---
 
-## 本阶段草案
+## 本阶段文档
 
-- [S5 草案 · deferRender 聚合 gltfPbr lobe](./S5-草案-deferRender-gltfPbr-lobe聚合.md)：方向指引；具体槽位 / 精度 / 实施步骤以后续 S5 工作方案为准。
+- [S5 工作方案](./S5-工作方案.md)：现状缺口、方向裁决（D1–D6）、分步实施（数字步骤 1–6）、门禁与交付物；**实施入口**。
+- [S5 步骤 1 · shadow 合并（后补方案）](./S5-步骤1-shadow合并.md)：已落地；位契约、逐文件改动、CPU 端为何不改、验证记录。
+- [S5 草案 · deferRender 聚合 gltfPbr lobe](./S5-草案-deferRender-gltfPbr-lobe聚合.md)：方向指引；具体槽位 / 精度以 GBuffer 方案与 S5 工作方案为准。
 
 ## 前置顺序（必须先做）
 
@@ -19,7 +21,7 @@
 4. **S5**：才回补 defer，使 defer 与 S2/S3 语义等价。
 
 - GBuffer / lobe 参数方案是 **defer 兼容投影**，见 `../gbuffer/README.md`；其字段清单与方向选型（首选 `storage buffer + materialID`，回退为 GBuffer 全量透传）在 S5 开工前冻结即可，不再阻塞 S3/S4。
-- 实现顺序按 GBuffer 方案 §7：A（shadow 合并）→ B（通道 / 参数表）→ C（几何 pass 写 lobe）→ D（defer 接 group3(IBL) + lobe BRDF）→ E（三模式回归）。
+- 实现顺序按 [S5 工作方案](./S5-工作方案.md) §3 的数字步骤 1→2→3→4→5→6：1 shadow 合并 → 2 非默认相机 defer 回写（原 H7）→ 3 B+ 资源 / 参数表 / 通道 → 4 几何 pass 写 lobe → 5 defer 接 group3(IBL) + lobe BRDF → 6 三模式回归。
 
 ## 现状与改造清单
 

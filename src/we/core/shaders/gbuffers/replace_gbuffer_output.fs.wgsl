@@ -14,8 +14,8 @@
 
     let r_m_ao_materialkind=encode_vec3f_and_u8_to_u32(vec3f(roughness, metallic, ao), materialKind);
     let albedo_acceptlight=encode_vec3f_and_u8_to_u32(albedo, acceptlight);
-    let emissive_acceptshadow=encode_vec3f_and_u8_to_u32(emissiveRGB, acceptShadow);
-    let emissiveintensity_shadowkind=encode_vec3f_and_u8_to_u32(emissiveIntensity, shadowKind);
-    output.pbr = vec4u(r_m_ao_materialkind,albedo_acceptlight,emissive_acceptshadow,emissiveintensity_shadowkind);
+    let emissive_shadow=encode_vec3f_and_u8_to_u32(emissiveRGB, shadow);
+    let emissiveintensity_lobeflags=encode_vec3f_and_u8_to_u32(emissiveIntensity, lobeFlags);
+    output.pbr = vec4u(r_m_ao_materialkind,albedo_acceptlight,emissive_shadow,emissiveintensity_lobeflags);
 
 //end :part_replace.st_gbuffer.output.fs.wgsl

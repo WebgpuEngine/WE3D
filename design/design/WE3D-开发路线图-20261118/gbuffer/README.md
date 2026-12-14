@@ -84,7 +84,7 @@
 | `clearcoat` | **必须** | `ccFactor`、`ccRoughness`、`ccNormal`（独立第二张法线贴图结果）；`ccF0` 复用 `iorF0` |
 | `sheen` | **必须** | `sheenColor`(vec3)、`sheenRoughness`、`sheenFlags`；法线复用 GBuffer `normal` |
 | `transmission` | **本体不进** | 仅 `applyTransmission=true`（blend/transmission）生效；factor / tex / eta / 背景采样全在透明方案 |
-| `volume` | **待裁决** | 当前 `gltfPBR.fs.wgsl:400` 把 `volumeAtten` 无条件乘 `direct`，forward 不透明也生效（规范偏离）。① 修为透射附属 → 不进；② 保持行为 → 透传 3 参数 |
+| `volume` | **不进 GBuffer（S4 已裁定）** | S4 收口按 P-08 实现裁定「透射附属、不进 GBuffer」：厚度图线性 G + UV 变换，沿出射 ray 施加 Beer–Lambert，不透明 direct 不再消费体积吸收；defer 不聚合该项 |
 | `featureMask` | **必须** | 方案 A 逐像素透传低 32 位；方案 B 由 `materialID` 查表获得（bit19–26 覆盖 8 项，unlit bit18） |
 | `gltfPbrIblIntensity` | **必须** | 现借 `pbr.transmission.z` 槽，影响所有 lobe IBL；建议独立槽 |
 
@@ -266,13 +266,15 @@ final = emissive * (1 - clearcoatFactor * clearcoatFresnel) + final
 
 ## 7. 实施顺序与门禁（S5）
 
+> 下表是 §7 的五步骨架；S5 落地的六步顺序（含并入的非默认相机回写）以 [`../s5-deferRender/S5-工作方案.md`](../s5-deferRender/S5-工作方案.md) §3 为准。
+
 | 步 | 内容 | 退出判据 |
 | --- | --- | --- |
-| A | shadow 合并（§3）：4 shader + 3 材质 fs + 契约单测 | 像素零变化，可独立提交 |
-| B | 方案 A：新增 `lobe0/lobe1` target + 36→68B limit；方案 B：建 `id → materialId` 映射 + material storage buffer + 最小 `lobePixel` 通道 | 按选定方向完成资源与 RPD/targets 派生 |
-| C | 几何 pass 写 lobe（§5.3） | forward 零漂移 |
-| D | defer 全屏 pass 接 group3(IBL) + lobe BRDF + sheen IBL | lobe parity 通过 |
-| E | 三模式回归（forward / defer / MSAA）+ 局部 GPU 基线 + `npm run ci` | 全绿；既有基线零改动 |
+| 1 | shadow 合并（§3）：4 shader + 3 材质 fs + 契约单测 | 像素零变化，可独立提交 |
+| 2 | 方案 A：新增 `lobe0/lobe1` target + 36→68B limit；方案 B：建 `id → materialId` 映射 + material storage buffer + 最小 `lobePixel` 通道 | 按选定方向完成资源与 RPD/targets 派生 |
+| 3 | 几何 pass 写 lobe（§5.3） | forward 零漂移 |
+| 4 | defer 全屏 pass 接 group3(IBL) + lobe BRDF + sheen IBL | lobe parity 通过 |
+| 5 | 三模式回归（forward / defer / MSAA）+ 局部 GPU 基线 + `npm run ci` | 全绿；既有基线零改动 |
 
 - 任何 `src/we` 改动提交前 `npm run ci`（含 e2e）；渲染结果变更按 `AGENTS.md` §三.3 **只对受影响用例局部出 GPU 基线**。
 - gltfPbr 新 e2e 用例与 GPU 基线须先经用户人工复核 `examples/gltfPbr/`（`AGENTS.md` §三.5）。
@@ -287,14 +289,14 @@ final = emissive * (1 - clearcoatFactor * clearcoatFresnel) + final
 | --- | --- | --- | --- | --- |
 | D-01 | deferRender 未纳入 gltfPbr 设计 | 阻断 | S5 defer 兼容补齐 + S2 契约预留 | ✅ 阶段已定 |
 | D-04 | `pbr` GBuffer 容量口径错误（实为 128bit 全满） | 阻断 | 逐位复核 + 容量核算 + 选项 A/B/C/D | ✅ 已复核 |
-| D-05 | `acceptShadow` / `shadowKind` 各占 8bit 且零消费 | 中 | 合并为 1 字节 `shadow` | ✅ 设计定稿 |
+| D-05 | `acceptShadow` / `shadowKind` 各占 8bit 且零消费 | 中 | 合并为 1 字节 `shadow`（bit7=acceptShadow, bit6..4=shadowKind），`pbr.a` 低位改 `lobeFlags` | ✅ S5-1 已落地（像素零漂移，CI 全绿） |
 | D-06 | `featureMask` defer 全屏不可读 | 阻断 | 方案 A 逐像素透传低 32 位；方案 B 按 `materialID` 查表 | ✅ 契约已定 |
 | D-07 | `gltfPbrIblIntensity` 借 `pbr.transmission.z` 槽 | 中 | 登记公共量，建议独立槽 | ⬜ 待裁决 |
-| D-08 | `volumeAtten` 无条件乘 `direct` | 中 | 裁决为透射附属或透传 3 参数 | ⬜ 待用户裁决 |
+| D-08 | `volumeAtten` 无条件乘 `direct` | 中 | 裁决为透射附属或透传 3 参数 | ✅ S4 已裁定透射附属、不进 GBuffer（P-08 §6） |
 | D-09 | iridescence / volume 厚度纹理链缺失 | 中 | 登记缺口，补齐后重登记透传项 | ⬜ S4/S8（原 S6，2026-12-10 三次重排后移） |
 | D-10 | lobe 参数复用关系未系统化 | 低 | 共享 / 派生 / 独立对照（§2.3） | ✅ 已补 |
 | D-11 | WebGPU 预算未前置 | 中 | 写清 32→128B 与 68B / 6 attachments | ✅ 已补；待实测 |
-| D-14 | GBuffer 编解码零回归保护 | 中 | 新增契约单测 | ⬜ S5 补 |
+| D-14 | GBuffer 编解码零回归保护 | 中 | 新增契约单测 | ✅ S5-1 已补（`gbufferEncoding.browser.test.ts`：真实 GPU 往返 / 默认 0x80 / 饱和 / 三材质 fs 与输出解包一致性） |
 | D-15 | forward / defer shader 分裂 | 阻断 | S5 对齐 forward/forward+ | ⬜ S5 |
 | D-18 | P-01/02/03 无契约回填 | 中 | 三个 plan 补「契约预留回填」小节 | ✅ 已补 |
 
@@ -302,14 +304,18 @@ final = emissive * (1 - clearcoatFactor * clearcoatFresnel) + final
 
 ---
 
-## 9. 待裁决
+## 9. 裁决结论（2026-12-14 用户逐项拍板，已冻结）
 
-1. **确认主方向**：S5 是否采用 §4.3 的 B+（storage buffer + materialID 管常量，最小 `lobePixel` 管派生量）；当前用户倾向“是”。
-2. `volume` 规范裁决（透射附属 → 不进 / 保持当前 direct 衰减 → 进材质表）。
-3. 方案 A 回退时才需实测 `adapter.limits.maxColorAttachmentBytesPerSample` 是否 ≥68B；方案 B 主路径无此阻塞。
-4. 方案 A 下 `iorF0` / `iridescence.thickness` / `rotation` 用 8bit 归一化还是 f16；方案 B 下材质常量默认 f32。
-5. 方案 A 下方向量 octahedral 精度是否够；方案 B 下 `lobePixel` 的格式 / 槽位待定。
-6. `gltfPbrIblIntensity` 是否从 `pbr.transmission.z` 借槽改为材质表独立字段（方案 B）或独立 GBuffer 槽（方案 A）。
+> 六项均经用户「分析 + 说明 + 逐个选择」拍板，全部采纳推荐值；拍板结果与理由见 [`../s5-deferRender/S5-工作方案.md`](../s5-deferRender/S5-工作方案.md) §2（D1–D6）。下表记录结论，历史议题仅作追溯。
+
+1. **主方向 = B+** ✅：`storage buffer + materialID` 管 per-material 常量 + 最小 `lobePixel` 管 per-pixel 派生量（§4.3）；A3 仅作不可解障碍时的回退。
+2. **`volume` = 透射附属、不进 GBuffer** ✅：S4 收口已按 P-08 裁定，见 §2.2 / D-08；defer 不聚合。
+3. 方案 A 回退时才需实测 `adapter.limits.maxColorAttachmentBytesPerSample` 是否 ≥68B；B+ 主路径无此阻塞。
+4. B+ 下材质常量默认 **f32**（含 `iorF0` / `iridescence.thickness` / `rotation`），不受 8bit/f16 量化限制。
+5. **`lobePixel0` = 1×`rgba32uint`** ✅：16 个固定 8bit 槽，满配再加 `lobePixel1`（同格式），方向量 octahedral；未启用写默认值。
+6. **`gltfPbrIblIntensity` = material storage buffer 独立 f32 字段** ✅：不再借 `pbr.transmission.z` 槽。
+7. **`id → materialId` 映射键 = `materialInstanceId`** ✅：由 draw 元数据 / CPU 表提供，支持 per-object override，不在 shader 猜。
+8. **parity 口径 = 沿用 S3-5** ✅：HDR 探针逐通道 `≤ max(0.002, 0.005 × abs(S2))`，ID / pass 数 / 资源身份精确断言。
 
 ---
 

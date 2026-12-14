@@ -14,7 +14,7 @@
 | `s1/` | 设计冻结（P0）— PBR v2 + 光照架构 RFC + 官方资料库规划 | 🔵 工作方案已定稿（见 `s1/S1-工作方案.md`、`s1/local-reference-library.md`） |
 | `s2/` | 材质主线 A / **forward 完整性**（P1）— GltfPBR + 扩展批 A/B + 全 lobe 公式与基线 | 🔵 方案定稿 + Q1–Q6 已拍板；本阶段是后续所有渲染路径的语义基准 |
 | `s3-clustered-forward/` | **S3 Clustered Forward 主线**（P1）— 继承 S2 forward，替换光源访问为 cluster light list | 🔵 方向草案已登记（见 `s3-clustered-forward/README.md`） |
-| `s4-transparent/` | **S4 透明独立补齐**（P1）— 三路径 / copy / snapshot / transmission / volume | 🔵 方向草案已登记（见 `s4-transparent/README.md`） |
+| `s4-transparent/` | **S4 透明独立补齐**（P1）— 三路径 / copy / snapshot / transmission / volume | ✅ 已收口（2026-12-14；能力由 S2 T1/T2+P-06/07/08 与 S3-5 落地，见 `s4-transparent/README.md`） |
 | `s5-deferRender/` | **S5 deferRender 兼容补齐**（P1，后移）— 与 forward / forward+ parity | 🔵 草案已登记（见 `s5-deferRender/README.md`） |
 | `s6-gltfpbr-material-perf/` | **S6 gltfPbr material 性能调优**（P1）— 变体 / uniform / 采样 / 分支收敛 | 🆕 方向草案已登记（见 `s6-gltfpbr-material-perf/README.md`） |
 | `s7-render-order/` | **S7 渲染竖向优化（不透明）**（P1）— BVH 裁剪 + 距离顺序提交 | 🆕 方向草案已登记（见 `s7-render-order/README.md`） |
