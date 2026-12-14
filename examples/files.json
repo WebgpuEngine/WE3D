@@ -481,6 +481,9 @@
     "clusteredForward/empty_scene",
     "clusteredForward/toji_sponza"
   ],
+  "deferRender": [
+    "deferRender/defer_transmission_cameras"
+  ],
   "gltfPbr": [
     "gltfPbr/LittlestTokyo_glb",
     "gltfPbr/fox_gltfPbr",

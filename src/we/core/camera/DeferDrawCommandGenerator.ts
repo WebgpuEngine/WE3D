@@ -251,16 +251,16 @@ export class DeferDrawCommandGenerator {
             label: 'DeferRender: ' + UUID,
         };
         this.dcArray[UUID].push(new BaseDrawCommand(valuesDC));
-        if (UUID === this.parent.defaultCamera.UUID) {
-            const color = this.parent.getGBufferTextureByUUID(UUID, E_GBufferNames.color);
-            const copyToColorTexture = new CopyCommandT2T({
-                A: this.parent.GBufferManager.GBuffer[UUID].finalRender.color,
-                B: color,
-                size: { width: color.width, height: color.height },
-                device: this.device,
-            });
-            this.dcArray[UUID].push(copyToColorTexture);
-        }
+        // S5-2：每台启用 defer 的相机都把合成结果回写到自身 gbuffers.color，
+        // 满足 S4 H7：transparent 开始时 gbuffers.color 已是本相机的不透明结果。
+        const color = this.parent.getGBufferTextureByUUID(UUID, E_GBufferNames.color);
+        const copyToColorTexture = new CopyCommandT2T({
+            A: this.parent.GBufferManager.GBuffer[UUID].finalRender.color,
+            B: color,
+            size: { width: color.width, height: color.height },
+            device: this.device,
+        });
+        this.dcArray[UUID].push(copyToColorTexture);
     }
 
     createShaderModule() {
