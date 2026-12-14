@@ -152,16 +152,14 @@ export class Scene {
     webGPUFeaturesSupported: GPUFeatureName[] = [];
     /**webgpu的限制配置
      * https://gpuweb.github.io/gpuweb/#gpusupportedlimits
-     * 1、maxColorAttachmentBytesPerSample: 每个样本的颜色附件字节上限，规范默认 32。
-     *    按当前实际最大用量申请 36 B，来自 forward/defer GBuffer pass 的 4 个 color attachments：
-     *      color rgba16float(8) + id r32uint(4) + normal rgba16float(8) + pbr rgba32uint(16) = 36。
-     *    其余 pass 更小：MSAAinfo = 28，MSAA / blend / toneMapping / resolve = 8（MSAA 为每样本）。
-     *    depth 属于 depthStencil，不计入本限制。
-     *    GBuffer 格式或附件数量变更时必须同步更新此值，并回归 forward / defer / MSAA 三种模式。
+     * 1、maxColorAttachmentBytesPerSample: 每样本颜色附件字节上限，规范默认 32。
+     *    按最大用量申请 52 B：forward/defer 的 color(8)+id(4)+normal(8)+pbr(16)+lobePixel0(16)；
+     *    MSAAinfo=44，其余 pass=8；depth 不计入。格式/附件数变更须同步此值并回归三模式。
+     *    S5-3：新增 lobePixel0（36 → 52），adapter 上限校验见 init()。
      * 2、有初始化参数可用申请限制，todo；
      */
     webGPULimits: Record<string, number> = {
-        maxColorAttachmentBytesPerSample: 36,
+        maxColorAttachmentBytesPerSample: 52,
     };
     /**
      * depth: 配套finalTarget的深度纹理， 为了在DC中的RAW模式中可以使用深度而设置的
@@ -733,6 +731,7 @@ export class Scene {
     }
 
     load(_config: IJ_Scene) {}
+
     ////////////////////////////////////////////////////////////////////////////////////////////
     // update event
 

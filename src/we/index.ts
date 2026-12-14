@@ -393,3 +393,25 @@ export { RootManager } from './core/scene/rootManager';
 export { Texture3D } from './core/texture/texture3D';
 export { GltfDataAtTransform } from './model/gltf/gltfTransformLoaders';
 export { MD5 } from './reExport/md5';
+
+// --- S5-3 · defer B+ 资源与 RPD 自检 ---
+export { E_GBufferNames } from './core/gbuffers/base';
+export type {
+    I_DeferResourceDiagnostics,
+    I_DeferMaterialParams,
+    I_DeferMaterialLookup,
+    I_LobePixelSlotBudget,
+    IV_DeferMaterialTable,
+} from './core/gbuffers/deferMaterialTable';
+export {
+    DeferMaterialTableManager,
+    computeDeferLobePixelSlots,
+    ST_materialParam_Size,
+    V_materialParamCapacity,
+    V_lobePixel0SlotCapacity,
+    V_lobePixelBudgetCombos,
+} from './core/gbuffers/deferMaterialTable';
+export {
+    getDeferResourceDiagnostics,
+    getDeferMaterialTable,
+} from './core/scene/sceneDeferDiagnostics';

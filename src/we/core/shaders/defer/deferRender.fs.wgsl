@@ -4,6 +4,8 @@
 #includeFile "graphic/bindgroup3/bindgroup.wgsl"
 // #includeFile "graphic/ibl/struct_ibl.wgsl"
 #includeFile "graphic/ibl/ibl_fn.wgsl"
+// S5-3：B+ per-material 参数表声明（group2）；本步只声明不消费，像素零变化。
+#includeFile "defer/deferMaterialParams.wgsl"
 
 struct st_camera_invertvp_position {
     position:vec3f,
@@ -14,7 +16,9 @@ struct st_camera_invertvp_position {
 @group(1) @binding(0) var u_colorTexture: texture_2d<f32>;
 // @group(1) @binding(1) var u_idTexture: texture_2d<f32>;
 @group(1) @binding(1) var u_normalTexture: texture_2d<f32>;
-// @group(1) @binding(2) var u_RMAOTexture: texture_2d<f32>;
+// S5-3：恢复 id 读取，供 entityID → materialId 查表（本步只取数不参与光照）。
+@group(1) @binding(2) var u_idTexture: texture_2d<u32>;
+// @group(1) @binding(3) var u_RMAOTexture: texture_2d<f32>;
 // @group(1) @binding(3) var u_worldPositionTexture: texture_2d<f32>;
 // @group(1) @binding(4) var u_albedoTexture: texture_2d<f32>;
 // @group(1) @binding(5) var u_emissiveIntensityTexture: texture_2d<f32>;
@@ -51,6 +55,10 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
 @fragment fn fs( @builtin(position) pos : vec4f) ->  @location(0) vec4f {
     init_system_fs();   
     let uv =vec2i(floor(pos.xy));
+    // S5-3：取 entityID → materialId 的查表链路（本步不参与光照，像素零变化）。
+    // 变量以 _ 开头仅用于触发取数，编译器可静态消除；真实消费在 S5-4/5。
+    let _entityID = textureLoad(u_idTexture, uv, 0).r;
+    let _materialId = u_entityMaterialId[_entityID];
     let pbr_data=textureLoad(u_pbr_texture,uv,0);   
     let pbr_r:vec4u = decode_u32_to_u8x4(pbr_data.r);
     let pbr_g:vec4u = decode_u32_to_u8x4(pbr_data.g);

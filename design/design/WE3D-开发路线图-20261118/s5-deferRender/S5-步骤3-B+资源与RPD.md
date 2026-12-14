@@ -1,6 +1,6 @@
 # S5 步骤 3 · B+ 资源与 RPD（执行方案）
 
-> **状态**：方案定稿（2026-12-14），待实施。本文是 [S5 工作方案](./S5-工作方案.md) §3 数字步骤 3 的可执行细化。
+> **状态**：**实施已完成**（2026-12-14）：代码 + 单测 + browser test + console 自检示例全部落地，`npm run ci` 全绿（295 单测 / 127 browser / 116 GPU e2e），既有基线零改动。本文是 [S5 工作方案](./S5-工作方案.md) §3 数字步骤 3 的可执行细化 + 落地记录。
 > **定位**：承上（步骤 1 已腾出 `pbr.a` 低字节作 `lobeFlags`、步骤 2 已补齐非默认相机回写）启下（步骤 4 几何 pass 写 lobe 派生量、步骤 5 defer 全屏消费 IBL + lobe BRDF）。本步只建资源、映射、binding / layout 与预算门禁，**不产生像素变化、不新建 GPU 基线**。
 > **依据**：[S5 工作方案](./S5-工作方案.md) §2（D1/D3/D4/D5）、§3 步骤 3；[GBuffer 方案](../gbuffer/README.md) §4.3 / §5.2 / §5.3 / §7；[lobePixel 扩展](../gbuffer/关于lobePixel的扩展理解.md) §4–§6；[TS 命名约定](../../../naming/ts-naming-convention.md)；[WGSL 编写契约](../../../shaders/wgsl-authoring-guide.md)。
 > **前置阅读**：`design/shaders/shader-register-mechanism.md`、`design/shaders/wgsl-authoring-guide.md`（本步涉及 `src/we/core/shaders/**` 的结构体与绑定声明，编码前必读）。
@@ -122,7 +122,7 @@
 - 纯函数 `computeDeferLobePixelSlots(featureMaskLow, featureMaskHigh): number`，按 [lobePixel 扩展](../gbuffer/关于lobePixel的扩展理解.md) §4.1：
   specular 4 / clearcoat 4 / sheen 4 / anisotropy lite 2（frame 4–5）/ iridescence 纹理 2；transmission / volume 计 0（不进 GBuffer）。
 - 门禁：本步只分配 `lobePixel0`（16 槽）。`slots ≤ 16` 通过；`slots > 16` → 返回 `{ ok:false, needLobePixel1:true }` 并使数据契约测试失败（提示满配需第二张 target，按 D3「满配才加 `lobePixel1`」另开变更）。
-- 覆盖组合（单测枚举）：base only 0、clearcoat 4、sheen 4、specular+ior 4、cc+sheen 8、spec+cc+sheen 12、aniso+cc+sheen 14–15、spec+iri+aniso+cc+sheen 18–21（应触发超预算）。
+- 覆盖组合（单测枚举，落地值）：base 0、clearcoat 4、sheen 4、specular+ior 4（ior 为 per-material 常量不占逐像素槽）、cc+sheen 8、spec+cc+sheen 12、aniso+cc+sheen 13、满配 19（应触发超预算）。
 
 ### 3.5 WGSL 硬性流程定位
 
@@ -148,7 +148,7 @@
 
 **文件**：`examples/deferRender/s5_step3_resource_probe.html` / `.ts`，入口追加到 `examples/deferRender/index.html`（参照 `defer_transmission_cameras` 模板）；从 `@we3d` 导入。打开页面（只渲染一帧小画布），**全部验证结果打印在浏览器 DevTools console**，不写 DOM、不截图、不生成基线。
 
-#### 4.2.1 示例测试哪些功能（11 项，逐项可对照方案条款）
+#### 4.2.1 示例测试哪些功能（12 项，逐项可对照方案条款）
 
 示例只测 **S5-3 新增的资源 / 数据契约**（不测 lobe 光照结果、不测像素画面——那是步骤 4/5/6 和 e2e 的事）。每项都对应上文一条实施契约：
 
@@ -161,14 +161,15 @@
 | 05 | `lobePixel0 默认值为 0` | 几何 pass 对未启用 lobe 写**默认值 0**（退化路径，像素零变化的前提） | GPU 读回 `lobePixel0` 后非 0 的 u32 字数 `=== 0` | §3.1.4–5；`replace_*_gbuffer_output.fs.wgsl` |
 | 06 | `material storage buffer` | material 参数 storage buffer 的**结构布局与容量**：stride 96B、buffer 字节数 = 容量 × stride、已注册材质 | `stride === 96 && bufferBytes === capacity*96 && registered >= 1` | §3.2.1 |
 | 07 | `material mapping/version` | `entityID → materialInstanceId → materialId` **查表可用**，且 `updateMaterial` 后 **version 自增**（换代失效 bindGroup 的依据） | `lookupOk === true && versionAfterUpdate > version` | §3.2.2；D5 |
-| 08 | `defer bindings/layout` | defer 全屏 pass 的**资源接线**：id=binding2、lobePixel=binding9、material storage=group2、IBL=group3 布局就位 | `groupCount>=3 && idBinding===2 && lobePixelBinding===9 && materialStorageGroup===2`（IBL 就绪时 groupCount===4） | §3.3；`DeferDrawCommandGenerator.ts:70-207` |
-| 09 | `slot budget` | **lobePixel 槽位预算门禁**：常见组合 ≤16 槽通过、满配被正确标记为超预算（需 `lobePixel1`） | 每个组合 `slots <= 16` 或 `overBudget === true`，且满配项确实 `overBudget` | §3.4；lobePixel 扩展 §4 |
-| 10 | `lobePixel0 换代重建` | GBuffer **换代 / resize** 后 `lobePixel0` 随新 RPD 重建（旧资源已 destroy） | `reInitGBuffer` 后诊断对象非空且 format 仍为 `rgba32uint` | §3.1.2；`GBuffers.ts:505-525` |
-| 11 | `无 GPU validation error` | 以上全流程（建纹理 / pipeline / bindGroup / 渲染 / 换代）**无 WebGPU 校验错误** | `popErrorScope() === null` | §4.3；browser test 同判据 |
+| 08 | `gpu material id (map 读回)` | **通过 `copyBufferToBuffer` + `mapAsync` 读回 GPUBuffer**：`entityID=0 → materialId`（非零哨兵之后首个槽）与该槽 `featureMaskLow`（非零标记 `0x5a3d5a3d`），与 CPU 侧 probe 期望逐项比对——真正验证数据写进了 GPUBuffer，而非只读 CPU 映射 | `gpuReadback.matchesCPU === true` 且 `materialId > 0` 且 `featureMaskLow !== 0` | §3.2.2 / §4.2.2；`deferMaterialTable.ts:readbackProbe()` |
+| 09 | `defer bindings/layout` | defer 全屏 pass 的**资源接线**：id=binding2、lobePixel=binding9、material storage=group2、IBL=group3 布局就位 | `groupCount>=3 && idBinding===2 && lobePixelBinding===9 && materialStorageGroup===2`（IBL 就绪时 groupCount===4） | §3.3；`DeferDrawCommandGenerator.ts:70-207` |
+| 10 | `slot budget` | **lobePixel 槽位预算门禁**：常见组合 ≤16 槽通过、满配被正确标记为超预算（需 `lobePixel1`） | 每个组合 `slots <= 16` 或 `overBudget === true`，且满配项确实 `overBudget` | §3.4；lobePixel 扩展 §4 |
+| 11 | `lobePixel0 换代重建` | GBuffer **换代 / resize** 后 `lobePixel0` 随新 RPD 重建（旧资源已 destroy） | `onResize()` 后诊断对象非空且 format 仍为 `rgba32uint` | §3.1.2；`GBuffers.ts:505-525` |
+| 12 | `无 GPU validation error` | 以上全流程（建纹理 / pipeline / bindGroup / 渲染 / map 读回 / 换代）**无 WebGPU 校验错误** | `popErrorScope() === null` | §4.3；browser test 同判据 |
 
-> 覆盖映射：01–05/10 = §3.1 GBuffer/RPD；06–07 = §3.2 映射与 storage buffer；08 = §3.3 binding/layout；09 = §3.4 预算门禁；11 = 全局资源合法性。**不覆盖**：lobe 数学与 parity（步骤 5/6）、像素画面（e2e 基线）。
+> 覆盖映射：01–05/11 = §3.1 GBuffer/RPD；06–08 = §3.2 映射与 storage buffer（08 为 GPU map 读回实证）；09 = §3.3 binding/layout；10 = §3.4 预算门禁；12 = 全局资源合法性。**不覆盖**：lobe 数学与 parity（步骤 5/6）、像素画面（e2e 基线）。
 
-为避免深层相对导入，本步新增一个最小公共诊断面 `scene.getDeferResourceDiagnostics()`（返回纯对象，见下；其中 `lookupOk` / `versionAfterUpdate` 由诊断方法做一次只读查表 + 一次 no-op update 探测得到，不改场景状态），按 [公共 API 约定](../../../../AGENTS.md) 加入 `src/we/index.ts` barrel 并刷新 `check:exports` 基线：
+为避免深层相对导入，本步新增一个最小公共诊断面 `getDeferResourceDiagnostics(scene)`（独立函数，返回纯对象；其中 `lookupOk` / `versionAfterUpdate` 由诊断函数做一次只读查表 + 一次 no-op update 探测得到，不改场景状态），按 [公共 API 约定](../../../../AGENTS.md) 加入 `src/we/index.ts` barrel 并刷新 `check:exports` 基线。实现落在 `src/we/core/scene/sceneDeferDiagnostics.ts`，不放在 `scene.ts`（原文件恰好 1000 行，放进去会触发 >1000 行的质量门禁）。参数表由该模块内的 `WeakMap<Scene, DeferMaterialTableManager>` 按 scene 惰性持有：
 
 ```
 I_DeferResourceDiagnostics {
@@ -194,122 +195,65 @@ I_DeferResourceDiagnostics {
 
 - 每条检查输出**一行**：`[S5-3] PASS|FAIL <检查名> — <实际观测值>`，`detail` 为实际值而非期望值，便于对照；失败时 detail 写成 `期望 X / 实际 Y`。
 - 最后固定一行汇总：`[S5-3] SUMMARY <通过>/<总数> PASS · <失败> FAIL · forward 像素零漂移由 e2e 基线保证`。
-- 检查名带两位编号（01–11），与 §4.2.1 表格一一对应，便于从输出反查测试项。
+- 检查名带两位编号（01–12），与 §4.2.1 表格一一对应，便于从输出反查测试项。
 - 全部走 `console.log`；不使用 `console.table` / DOM `<output>`，避免输出格式漂移。
+- 第 08 项是 **GPU 读回实证**：两个 storage buffer 带 `COPY_SRC`，经 `copyBufferToBuffer` 复制到 `MAP_READ` 暂存 buffer 后 `mapAsync` 读出，证明 material ID 真的写进了 GPUBuffer。
 
-**示例逻辑**（`.ts` 骨架，编号与表格一致）：
+**示例逻辑**（`.ts` 骨架，编号与表格一致；完整文件见 `examples/deferRender/s5_step3_resource_probe.ts`）：
 
 ```ts
-import { initScene, PerspectiveCamera } from '@we3d';
-
-const results: { name: string; ok: boolean }[] = [];
-function check(name: string, ok: boolean, detail = '') {
-    results.push({ name, ok });
-    console.log(`[S5-3] ${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
-}
-
-const canvas = document.querySelector<HTMLCanvasElement>('#render')!;
-const scene = await initScene({
-    initConfig: { canvas: canvas.id, renderMode: 'deferRender', backgroudColor: [0, 0, 0, 1] },
-});
-await scene.add(new PerspectiveCamera({ fov: Math.PI / 3, aspect: 1, near: 0.1, far: 10, position: [0, 0, 3] }));
-scene.device.pushErrorScope('validation');
-try {
-    await scene.onBeforeUpdate();
-    await scene.update();
-    scene.render();
-    await scene.device.queue.onSubmittedWorkDone();
-
-    const d = scene.getDeferResourceDiagnostics();
-    check('01 limits', d.requiredBytesPerSample === 52 && d.adapterBytesPerSample >= 52,
-        `required=${d.requiredBytesPerSample} adapter=${d.adapterBytesPerSample}`);
-    check('02 forward targets/bytes', d.forwardTargets === 5 && d.forwardBytes === 52,
-        `期望 5/52 / 实际 ${d.forwardTargets}/${d.forwardBytes}`);
-    check('03 MSAAinfo targets/bytes', d.msaaInfoTargets === 4 && d.msaaInfoBytes === 44,
-        `期望 4/44 / 实际 ${d.msaaInfoTargets}/${d.msaaInfoBytes}`);
-    check('04 lobePixel0 target', d.lobePixel0?.format === 'rgba32uint'
-        && (d.lobePixel0.width > 0) && (d.lobePixel0.usage & GPUTextureUsage.RENDER_ATTACHMENT) !== 0
-        && (d.lobePixel0.usage & GPUTextureUsage.TEXTURE_BINDING) !== 0
-        && (d.lobePixel0.usage & GPUTextureUsage.COPY_SRC) !== 0,
-        JSON.stringify(d.lobePixel0));
-    check('05 lobePixel0 默认值为 0', d.lobePixel0NonZeroWords === 0,
-        `nonZero=${d.lobePixel0NonZeroWords}`);
-    const m = d.materialTable;
-    check('06 material storage buffer', m.stride === 96 && m.bufferBytes === m.capacity * 96 && m.registered >= 1,
-        `capacity=${m.capacity} stride=${m.stride} bufferBytes=${m.bufferBytes} registered=${m.registered}`);
-    check('07 material mapping/version', m.lookupOk && m.versionAfterUpdate > m.version,
-        `lookupOk=${m.lookupOk} version ${m.version}→${m.versionAfterUpdate}`);
-    const b = d.deferBindings;
-    check('08 defer bindings/layout', b.groupCount >= 3 && b.idBinding === 2
-        && b.lobePixelBinding === 9 && b.materialStorageGroup === 2,
-        `groups=${b.groupCount} id=${b.idBinding} lobePixel=${b.lobePixelBinding} storage=g${b.materialStorageGroup}`);
-    const full = d.slotBudget.find((s) => s.combo === 'full');
-    check('09 slot budget', d.slotBudget.every((s) => s.slots <= 16 || s.overBudget) && !!full?.overBudget,
-        d.slotBudget.map((s) => `${s.combo}:${s.slots}${s.overBudget ? '!' : ''}`).join(' '));
-
-    await scene.cameraManager.GBufferManager.reInitGBuffer(scene.defaultCamera.UUID);
-    const after = scene.getDeferResourceDiagnostics().lobePixel0;
-    check('10 lobePixel0 换代重建', after?.format === 'rgba32uint', JSON.stringify(after));
-} finally {
-    const err = await scene.device.popErrorScope();
-    check('11 无 GPU validation error', err === null, err?.message ?? 'null');
-}
-const failed = results.filter((r) => !r.ok);
-console.log(`[S5-3] SUMMARY ${results.length - failed.length}/${results.length} PASS · ${failed.length} FAIL · forward 像素零漂移由 e2e 基线保证`);
+const d = await getDeferResourceDiagnostics(scene);
+// 01–07 略，见完整文件
+const r = d.materialTable.gpuReadback;
+check('08 gpu material id (map 读回)',
+    !!r && r.matchesCPU && r.entity0MaterialId > 0 && r.entity0FeatureMaskLow !== 0,
+    `entity0: gpu materialId=${r.entity0MaterialId} featureMask=${r.entity0FeatureMaskLow.toString(16)} / cpu materialId=${r.cpuMaterialId} featureMask=${r.cpuFeatureMaskLow.toString(16)}`);
+check('09 defer bindings/layout', /* ... */);
+check('10 slot budget', /* ... */);
+await scene.cameraManager.onResize();
+check('11 lobePixel0 换代重建', /* ... */);
+// finally: check('12 无 GPU validation error', ...)
 ```
 
-#### 4.2.3 console 中显示什么（实现完成后，逐行）
+#### 4.2.3 console 中显示什么（真实 GPU 运行输出，逐行）
 
 ```
-[S5-3] PASS 01 limits — required=52 adapter=128
-[S5-3] PASS 02 forward targets/bytes — 5/52
-[S5-3] PASS 03 MSAAinfo targets/bytes — 4/44
-[S5-3] PASS 04 lobePixel0 target — {"format":"rgba32uint","width":480,"height":360,"usage":8457}
+[S5-3] PASS 01 limits — required=52 adapter=52
+[S5-3] PASS 02 forward targets/bytes — 期望 5/52 / 实际 5/52
+[S5-3] PASS 03 MSAAinfo targets/bytes — 期望 4/44 / 实际 4/44
+[S5-3] PASS 04 lobePixel0 target — {"format":"rgba32uint","width":480,"height":360,"usage":23}
 [S5-3] PASS 05 lobePixel0 默认值为 0 — nonZero=0
-[S5-3] PASS 06 material storage buffer — capacity=256 stride=96 bufferBytes=24576 registered=1
-[S5-3] PASS 07 material mapping/version — lookupOk=true version 1→2
-[S5-3] PASS 08 defer bindings/layout — groups=4 id=2 lobePixel=9 storage=g2
-[S5-3] PASS 09 slot budget — base:0 cc:4 sheen:4 spec+ior:4 cc+sheen:8 spec+cc+sheen:12 aniso+cc+sheen:15 full:21!
-[S5-3] PASS 10 lobePixel0 换代重建 — {"format":"rgba32uint","width":480,"height":360,"usage":...}
-[S5-3] PASS 11 无 GPU validation error — null
-[S5-3] SUMMARY 11/11 PASS · 0 FAIL · forward 像素零漂移由 e2e 基线保证
+[S5-3] PASS 06 material storage buffer — capacity=256 stride=96 bufferBytes=24576 registered=2
+[S5-3] PASS 07 material mapping/version — lookupOk=true version 2→3
+[S5-3] PASS 08 gpu material id (map 读回) — entity0: gpu materialId=1 featureMask=5a3d5a3d / cpu materialId=1 featureMask=5a3d5a3d
+[S5-3] PASS 09 defer bindings/layout — groups=4 id=2 lobePixel=9 storage=g2 ibl=g3
+[S5-3] PASS 10 slot budget — base:0 cc:4 sheen:4 spec+ior:4 cc+sheen:8 spec+cc+sheen:12 aniso+cc+sheen:13 full:19!
+[S5-3] PASS 11 lobePixel0 换代重建 — {"format":"rgba32uint","width":480,"height":360,"usage":23}
+[S5-3] PASS 12 无 GPU validation error — null
+[S5-3] SUMMARY 12/12 PASS · 0 FAIL · forward 像素零漂移由 e2e 基线保证
 ```
 
 每行含义（`!` 表示该项被门禁标记为超预算，属**预期正确行为**）：
 
 | 行 | 显示内容解读 |
 | --- | --- |
-| 01 | 引擎申请 52B/样本，适配器上限 128B → 申请可通过；若 adapter < 52 会 FAIL 并在 detail 显示实际值 |
+| 01 | 引擎申请 52B/样本，本机 adapter 上限 52 → 申请可通过；若 adapter < 52 会 FAIL |
 | 02 | forward/defer GBuffer 现在是 5 个颜色附件、合计 52 字节（color8+id4+normal8+pbr16+lobePixel16） |
 | 03 | MSAAinfo 是 4 个附件、44 字节（无 color） |
 | 04 | `lobePixel0` 纹理真实存在、格式 uint、尺寸 480×360、usage 三位齐全 |
 | 05 | 整张 `lobePixel0` 读回全 0 → 步骤 3 未写派生量、退化路径生效，像素零变化成立 |
-| 06 | material 表 stride=96B，256 槽共 24576B，已注册 1 个材质 |
-| 07 | 查表成功；一次 no-op update 把 version 从 1 推到 2 → 换代失效机制工作 |
-| 08 | defer 管线接线正确：4 个 bind group（IBL 已就绪），id/lobePixel/storage 三个索引符合契约 |
-| 09 | 8 个 lobe 组合的槽位数与门禁结果；常见组合全 ≤16，满配 21 槽被标 `!`（需 `lobePixel1`，本步不提供） |
-| 10 | `reInitGBuffer` 后 `lobePixel0` 以同格式重建 → 换代/resize 不丢资源 |
-| 11 | `popErrorScope()` 返回 null → 全流程无 WebGPU validation error |
-| SUMMARY | 11 项全过；forward 像素零漂移不由本示例断言，交由 e2e 基线（见 §4.4） |
+| 06 | material 表 stride=96B，256 槽共 24576B，注册 2 项（哨兵 + 探针） |
+| 07 | 查表成功；一次 no-op update 把 version 从 2 推到 3 → 换代失效机制工作 |
+| **08** | **map 读回实证**：`entity0 → materialId=1`（非零，区别于未写的 0），该槽 `featureMask=0x5a3d5a3d`（非零标记），GPU 值与 CPU 探针期望完全一致 |
+| 09 | defer 管线接线正确：4 个 bind group（IBL 已就绪），id/lobePixel/storage 三个索引符合契约 |
+| 10 | 8 个 lobe 组合的槽位数与门禁结果；常见组合全 ≤16，满配 19 槽被标 `!`（需 `lobePixel1`） |
+| 11 | `onResize()` 后 `lobePixel0` 以同格式重建 → 换代/resize 不丢资源 |
+| 12 | `popErrorScope()` 返回 null → 全流程（含 map 读回）无 WebGPU validation error |
+| SUMMARY | 12 项全过；forward 像素零漂移不由本示例断言，交由 e2e 基线（见 §4.4） |
 
-**实现前的对照输出**（步骤 3 未落地时打开同一示例，用于证明示例确实在测这些功能）：
+> **第 08 项为什么可信**：`probe()` 先占 0 号槽作哨兵，再让探针 `entityID=0 → materialId=1`，并写入非零 `featureMask=0x5a3d5a3d`。若只读到 GPUBuffer 的默认 0，会得到 `materialId=0 / featureMask=0` 而 FAIL；两项同时匹配 CPU 期望才能 PASS，排除了「缓冲区从未写过」的假阳性。
 
-```
-[S5-3] FAIL 01 limits — required=36 adapter=128
-[S5-3] FAIL 02 forward targets/bytes — 期望 5/52 / 实际 4/36
-[S5-3] FAIL 03 MSAAinfo targets/bytes — 期望 4/44 / 实际 3/28
-[S5-3] FAIL 04 lobePixel0 target — null
-[S5-3] FAIL 05 lobePixel0 默认值为 0 — 无 lobePixel0，跳过读回
-[S5-3] FAIL 06 material storage buffer — capacity=0 stride=0 bufferBytes=0 registered=0
-[S5-3] FAIL 07 material mapping/version — lookupOk=false version 0→0
-[S5-3] FAIL 08 defer bindings/layout — groups=2 id=undefined lobePixel=undefined storage=none
-[S5-3] FAIL 09 slot budget — 无 material table，无法计算
-[S5-3] FAIL 10 lobePixel0 换代重建 — null
-[S5-3] PASS 11 无 GPU validation error — null
-[S5-3] SUMMARY 1/11 PASS · 10 FAIL · forward 像素零漂移由 e2e 基线保证
-```
-
-> 前 → 后对照的意义：10 项 FAIL 恰好是步骤 3 的 10 条新增契约，全部转 PASS 即宣告资源与 RPD 骨架收口；第 11 项在前后都应 PASS，用于排除「示例本身引发 GPU 错误」的假阴性。示例只做资源自检，**不截图、不生成基线**，因此不触发 `AGENTS.md` §三.5 的 gltfPbr 人工复核门槛。
+示例只做资源自检，**不截图、不生成基线**，因此不触发 `AGENTS.md` §三.5 的 gltfPbr 人工复核门槛。
 
 ### 4.3 browser test（GPU 佐证）
 
@@ -338,9 +282,9 @@ console.log(`[S5-3] SUMMARY ${results.length - failed.length}/${results.length} 
 | GBuffer targets | forward 5 目标/52B，MSAAinfo 4 目标/44B；`lobePixel0` format `rgba32uint`、size 随相机、usage 含 RENDER_ATTACHMENT/TEXTURE_BINDING/COPY_SRC |
 | limits | `requiredBytesPerSample = 52` 且 adapter 支持（启动日志确认），无 device 创建失败 |
 | lobePixel0 默认值 | 读回全 0；forward/defer/MSAA 三模式 pipeline 创建与绘制无 validation error |
-| material table | stride 96B；`entityID → materialInstanceId → materialId` 查通；version 随 update 自增；换代重建并 destroy 旧 buffer；bindGroup 按 version 失效 |
+| material table | stride 96B；`entityID → materialInstanceId → materialId` 查通；version 随 update 自增；换代重建并 destroy 旧 buffer；bindGroup 按 version 失效；**map 读回 GPUBuffer 的 materialId / featureMask 与 CPU 期望一致（非零哨兵 + 非零标记）** |
 | defer bindings / layout | id=binding2、lobePixel=binding9、storage=group2、IBL=group3；pipeline layout groups 数符合 `scene.IBL` 就绪状态 |
-| slot 预算 | 常见组合 ≤16 通过；满配 18–21 触发超预算门禁（数据契约测试失败为预期） |
+| slot 预算 | 常见组合 ≤16 通过；满配 19 触发超预算门禁（数据契约测试失败为预期） |
 | console 自检 | §4.2 示例 `SUMMARY` 全 PASS，FAIL=0；实现前 FAIL 项实现后转 PASS |
 | 像素零漂移 | `npm run ci` 全绿；`git diff -- tests/e2e/baseline/` 为空（既有 6 张 deferRender + 全部 forward） |
 | 门禁 | lint / format:check / check:quality / typecheck / test:run / test:browser / check:exports / build:lib 全绿；`examples:generate` 已刷新 |
@@ -365,7 +309,23 @@ console.log(`[S5-3] SUMMARY ${results.length - failed.length}/${results.length} 
 1. 本文（步骤 3 执行方案）；
 2. `src/we/core/gbuffers/base.ts`、`src/we/core/scene/scene.ts`、`src/we/core/shaders/gbuffers/*`、`src/we/core/camera/DeferDrawCommandGenerator.ts`、`src/we/core/shaders/defer/deferRender.fs.wgsl` 的改动；
 3. 新增 `src/we/core/gbuffers/deferMaterialTable.ts`、slot 预算纯函数与 WGSL 声明片段；
-4. `scene.getDeferResourceDiagnostics()` 公共 API + `src/we/index.ts` barrel + `check:exports` 基线刷新；
+4. `getDeferResourceDiagnostics(scene)` / `getDeferMaterialTable(scene)` 公共 API（`sceneDeferDiagnostics.ts`）+ `src/we/index.ts` barrel + `check:exports` 基线刷新；
 5. L1 vitest + L2 `deferResources.browser.test.ts` + L3 console 自检示例（含 `index.html` 入口、`examples:generate`）；
 6. `npm run ci` 全绿记录、`git diff -- tests/e2e/baseline/` 为空的证明；
 7. GBuffer 方案 D-06 / D-11 / D-15 状态回填（本步完成资源与 RPD 骨架，D-15 全量 parity 待步骤 5/6）。
+
+---
+
+## 8. 实施结果（2026-12-14）
+
+| 门禁 / 验证 | 结果 |
+| --- | --- |
+| `npm run lint` / `format:check` / `check:quality` / `typecheck` | 全绿；质量 ratchet 无上升（Scene 拆出诊断模块后维持 ≤1000 行） |
+| `npm run test:run` | 28 文件 / **295 单测通过**（含新增 slot 预算 4 项） |
+| `npm run test:browser` | 16 文件 / **127 GPU browser 测试通过**（含新增 `deferResources.browser.test.ts`）；同步修复 `transmissionBackdrop` fixture 的第 5 输出 |
+| `npm run check:exports` | 通过；新增公共 API 全部入 barrel，无新增游离导出 |
+| `npm run build:lib` | 通过（305 modules，we3d.js 988 kB） |
+| `npm run test:e2e` | **116 项真实 GPU e2e 全过**；`git diff -- tests/e2e/baseline/` 为空 → 像素零漂移成立 |
+| console 自检示例 | `examples/deferRender/s5_step3_resource_probe.html/.ts` 已建并登记 `examples/deferRender/index.html`、`examples/files.json`（88 类 / 383 示例）；真实 GPU 运行输出 **12/12 PASS**，第 08 项以 `map` 读回 GPUBuffer 的 `materialId=1 / featureMask=5a3d5a3d` 与 CPU 期望一致 |
+
+**落地偏差（相对本文前半方案）**：诊断 API 采用独立函数 `getDeferResourceDiagnostics(scene)` 而非 `Scene` 方法（原 `scene.ts` 恰好 1000 行，避免触发巨型文件门禁）；参数表由 `sceneDeferDiagnostics.ts` 的 WeakMap 持有；换代自检用 `cameraManager.onResize()`（GBuffers.reInitGBuffer 需 2 个参数）；槽位落地值为满配 19（ior 不占逐像素槽、aniso frame 按 5 计）；两个 storage buffer 补 `COPY_SRC`，探针先占 0 号哨兵槽使 `entity0 → materialId=1`（非零）并写 `featureMask=0x5a3d5a3d`（非零），从而 `map` 读回可区分「真实写入」与「缓冲区默认 0」。

@@ -6,6 +6,7 @@ import { E_GBufferNames } from '../gbuffers/base';
 import { Scene } from '../scene/scene';
 
 import { E_shaderRegisterAlianName } from '../SHR/include';
+import { getDeferMaterialTable } from '../scene/sceneDeferDiagnostics';
 import { CameraManager } from './cameraManager';
 
 export class DeferDrawCommandGenerator {
@@ -17,6 +18,14 @@ export class DeferDrawCommandGenerator {
     dcArray: {
         [UUID in string]: commmandType[];
     } = {};
+    /**S5-3：最近一次 add() 产生的 binding/layout 事实，供资源自检诊断读取 */
+    lastBindingsInfo = {
+        groupCount: 0,
+        idBinding: -1,
+        lobePixelBinding: -1,
+        materialStorageGroup: -1,
+        iblGroup: -1,
+    };
 
     constructor(input: { scene: Scene; parent: CameraManager }) {
         this.parent = input.parent;
@@ -82,9 +91,16 @@ export class DeferDrawCommandGenerator {
                         .getGBufferTextureByUUID(UUID, E_GBufferNames.normal)
                         .createView(),
                 },
+                // S5-3: id 纹理（原注释保留位 binding 2），供 entityID → materialId 查表。
+                {
+                    binding: 2,
+                    resource: this.parent
+                        .getGBufferTextureByUUID(UUID, E_GBufferNames.id)
+                        .createView(),
+                },
                 // {
-                //     binding: 2,
-                //     resource: this.parent.getGBufferTextureByUUID(UUID, E_GBufferNames.RMAO).createView(),
+                //     binding: 3,
+                //     resource: this.parent.getGBufferTextureByUUID(UUID, E_GBufferNames.worldPosition).createView(),
                 // },
                 // {
                 //     binding: 3,
@@ -115,6 +131,13 @@ export class DeferDrawCommandGenerator {
                     binding: 8,
                     resource: cameraPositionAndinvertVPmatrixGPUBuffer,
                 },
+                // S5-3: lobePixel0 纹理（binding 8 已被相机 uniform 占用，顺延到 9）。
+                {
+                    binding: 9,
+                    resource: this.parent
+                        .getGBufferTextureByUUID(UUID, E_GBufferNames.lobePixel0)
+                        .createView(),
+                },
             ]; //参见deferRender.fs.wgsl
             const uniform1_entryLayout: GPUBindGroupLayoutEntry[] = [
                 {
@@ -133,14 +156,15 @@ export class DeferDrawCommandGenerator {
                     },
                     visibility: GPUShaderStage.FRAGMENT,
                 },
-                // {
-                //     binding: 2,
-                //     texture: {
-                //         sampleType: "unfilterable-float",
-                //         viewDimension: "2d",
-                //     },
-                //     visibility: GPUShaderStage.FRAGMENT,
-                // },
+                // S5-3: id 纹理为 r32uint，sampleType 必须是 uint。
+                {
+                    binding: 2,
+                    texture: {
+                        sampleType: 'uint',
+                        viewDimension: '2d',
+                    },
+                    visibility: GPUShaderStage.FRAGMENT,
+                },
                 // {
                 //     binding: 3,
                 //     texture: {
@@ -188,6 +212,15 @@ export class DeferDrawCommandGenerator {
                     },
                     visibility: GPUShaderStage.FRAGMENT,
                 },
+                // S5-3: lobePixel0 为 rgba32uint，sampleType = uint。
+                {
+                    binding: 9,
+                    texture: {
+                        sampleType: 'uint',
+                        viewDimension: '2d',
+                    },
+                    visibility: GPUShaderStage.FRAGMENT,
+                },
             ]; //参见deferRender.fs.wgsl
 
             const uniform1_bindGroupLayout = this.device.createBindGroupLayout({
@@ -201,10 +234,61 @@ export class DeferDrawCommandGenerator {
                 entries: uniform1_entry,
             });
 
+            // S5-3: group2 = per-material storage buffer（binding0 参数表 / binding1 entity→materialId）。
+            const materialTable = getDeferMaterialTable(this.scene);
+            const uniform2_bindGroupLayout = this.device.createBindGroupLayout({
+                label: 'DeferRender BindGroupLayout 2:' + UUID,
+                entries: [
+                    {
+                        binding: 0,
+                        buffer: { type: 'read-only-storage' },
+                        visibility: GPUShaderStage.FRAGMENT,
+                    },
+                    {
+                        binding: 1,
+                        buffer: { type: 'read-only-storage' },
+                        visibility: GPUShaderStage.FRAGMENT,
+                    },
+                ],
+            });
+            const bindGroup2 = materialTable
+                ? this.device.createBindGroup({
+                      label: 'DeferRender BindGroup 2:' + UUID,
+                      layout: uniform2_bindGroupLayout,
+                      entries: [
+                          { binding: 0, resource: { buffer: materialTable.getMaterialBuffer() } },
+                          {
+                              binding: 1,
+                              resource: { buffer: materialTable.getEntityMaterialIdBuffer() },
+                          },
+                      ],
+                  })
+                : undefined;
+
+            // S5-3: group3(IBL) 仅当 IBL 就绪时接入；避免空 bindGroup 触发 validation error。
+            const ibl = this.scene.IBL;
+            const iblLayout = ibl?.bindGroupLayout();
+            const iblGroup = ibl?.bindGroup();
+            const useIBL = !!(iblLayout && iblGroup);
+
+            const layouts = [
+                uniform0.bindGroupLayout,
+                uniform1_bindGroupLayout,
+                uniform2_bindGroupLayout,
+            ];
+            if (useIBL) layouts.push(iblLayout!);
+
             const pipelineLayout = this.device.createPipelineLayout({
                 label: 'DeferRender PipelineLayout :' + UUID,
-                bindGroupLayouts: [uniform0.bindGroupLayout, uniform1_bindGroupLayout],
+                bindGroupLayouts: layouts,
             });
+            this.lastBindingsInfo = {
+                groupCount: layouts.length,
+                idBinding: 2,
+                lobePixelBinding: 9,
+                materialStorageGroup: 2,
+                iblGroup: useIBL ? 3 : -1,
+            };
 
             const descriptor: GPURenderPipelineDescriptor = {
                 label: 'DeferRender',
@@ -225,6 +309,8 @@ export class DeferDrawCommandGenerator {
 
             pipeline = this.device.createRenderPipeline(descriptor);
             uniforms.push(uniform0.bindGroup, bindGroup1);
+            if (bindGroup2) uniforms.push(bindGroup2);
+            if (useIBL) uniforms.push(iblGroup!);
         }
         // let renderPassDescriptor: GPURenderPassDescriptor =
         // {

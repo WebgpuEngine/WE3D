@@ -10,5 +10,7 @@ struct ST_GBuffer {
     // @location(5) albedo: vec4f,
     // @location(6) emissiveIntensity: vec4f,
     @location(3) pbr : vec4u,
+    // S5-3: lobePixel0 逐像素派生量，本步写默认值 vec4u(0)，S5-4 起写真实派生量。
+    @location(4) lobePixel0 : vec4u,
 }
 //end : st_gbuffer.fs.wgsl

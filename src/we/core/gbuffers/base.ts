@@ -33,6 +33,8 @@ export enum E_GBufferNames {
      * 2、将RMAO、albedo、emissive、emissiveIntensity合并为一个通道
      */
     pbr = 'pbr',
+    /**S5-3：逐像素 lobe 派生量（rgba32uint，16 个 8bit 固定槽）；本步只写默认值 0 */
+    lobePixel0 = 'lobePixel0',
 }
 /**GBuffer的组成描述的集合（最终的集合） */
 export interface I_GBufferName {
@@ -122,6 +124,17 @@ export const V_ForwardGBufferNames: I_GBufferName = {
     [E_GBufferNames.pbr]: {
         format: 'rgba32uint',
         label: 'GBuffer pbr',
+        usage:
+            GPUTextureUsage.RENDER_ATTACHMENT |
+            GPUTextureUsage.COPY_SRC |
+            GPUTextureUsage.COPY_DST |
+            GPUTextureUsage.TEXTURE_BINDING,
+    },
+    // S5-3：B+ 逐像素 lobe 派生量。顺序在 pbr 之后，对应 st_gbuffer.fs.wgsl 的 @location(4)。
+    // 本步只写默认值 0（不产像素变化），真实派生量在 S5-4 写入。
+    [E_GBufferNames.lobePixel0]: {
+        format: 'rgba32uint',
+        label: 'GBuffer lobePixel0',
         usage:
             GPUTextureUsage.RENDER_ATTACHMENT |
             GPUTextureUsage.COPY_SRC |

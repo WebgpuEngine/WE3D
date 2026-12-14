@@ -110,6 +110,8 @@ import structOfCamera_wgsl from '../shaders/system/structOfCamera.wgsl?raw';
 import include_bindgroup3_wgsl from '../shaders/graphic/bindgroup3/bindgroup.wgsl?raw';
 // import  include_struct_ibl_wgsl from "../shaders/graphic/ibl/struct_ibl.wgsl?raw"
 import include_ibl_fn_wgsl from '../shaders/graphic/ibl/ibl_fn.wgsl?raw';
+// S5-3：defer B+ per-material 参数表（st_materialParams + group2 声明）
+import include_deferMaterialParams_wgsl from '../shaders/defer/deferMaterialParams.wgsl?raw';
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /**渲染模式 */
@@ -193,6 +195,7 @@ export const WGSL_Include: Record<string, string> = {
     'graphic/bindgroup3/bindgroup.wgsl': include_bindgroup3_wgsl,
     // "graphic/ibl/struct_ibl.wgsl": include_struct_ibl_wgsl,
     'graphic/ibl/ibl_fn.wgsl': include_ibl_fn_wgsl,
+    'defer/deferMaterialParams.wgsl': include_deferMaterialParams_wgsl,
 };
 
 /**指定GBuffer struct

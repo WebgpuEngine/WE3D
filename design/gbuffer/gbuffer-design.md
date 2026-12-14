@@ -1,7 +1,7 @@
 # GBuffer 设计与设置
 
-> 定稿日期：2026-11-05
-> 代码现状：`5012a05` 之后，`maxColorAttachmentBytesPerSample` 已按实际用量收敛为 36（见 `scene.ts`）；normal 通道为 `rgba16float`
+> 定稿日期：2026-11-05；S5-3 结构更新 2026-12-14
+> 代码现状：S5-3 后 `maxColorAttachmentBytesPerSample` 已按实际用量收敛为 **52**（见 `scene.ts`）；forward/defer GBuffer 为 **5 attachments / 52B**（新增 `lobePixel0`），MSAAinfo 为 **4 / 44B**；normal 通道为 `rgba16float`。结构口径详见 `../design/WE3D-开发路线图-20261118/gbuffer/README.md` §1.1.1。
 > 关联：`design/gbuffer/normal-buffer-format.md`（normal 格式专项复盘）、`design/scene/scene-configuration.md`（Scene 配置）、`design/shaders/wgsl-authoring-guide.md` §5.3/§5.4、`../design/WE3D-开发路线图-20261118/gbuffer/README.md`（gltfPbr GBuffer / lobe 透传扩展方案唯一入口）
 
 ---
@@ -13,7 +13,7 @@ GBuffer 是延迟渲染（defer）与 MSAA 合成（MSAAinfo）的数据底座�
 设计要点：
 - **格式集中定义**：所有 attachment 的格式在 `gbuffers/base.ts` 的 `V_ForwardGBufferNames` / `V_MsaaGBufferNames` 里声明，render pass 的 `colorAttachments` 与 pipeline 的 `fragment.targets` 都从这里派生，**改一处全链路同步**。
 - **per-camera 实例化**：纹理在 `cameraManager.add(camera)` 时按相机 UUID 创建，不是全局单例。
-- **字节预算受 `maxColorAttachmentBytesPerSample` 约束**（规范默认 32），当前 forward/defer 实际用量 36 B，已在 `scene.ts` 显式申请。
+- **字节预算受 `maxColorAttachmentBytesPerSample` 约束**（规范默认 32），当前 forward/defer 实际用量 **52 B**，已在 `scene.ts` 显式申请并经 adapter 上限校验。
 
 ---
 
@@ -21,7 +21,7 @@ GBuffer 是延迟渲染（defer）与 MSAA 合成（MSAAinfo）的数据底座�
 
 ### 2.1 枚举与接口
 
-- `E_GBufferNames`（L19-36）：`depth, color, id, normal, worldPosition, RMAO, albedo, emissiveIntensity, pbr`。其中 `worldPosition / RMAO / albedo / emissiveIntensity` 已注释弃用，**实际在用只有 `depth / color / id / normal / pbr`**。
+- `E_GBufferNames`：`depth, color, id, normal, worldPosition, RMAO, albedo, emissiveIntensity, pbr, lobePixel0`。其中 `worldPosition / RMAO / albedo / emissiveIntensity` 已注释弃用，**实际在用为 `depth / color / id / normal / pbr / lobePixel0`**（`lobePixel0` 为 S5-3 新增）。
 - `I_GBufferStruct`（L12-17）：`{ format, label, usage, uniformType? }`。
 - `I_GBufferName`（L38-40）：`{ [name: string]: I_GBufferStruct }`。
 
@@ -33,9 +33,12 @@ GBuffer 是延迟渲染（defer）与 MSAA 合成（MSAAinfo）的数据底座�
 | `color` | `V_weLinearFormat` = `rgba16float` | 8 | 颜色（premultiplied alpha 可选） | 是 |
 | `id` | `r32uint` | 4 | 拾取 id | 是 |
 | `normal` | `rgba16float` | 8 | 世界空间法线（float 以保留负值） | 是 |
-| `pbr` | `rgba32uint` | 16 | PBR 合并通道（RMAO/albedo/emissive 合一） | 是 |
+| `pbr` | `rgba32uint` | 16 | PBR 合并通道（RMAO/albedo/emissive 合一；`.b.a`=`shadow`、`.a.a`=`lobeFlags`） | 是 |
+| `lobePixel0` | `rgba32uint` | 16 | S5-3 新增：逐像素 lobe 派生量（16 个固定 8bit 槽），本步写默认值 0 | 是 |
 
 > normal 为什么是 `rgba16float` 而非当初的 `rgb10a2unorm`：详见 `design/gbuffer/normal-buffer-format.md`。结论——`rgb10a2unorm`（UNORM）写入时会 clamp 掉所有负法线分量，且 10 bit 量化在球面产生色阶；`rgba16float` 无损保留 [-1,1]。
+>
+> `lobePixel0` 的完整 52B 结构（location 顺序、8bit 槽位语义、per-material `st_materialParams` 96B、slot 预算门禁）见 `../design/WE3D-开发路线图-20261118/gbuffer/README.md` §1.1.1——本文件只记现状底座，不重复方案细节。
 
 ### 2.3 MSAA：`V_MsaaGBufferNames`（L43-58）
 
@@ -51,13 +54,13 @@ GBuffer 是延迟渲染（defer）与 MSAA 合成（MSAAinfo）的数据底座�
 
 | pass | getter | 返回（去 depth） | 数量 | 字节 |
 | --- | --- | --- | --- | --- |
-| forward / defer GBuffer | `getColorAttachmentTargetsOfForward()`（L280-288） | `[color, id, normal, pbr]` | 4 | **36** |
-| MSAAinfo | `getColorAttachmentTargetsOfMSAAinfo()`（L290-298） | `[id, normal, pbr]` | 3 | **28** |
-| MSAA | `getColorAttachmentTargetsOfMSAA()`（L300-308） | `[color]` | 1（每样本） | **8** |
-| blend / transparent | `getColorAttachmentTargetsOfBlend()`（L274-279） | `[color]` | 1 | 8 |
-| toneMapping | `getColorAttachmentTargetsOfToneMapping()`（L271-273） | `[color]` | 1 | 8 |
+| forward / defer GBuffer | `getColorAttachmentTargetsOfForward()` | `[color, id, normal, pbr, lobePixel0]` | 5 | **52** |
+| MSAAinfo | `getColorAttachmentTargetsOfMSAAinfo()` | `[id, normal, pbr, lobePixel0]` | 4 | **44** |
+| MSAA | `getColorAttachmentTargetsOfMSAA()` | `[color]` | 1（每样本） | **8** |
+| blend / transparent | `getColorAttachmentTargetsOfBlend()` | `[color]` | 1 | 8 |
+| toneMapping | `getColorAttachmentTargetsOfToneMapping()` | `[color]` | 1 | 8 |
 
-**字节预算核对**：forward/defer = 8+4+8+16 = 36，MSAAinfo = 4+8+16 = 28，MSAA = 8/样本，全部与 `scene.ts` 的 `maxColorAttachmentBytesPerSample:36` 一致。`depth32float` 属 depthStencil，**不计入**。
+**字节预算核对**：forward/defer = 8+4+8+16+16 = 52，MSAAinfo = 4+8+16+16 = 44（无 color），MSAA = 8/样本，与 `scene.ts` 的 `maxColorAttachmentBytesPerSample:52` 一致。`depth32float` 属 depthStencil，**不计入**。S5-3 起 per-material 常量走 storage buffer（非 color attachment），不占这 52B。
 
 > 透明 GBuffer（`commonTransparentGBufferA/B`、L47-48）目前整段注释，未启用；resolve pass 也只有 1 个 attachment。
 
@@ -67,7 +70,7 @@ GBuffer 是延迟渲染（defer）与 MSAA 合成（MSAAinfo）的数据底座�
 
 - `GBuffers` 类（L37-524），持有 `GBuffer: I_GBufferGroup = {}`（L43）。实例在 `CameraManager` 构造时创建（见 `scene-configuration.md`），**此时尚无 GPU 纹理**。
 - `initGBuffer(id, input: IV_GBuffer)`（L106-309），按相机 UUID 创建：
-  1. forward GBuffer 循环（L134-177）：遍历 `V_ForwardGBufferNames` 逐个 `createTexture`；非 depth 的写入 `colorAttachments`（id 清 0、color 用背景色、其余清 0）；同时把「非 depth 且非 color」的纹理塞入 `RPD_MSAAinfo_colorAttachments`（L166-174，即 id/normal/pbr）。
+  1. forward GBuffer 循环：遍历 `V_ForwardGBufferNames` 逐个 `createTexture`；非 depth 的写入 `colorAttachments`（id 清 0、color 用背景色、其余清 0）；同时把「非 depth 且非 color」的纹理塞入 `RPD_MSAAinfo_colorAttachments`（即 id/normal/pbr/**lobePixel0**）。
   2. `finalRender`：额外建 `toneMappingTexture`（`V_weLinearFormat`，L182-207）。
   3. `RPD_forward`（含 depthStencil，L209-217）、`RPD_transparent`/`blendRPD`（L218-232）。
   4. 写入 `this.GBuffer[id] = { forward, finalRender }`（L243-251）。
@@ -126,7 +129,7 @@ if (this.MSAA) {
 
 ## 7. 设计约束与风险
 
-1. **字节预算与 limit 强绑定**：forward/defer = 36 B > 规范默认 32。若把 `scene.ts` 的 `maxColorAttachmentBytesPerSample` 降到 <36 或删掉 `requiredLimits`，会表现为「MSAA 正常、forward/defer 报 validation error」——按模式分裂，难定位。**改 GBuffer 格式 / 附件数量必须同步更新该 limit**，并回归三种模式。
+1. **字节预算与 limit 强绑定**：forward/defer = 52 B > 规范默认 32。若把 `scene.ts` 的 `maxColorAttachmentBytesPerSample` 降到 <52 或删掉 `requiredLimits`，会表现为「MSAA 正常、forward/defer 报 validation error」——按模式分裂，难定位。**改 GBuffer 格式 / 附件数量必须同步更新该 limit**，并回归三种模式。
 2. **格式变更要全链路**：读写两端 + `V_*GBufferNames` 定义 + bindgroup `sampleType` 必须一致。
 3. **normal 是 float 不是 unorm**：任何把 normal 换回 UNORM 的尝试都会丢负分量（见专项复盘）。
 4. **弃用通道**：`worldPosition / RMAO / albedo / emissiveIntensity` 枚举仍在，但无对应实现，新增通道时先确认实际接线。
