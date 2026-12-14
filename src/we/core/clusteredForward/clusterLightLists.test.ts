@@ -7,6 +7,7 @@ import { buildClusterLightLists, type I_ClusterLight } from './clusterLightLists
 
 const grid = new ClusterGrid({
     ...fixture,
+    depthMode: 'linear',
     projection: mat4d.perspective(
         (fixture.fovDegrees * Math.PI) / 180,
         1,

@@ -38,7 +38,7 @@ export interface I_Model extends I_Update {
      * S2-B4/Q2：glTF 材质路径选择。默认 `gltfPbr`（D5 切换后），`legacy` 保留一个版本周期用于对照/回退。
      * 仅影响 glTF 模型加载，不改变既有非 glTF 材质。
      */
-    materialMode?: 'gltfPbr' | 'legacy';
+    materialMode?: 'gltfPbr' | 'legacy' | 'minimalClusteredPbr';
 }
 
 export interface I_ModelResMap {}

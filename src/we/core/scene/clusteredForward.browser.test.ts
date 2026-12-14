@@ -298,7 +298,7 @@ describe('S3 · Clustered Forward on WebGPU', () => {
         });
     });
 
-    it('matches GPU and CPU tables across updates, overflow, and two cameras', async () => {
+    it('matches GPU and CPU tables across updates, capacity truncation, and two cameras', async () => {
         await withScene({}, async (scene) => {
             const a = new PerspectiveCamera(V_camera);
             const b = new PerspectiveCamera({
@@ -348,10 +348,10 @@ describe('S3 · Clustered Forward on WebGPU', () => {
             manager.localLimit = 1;
             await renderFrame(scene);
             expect(scene.renderManager.RC[E_renderPassName.compute]).toHaveLength(2);
-            expect((await compare(a)).includes(0xffffffff)).toBe(true);
-            expect((await compare(b)).includes(0xffffffff)).toBe(true);
+            expect((await compare(a)).includes(0xffffffff)).toBe(false);
+            expect((await compare(b)).includes(0xffffffff)).toBe(false);
 
-            manager.localLimit = 64;
+            manager.localLimit = 100;
             manager.backend = 'cpu';
             first.Position = [-0.2, 0, 0];
             await renderFrame(scene);

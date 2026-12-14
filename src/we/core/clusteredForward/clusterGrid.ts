@@ -12,7 +12,11 @@ export interface IV_ClusterGrid {
     projection: Mat4Arg;
     tileWidth?: number;
     tileHeight?: number;
+    /** Screen-space tile count; tileWidth/tileHeight take precedence when provided. */
+    tileCountX?: number;
+    tileCountY?: number;
     depthSlices?: number;
+    depthMode?: 'linear' | 'exponential';
 }
 
 interface I_ClusterCoordinates {
@@ -42,17 +46,20 @@ export class ClusterGrid {
             near,
             far,
             projection,
-            tileWidth = 32,
-            tileHeight = 32,
-            depthSlices = 16,
+            tileWidth,
+            tileHeight,
+            tileCountX = 32,
+            tileCountY = 18,
+            depthSlices = 48,
+            depthMode = 'exponential',
         } = input;
         if (
-            ![size.width, size.height, tileWidth, tileHeight, depthSlices].every(
+            ![size.width, size.height, tileCountX, tileCountY, depthSlices].every(
                 (value) => Number.isSafeInteger(value) && value > 0,
             )
         ) {
             throw new RangeError(
-                'Cluster grid requires positive integer texture, tile and slice dimensions',
+                'Cluster grid requires positive integer texture, tile count and slice dimensions',
             );
         }
         const { x, y, width, height } = input.viewport ?? { x: 0, y: 0, ...size };
@@ -66,6 +73,15 @@ export class ClusterGrid {
             y + height > size.height
         ) {
             throw new RangeError('Cluster viewport must fit inside the camera texture');
+        }
+        const resolvedTileWidth = tileWidth ?? Math.max(1, Math.round(width / tileCountX));
+        const resolvedTileHeight = tileHeight ?? Math.max(1, Math.round(height / tileCountY));
+        if (
+            ![resolvedTileWidth, resolvedTileHeight].every(
+                (value) => Number.isSafeInteger(value) && value > 0,
+            )
+        ) {
+            throw new RangeError('Cluster tile dimensions must be positive integers');
         }
         if (!Number.isFinite(near) || !Number.isFinite(far) || !(near > 0 && far > near)) {
             throw new RangeError('Cluster depth range must satisfy 0 < near < far');
@@ -84,10 +100,10 @@ export class ClusterGrid {
         }
 
         this.viewport = Object.freeze({ x, y, width, height });
-        this.tileWidth = tileWidth;
-        this.tileHeight = tileHeight;
-        this.columns = Math.ceil(width / tileWidth);
-        this.rows = Math.ceil(height / tileHeight);
+        this.tileWidth = resolvedTileWidth;
+        this.tileHeight = resolvedTileHeight;
+        this.columns = Math.ceil(width / resolvedTileWidth);
+        this.rows = Math.ceil(height / resolvedTileHeight);
         this.depthSlices = depthSlices;
         this.clusterCount = this.columns * this.rows * depthSlices;
         if (!Number.isSafeInteger(this.clusterCount) || this.clusterCount > 0xffffffff) {
@@ -103,9 +119,14 @@ export class ClusterGrid {
         )) {
             throw new RangeError('Cluster depth bounds must be distinct positive f32 values');
         }
+        const ratio = far / near;
         for (let edge = 1; edge <= depthSlices; edge++) {
             this.depthEdges[edge] =
-                edge === depthSlices ? far : near + (far - near) * (edge / depthSlices);
+                edge === depthSlices
+                    ? far
+                    : depthMode === 'exponential'
+                      ? near * Math.pow(ratio, edge / depthSlices)
+                      : near + (far - near) * (edge / depthSlices);
             if (this.depthEdges[edge] <= this.depthEdges[edge - 1]) {
                 throw new RangeError('Cluster depth edges must increase after f32 rounding');
             }

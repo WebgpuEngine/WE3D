@@ -228,8 +228,6 @@ struct st_gltfPbrLightRange {
     localCount : u32,
 };
 
-const V_gltfPbrClusterOverflow : u32 = 0xffffffffu;
-
 fn gltfPbrFullLightRange() -> st_gltfPbrLightRange {
     var range : st_gltfPbrLightRange;
     range.total = u_lights.lightNumber;
@@ -313,9 +311,6 @@ fn gltfPbrPrepareLights(position : vec4f, worldPosition : vec3f) -> st_gltfPbrLi
     let record = clusterOffset + clusterIndex * 2u;
     let localOffset = u_clusterTable[record];
     let localCount = u_clusterTable[record + 1u];
-    if (localCount == V_gltfPbrClusterOverflow) {
-        return gltfPbrFullLightRange();
-    }
     if (localCount > 0u && (localOffset > tableLength || localCount > tableLength - localOffset)) {
         return gltfPbrFullLightRange();
     }

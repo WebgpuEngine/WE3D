@@ -43,7 +43,6 @@ fn buildLightTable(@builtin(workgroup_id) group: vec3u, @builtin(local_invocatio
                 let slot = hits[candidate];
                 if (slot == 0xffffffffu) { continue; }
                 if (count == capacity) {
-                    count = 0xffffffffu;
                     break;
                 }
                 table[destination + count] = slot;

@@ -12,7 +12,17 @@ function getInput(camera: number, reversed = false): IV_ClusterGrid {
         near,
         far,
     );
-    return { size, viewport, near, far, tileWidth, tileHeight, depthSlices, projection };
+    return {
+        size,
+        viewport,
+        near,
+        far,
+        tileWidth,
+        tileHeight,
+        depthSlices,
+        depthMode: 'linear',
+        projection,
+    };
 }
 
 describe('ClusterGrid', () => {
@@ -89,10 +99,10 @@ describe('ClusterGrid', () => {
         const initial = build(64);
         const resized = build(65);
         expect(initial.viewport).toEqual({ x: 0, y: 0, width: 64, height: 64 });
-        expect(initial.clusterCount).toBe(64);
-        expect(resized.clusterCount).toBe(96);
+        expect(initial.clusterCount).toBe(24576);
+        expect(resized.clusterCount).toBe(25344);
         expect(initial.getClusterCoordinates(64, 16, 2)).toBeUndefined();
-        expect(resized.getTileBounds(2, 0).width).toBe(1);
+        expect(resized.getTileBounds(2, 0).width).toBe(2);
         const edges = initial.getDepthEdges();
         edges[0] = 0;
         expect(initial.getDepthEdges()[0]).toBe(1);

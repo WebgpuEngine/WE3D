@@ -6,6 +6,7 @@ import ClusterLightTable from './clusterLightTable';
 
 const V_grid = new ClusterGrid({
     ...fixture,
+    depthMode: 'linear',
     projection: mat4d.perspective(Math.PI / 2, 1, fixture.near, fixture.far),
 });
 const V_limits = {
@@ -23,7 +24,7 @@ function getLists(words: Uint32Array) {
         const record = words[15] + 2 * cluster;
         const offset = words[record];
         const count = words[record + 1];
-        return count === 0xffffffff ? null : Array.from(words.subarray(offset, offset + count));
+        return Array.from(words.subarray(offset, offset + count));
     });
 }
 
@@ -43,7 +44,7 @@ describe('Cluster light table', () => {
         expect(getLists(words)).toEqual(fixture.expectedInitial);
     });
 
-    it('distinguishes exact capacity, overflow, and a valid empty table', () => {
+    it('truncates at capacity and still produces a valid empty table', () => {
         const view = mat4d.identity();
         const { words, input } = ClusterLightTable.prepare(
             V_grid,
@@ -53,7 +54,7 @@ describe('Cluster light table', () => {
             1,
         );
         ClusterLightTable.fillOnCPU(words, input!);
-        expect(getLists(words)[0]).toBeNull();
+        expect(getLists(words)[0]).toHaveLength(1);
         const empty = ClusterLightTable.prepare(V_grid, view, [], V_limits);
         expect(empty.input).toBeUndefined();
         expect(empty.words[10]).toBe(0);

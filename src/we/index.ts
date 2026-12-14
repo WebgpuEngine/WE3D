@@ -185,6 +185,7 @@ export { WireFrameMaterial } from './core/material/standard/wireFrameMaterial';
 export { PBRMaterial } from './core/material/PBR/PBRMaterial';
 export type { IV_PBRMaterial, I_TextureForPBR } from './core/material/PBR/PBRMaterial';
 export { GltfPBRMaterial } from './core/material/gltfPbr/GltfPBRMaterial';
+export { MinimalClusteredPBRMaterial } from './core/material/gltfPbr/minimalClusteredPBRMaterial';
 export type {
     IV_GltfPBRMaterial,
     T_GltfPbrTextureSlot,

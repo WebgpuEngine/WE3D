@@ -6,6 +6,7 @@ import { E_TextureChannel } from '../../core/texture/base';
 import { Texture } from '../../core/texture/texture';
 import { I_TextureForPBR, IV_PBRMaterial, PBRMaterial } from '../../core/material/PBR/PBRMaterial';
 import { GltfPBRMaterial } from '../../core/material/gltfPbr/GltfPBRMaterial';
+import { MinimalClusteredPBRMaterial } from '../../core/material/gltfPbr/minimalClusteredPBRMaterial';
 import { parseGltfMaterial } from './gltfMaterialParser';
 import type { GLTFModel } from './gltf';
 import type { I_GltfTextureRef } from './gltfMaterialTypes';
@@ -39,7 +40,7 @@ export async function initMaterials(scope: GLTFModel) {
     if (materials)
         for (const i in materials) {
             const perMaterialData = materials[i];
-            if (scope.materialMode === 'gltfPbr') {
+            if (scope.materialMode === 'gltfPbr' || scope.materialMode === 'minimalClusteredPbr') {
                 // S2-B4/D5/C1：显式 gltfPbr 路径只走唯一语义消费点，纹理按 description 的 TextureRef 加载。
                 const materialIndex = Number(i);
                 const primitive = scope.DataLoader.getMeshes()
@@ -169,7 +170,9 @@ export async function initMaterials(scope: GLTFModel) {
                 };
                 scope.modelRes.material.set(
                     materialIndex,
-                    new GltfPBRMaterial({ description, textures }),
+                    scope.materialMode === 'minimalClusteredPbr'
+                        ? new MinimalClusteredPBRMaterial({ description, textures })
+                        : new GltfPBRMaterial({ description, textures }),
                 );
                 continue;
             }

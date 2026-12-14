@@ -1,8 +1,12 @@
 import {
     createGLTFModel, E_ToneMappingType, PerspectiveCamera, PointLight, Scene,
 } from '@we3d';
+import { createClusterDiagnostics } from './sponzaDiagnostics';
+
+let diagnostics: ReturnType<typeof createClusterDiagnostics> | undefined;
 
 async function renderWithoutSync(scene: Scene) {
+    diagnostics?.beginFrame();
     scene.clock.update();
     await scene.onBeforeUpdate();
     await scene.update();
@@ -14,12 +18,16 @@ async function renderWithoutSync(scene: Scene) {
 type Vector = [number, number, number];
 const params = new URLSearchParams(location.search);
 const mode = document.querySelector<HTMLSelectElement>('#mode')!;
+const materialSelect = document.querySelector<HTMLSelectElement>('#material')!;
 const count = document.querySelector<HTMLSelectElement>('#count')!;
 const range = document.querySelector<HTMLInputElement>('#range')!;
 const animate = document.querySelector<HTMLButtonElement>('#animate')!;
 const fullscreenButton = document.querySelector<HTMLButtonElement>('#fullscreen')!;
+const diagToggle = document.querySelector<HTMLButtonElement>('#diagToggle')!;
 const status = document.querySelector<HTMLOutputElement>('#status')!;
+const diag = document.querySelector<HTMLElement>('#diag')!;
 const renderMode = params.get('mode') === 'forwardRender' ? 'forwardRender' : 'clusteredForward';
+const materialMode = params.get('materialMode') === 'minimalClusteredPbr' ? 'minimalClusteredPbr' : 'gltfPbr';
 const lightCount = Number([...count.options].find((option) => option.value === params.get('count'))?.value ?? 16);
 const requestedRange = Number(params.get('range') ?? 2);
 const lightRange = requestedRange >= 0.1 && requestedRange <= 5 ? requestedRange : 2;
@@ -27,10 +35,16 @@ const fullscreen = params.get('fullscreen') === '1';
 document.body.classList.toggle('sponza-fullscreen', fullscreen);
 fullscreenButton.textContent = fullscreen ? '退出全屏' : '全屏';
 mode.value = renderMode;
+materialSelect.value = materialMode;
 count.value = String(lightCount);
 range.value = String(lightRange);
 const writeParams = (nextFullscreen = fullscreen) => {
-    const search = new URLSearchParams({ mode: mode.value, count: count.value, range: range.value });
+    const search = new URLSearchParams({
+        mode: mode.value,
+        materialMode: materialSelect.value,
+        count: count.value,
+        range: range.value,
+    });
     if (nextFullscreen) search.set('fullscreen', '1');
     location.search = search.toString();
 };
@@ -39,6 +53,7 @@ const reload = () => {
     writeParams();
 };
 mode.onchange = reload;
+materialSelect.onchange = reload;
 count.onchange = reload;
 range.onchange = reload;
 fullscreenButton.onclick = () => writeParams(!fullscreen);
@@ -107,12 +122,19 @@ try {
         position: [0, 1.5, 0], lookAt: [-1, 1.5, 0],
     });
     await scene.add(camera);
+    diagnostics = createClusterDiagnostics(scene, camera, diag);
+    let diagnosticsEnabled = true;
+    diagToggle.onclick = () => {
+        diagnosticsEnabled = !diagnosticsEnabled;
+        diagnostics?.setEnabled(diagnosticsEnabled);
+        diagToggle.textContent = diagnosticsEnabled ? '关闭数据输出' : '开启数据输出';
+    };
     const moveCamera = createCameraMotion(scene.canvas, camera);
     scene.cameraManager.toneMappingDCG.setToneMappingExposure(3);
     scene.lightsManager.ambientLight.Color = [1, 1, 1];
     scene.lightsManager.ambientLight.Intensity = 0.002;
     const model = await createGLTFModel({
-        scene, url: '/models/gltf/toji-sponza/sponza.glb', materialMode: 'gltfPbr',
+        scene, url: '/models/gltf/toji-sponza/sponza.glb', materialMode,
     });
     await scene.add(model);
 
@@ -180,6 +202,7 @@ try {
             frames++;
             if (now - reportAt >= 1000) {
                 status.value = `${renderMode} · ${lightCount} 盏点光 · ${scene.canvas.width}×${scene.canvas.height} · ${(frames * 1000 / (now - reportAt)).toFixed(1)} FPS`;
+                void diagnostics?.refresh();
                 reportAt = now;
                 frames = 0;
             }

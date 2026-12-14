@@ -124,7 +124,7 @@ export class GLTFModel extends BaseModel {
     url: string;
     dataTypeOfAttribute: 'BOL' | 'inModel' = 'inModel';
     /** S2-B4/D5：材质路径开关；批次 3 仍默认 legacy，待 C1 纹理链与 C5 morph/skin 验收后翻转。 */
-    materialMode: 'gltfPbr' | 'legacy';
+    materialMode: 'gltfPbr' | 'legacy' | 'minimalClusteredPbr';
 
     /** gltf当前场景索引 */
     currentScene: number = 0;

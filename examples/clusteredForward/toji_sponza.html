@@ -8,6 +8,12 @@
         <title>Sponza · WE3D 点光对照</title>
         <style>
             #render { width: min(640px, 100%); aspect-ratio: 16 / 9; background: #000; }
+            #diag {
+                position: fixed; top: 8px; right: 8px; z-index: 1;
+                margin: 0; padding: 6px 8px; color: #fff; background: rgba(0, 0, 0, 0.6);
+                border-radius: 4px; font: 12px/1.4 ui-monospace, monospace; white-space: pre;
+                pointer-events: none;
+            }
             body.sponza-fullscreen { margin: 0; overflow: hidden; background: #000; }
             body.sponza-fullscreen main { position: relative; width: 100vw; height: 100vh; }
             body.sponza-fullscreen #render {
@@ -42,6 +48,12 @@
                         <option value="forwardRender">Forward</option>
                     </select>
                 </label>
+                <label>材质
+                    <select id="material">
+                        <option value="gltfPbr">gltfPbr</option>
+                        <option value="minimalClusteredPbr">minimal（测试）</option>
+                    </select>
+                </label>
                 <label>点光数
                     <select id="count">
                         <option selected>16</option>
@@ -55,11 +67,13 @@
                 <label>流动灯范围 <input id="range" type="number" min="0.1" max="5" step="0.1" value="2" /></label>
                 <button id="animate" type="button" disabled>播放流动灯</button>
                 <button id="fullscreen" type="button">全屏</button>
+                <button id="diagToggle" type="button">关闭数据输出</button>
             </div>
             <canvas id="render" aria-label="Sponza 中庭"></canvas>
             <output id="status" role="status">正在下载并加载 Sponza GLB</output>
+            <pre id="diag">簇诊断：等待首帧…</pre>
             <p>拖动画布转向，WASD 移动。切换渲染模式会回到同一初始镜头与灯光位置。</p>
-            <p>注意：当前 WE3D 的 Clustered Forward 仅建簇表，gltfPbr 片元仍遍历全灯；官方 demo 的流畅度来自片元只遍历簇内灯。此页建议用 16/64 灯观察画面，1024 仅作压力对照。</p>
+            <p>注意：当前 Clustered Forward 会建立簇表，片元按簇内灯遍历；右上角诊断面板显示每簇灯数与回退情况。建议用 256/1024 灯、较小流动灯范围观察差异。</p>
             <p><a href="https://github.com/toji/webgpu-clustered-shading">参考项目</a> · <a href="/models/gltf/toji-sponza/README.md">模型来源与许可说明</a></p>
         </main>
         <script type="module" src="./toji_sponza.ts"></script>

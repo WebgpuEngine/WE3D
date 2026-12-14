@@ -7,6 +7,7 @@ const { canvas, context } = getCanvas();
 const [viewport] = fixture.viewports;
 const grid = new ClusterGrid({
     ...fixture,
+    depthMode: 'linear',
     viewport,
     projection: mat4d.perspective(
         (fixture.fovDegrees * Math.PI) / 180,

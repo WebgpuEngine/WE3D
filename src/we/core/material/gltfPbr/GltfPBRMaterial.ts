@@ -185,6 +185,15 @@ function writeUvTransformViews(
 export class GltfPBRMaterial extends BaseMaterial {
     declare inputValues: IV_GltfPBRMaterial;
 
+    /** 测试专用变体可覆盖 clusteredForward 的 FS 别名；默认使用 material.gltfPbr.*。 */
+    clusteredForwardShaderAliases: [
+        keyof typeof E_shaderRegisterAlianName,
+        keyof typeof E_shaderRegisterAlianName,
+    ] = [
+        E_shaderRegisterAlianName['material.gltfPbr.clusteredForward'],
+        E_shaderRegisterAlianName['material.gltfPbr.clusteredForwardPicking'],
+    ];
+
     /** 与 st_gltfPbr_Uniform 对齐，末尾 32 B 为 volume 厚度纹理的 UV 变换。 */
     uniformGPUBufferSize = 800;
     uniformArrayBufferViews!: T_GltfPbrUniformViews;

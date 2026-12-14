@@ -6,6 +6,7 @@ const { lightLists: fixture } = await loadFixture();
 const { canvas, context } = getCanvas();
 const grid = new ClusterGrid({
     ...fixture,
+    depthMode: 'linear',
     projection: mat4d.perspective(
         (fixture.fovDegrees * Math.PI) / 180,
         fixture.size.width / fixture.size.height,

@@ -748,7 +748,7 @@ export abstract class EntityBundleMaterial extends BaseEntity {
         const aliases = (
             (this._material as { cubeType?: string } | undefined)?.cubeType === 'sky'
                 ? ['material.cubeSky.clusteredForward', 'material.cubeSky.clusteredForwardPicking']
-                : ['material.gltfPbr.clusteredForward', 'material.gltfPbr.clusteredForwardPicking']
+                : (this._material as GltfPBRMaterial).clusteredForwardShaderAliases
         ) as [keyof typeof E_shaderRegisterAlianName, keyof typeof E_shaderRegisterAlianName];
         this.renderPassArray[E_renderPassName.clusteredForward] = [false, true].map(
             (enablePicking) => {

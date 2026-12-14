@@ -91,6 +91,7 @@ import include_lobe_anisotropy_WGSL from '../shaders/function/brdf/lobe_anisotro
 import include_lobe_transmission_WGSL from '../shaders/function/brdf/lobe_transmission.wgsl?raw';
 import include_lobe_volume_WGSL from '../shaders/function/brdf/lobe_volume.wgsl?raw';
 import gltfPBRMaterialWGSL from '../shaders/material/gltfPBR/gltfPBR.fs.wgsl?raw';
+import minimalClusteredPBRMaterialWGSL from '../shaders/material/gltfPBR/minimalClusteredPBR.fs.wgsl?raw';
 //////////////////////////////////////////////////////////////////////////////////
 //pp
 import PP_Blur3x3_FS_WGSL from '../shaders/PostProcess/blur/blur3x3.fs.wgsl?raw';
@@ -254,6 +255,7 @@ export const WGSL_ShaderCode: Record<string, string> = {
     'material/phong/phongcolor.fs.wgsl': phongMaterialWGSL,
     'material/PBR/PBR.fs.wgsl': PBRMaterialWGSL,
     'material/gltfPBR/gltfPBR.fs.wgsl': gltfPBRMaterialWGSL,
+    'material/gltfPBR/minimalClusteredPBR.fs.wgsl': minimalClusteredPBRMaterialWGSL,
 
     'material/volume/volumeTexture.fs.wgsl': volumeTextureFSWGSL,
     'material/volume/testRayMarchVolume.fs.wgsl': testRayMarchVolumeFSWGSL,
@@ -464,6 +466,14 @@ export const WGSL_AliasShaderCode: Record<string, I_aliasShaderCode> = {
             transmission: true,
         },
     },
+    'material.minimalClusteredPbr': {
+        type: 'fs',
+        code: WGSL_ShaderCode['material/gltfPBR/minimalClusteredPBR.fs.wgsl'],
+        renderMode: {
+            clusteredForward: true,
+            clusteredForwardPicking: true,
+        },
+    },
     'material.volumeTexture': {
         type: 'fs',
         code: WGSL_ShaderCode['material/volume/volumeTexture.fs.wgsl'],
@@ -580,6 +590,9 @@ export enum E_shaderRegisterAlianName {
     'material.gltfPbr.MsaaInfo' = 'material.gltfPbr.MsaaInfo',
     'material.gltfPbr.blend' = 'material.gltfPbr.blend',
     'material.gltfPbr.transmission' = 'material.gltfPbr.transmission',
+
+    'material.minimalClusteredPbr.clusteredForward' = 'material.minimalClusteredPbr.clusteredForward',
+    'material.minimalClusteredPbr.clusteredForwardPicking' = 'material.minimalClusteredPbr.clusteredForwardPicking',
 
     'material.volumeTexture.forward' = 'material.volumeTexture.forward',
     'material.volumeTexture.Msaa' = 'material.volumeTexture.Msaa',

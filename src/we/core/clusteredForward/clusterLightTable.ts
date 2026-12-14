@@ -5,9 +5,8 @@ import prepareClusterLights, { type I_ClusterLight } from './clusterLightLists';
 const ST_lightTableHeader_Size = 32;
 const ST_lightRecord_Size = 112;
 const V_clusterHeaderWords = 16;
-const V_maxTableBytes = 8 * 1024 * 1024;
-const V_maxClusterCapacity = 64;
-const V_overflow = 0xffffffff;
+const V_maxTableBytes = 32 * 1024 * 1024;
+const V_maxClusterCapacity = 256;
 const V_workgroupSize = 64;
 
 type T_clusterTableLimits = Pick<
@@ -170,7 +169,6 @@ class ClusterLightTable {
                 }
                 if (!inside) continue;
                 if (hitCount === capacity) {
-                    hitCount = V_overflow;
                     break;
                 }
                 words[words[record] + hitCount++] = input[offset + 4];

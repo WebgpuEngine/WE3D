@@ -21,7 +21,7 @@ interface I_clusterFrame {
 
 class ClusterLightManager {
     backend: 'gpu' | 'cpu' = 'gpu';
-    localLimit = 64;
+    localLimit = 256;
     diagnostics = false;
     private readonly frames = new Map<string, I_clusterFrame>();
     private readonly changes: (() => void | Promise<void>)[] = [];
