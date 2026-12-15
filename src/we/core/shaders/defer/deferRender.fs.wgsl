@@ -29,6 +29,8 @@ struct st_camera_invertvp_position {
 @group(1) @binding(8) var<uniform> u_camera_VP_position: st_camera_invertvp_position;
 // S5-5：S5-4 写入的逐像素 lobe 派生量（rgba32uint，group1 binding9）。
 @group(1) @binding(9) var u_lobePixel0: texture_2d<u32>;
+// S5-5：全精度 NdotV（r32float，group1 binding10），几何 pass 写入，供 DFG LUT 采样。
+@group(1) @binding(10) var u_lobePixel1: texture_2d<f32>;
 
 
 #includeFile "system/structOfCamera.wgsl"
@@ -121,6 +123,8 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
     let materialId = u_entityMaterialId[nodeID];
     let mp = u_materialParams[materialId];
     let lobe = unpackLobePixel0(textureLoad(u_lobePixel0, uv, 0));
+    // S5-5：全精度 NdotV（forward 几何 pass 同款公式），供共享函数做 DFG/sheen LUT 采样。
+    let ndotvFull = textureLoad(u_lobePixel1, uv, 0).r;
     let pbr_data=textureLoad(u_pbr_texture,uv,0);
     let pbr_r:vec2u = decode_u32_to_u16x2(pbr_data.r);
     let pbr_g:vec2u = decode_u32_to_u16x2(pbr_data.g);
@@ -207,6 +211,7 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
         p.normal = normal.rgb;
         p.geometricNormal = normalize(normal.rgb);
         p.normalUv = uvCenter;
+        p.ndotvOverride = ndotvFull;
         p.vertexTangent = vec4f(0.0);
         p.anisotropyDir = mp.anisotropy;
         p.anisotropyStrength = mp.anisotropy.x;

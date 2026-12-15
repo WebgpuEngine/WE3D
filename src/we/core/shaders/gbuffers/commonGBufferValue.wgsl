@@ -36,6 +36,9 @@
     var deferSheenColor : vec3f = vec3f(0.0);
     var deferSheenRoughness : f32 = 0.0;
     var deferAnisoDir : vec2f = vec2f(0.0);
+    // S5-5：全精度 NdotV（forward 同款：max(dot(normal, normalize(camPos - worldPos)), 0)）。
+    // 默认 0；gltfPbr 几何 pass 在法线扰动后写真实值。legacy 材质不参与 gltfPbr 分派，此值不被读。
+    var deferNdotV : f32 = 0.0;
     var acceptlight:u32 = 1;
     var materialKind:u32 = 0;
     var defer_4xU8InF16:u32 = 0;

@@ -419,6 +419,8 @@ fn gltfPbrLight(
     p.normal = normal;
     p.geometricNormal = geometricNormal;
     p.normalUv = normalUv;
+    // S5-5：forward 用原公式现算 NdotV（-1 哨兵），零漂移；全精度值已独立写入 lobePixel1 供 defer 用。
+    p.ndotvOverride = -1.0;
     p.vertexTangent = vertexTangent;
     p.anisotropyDir = anisotropyDir;
     p.anisotropyStrength = anisotropyStrength;
@@ -709,6 +711,9 @@ fn gltfPbrLight(
     deferSheenColor = sheenColor;
     deferSheenRoughness = sheenRoughness;
     deferAnisoDir = anisotropyDir;
+    // S5-5：全精度 NdotV，与 forward gltfPbrLightShared 入口同款公式（normal 已是扰动后最终值）。
+    // defer 全屏 pass 从 GBuffer 读回此值做 DFG LUT 采样，避免 f16 法线量化带来的 ~0.0005 坐标偏差。
+    deferNdotV = max(dot(normal, normalize(defaultCameraPosition - worldPosition)), 0.0);
     // lobeFlags：feature 位 19–24 → bit0–5（快速开关，与 featureMask 同源，不新造位表）。
     lobeFlags =
         (select(0u, 1u, gltfPbrHasFeature(19u)) << 0u) |

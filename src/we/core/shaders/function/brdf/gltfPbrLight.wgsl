@@ -34,6 +34,8 @@ struct st_gltfPbrLightParams {
     normal : vec3f,
     geometricNormal : vec3f,
     normalUv : vec2f,
+    /** S5-5: 全精度 NdotV 覆盖值；>=0 时使用（defer 从 GBuffer 读回），<0 时由 normal/wo 现算（forward 传 -1 保持零漂移）。 */
+    ndotvOverride : f32,
     vertexTangent : vec4f,
     anisotropyDir : vec2f,
     anisotropyStrength : f32,
@@ -97,7 +99,9 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
     let wo = normalize(p.cameraPosition - worldPosition);
     let hasTransmission = p.hasTransmission != 0u;
     let frontFacing = p.frontFacing != 0u;
-    let NdotV = max(dot(p.normal, wo), 0.0);
+    // S5-5：defer 用几何 pass 写入的全精度 NdotV（forward 同款公式），消除 GBuffer f16 法线量化偏差；
+    // forward 传 -1 走原公式，保持逐像素零漂移。
+    let NdotV = select(max(dot(p.normal, wo), 0.0), p.ndotvOverride, p.ndotvOverride >= 0.0);
     let hasSpecular = gltfPbrLightHasFeature(p.featureMaskLow, p.featureMaskHigh, V_BIT_SPECULAR);
     let hasIor = gltfPbrLightHasFeature(p.featureMaskLow, p.featureMaskHigh, V_BIT_IOR);
     let iorCompatibility = hasIor && p.specularIor.z > 0.5;

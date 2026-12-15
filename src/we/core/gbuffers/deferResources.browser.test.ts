@@ -35,13 +35,14 @@ describe('S5-3 · defer B+ resources and RPD', () => {
             await scene.device.queue.onSubmittedWorkDone();
 
             const d = await getDeferResourceDiagnostics(scene);
-            expect(d.requiredBytesPerSample).toBe(52);
-            expect(d.adapterBytesPerSample).toBeGreaterThanOrEqual(52);
-            expect(d.forwardTargets).toBe(5);
-            expect(d.forwardBytes).toBe(52);
-            expect(d.msaaInfoTargets).toBe(4);
-            expect(d.msaaInfoBytes).toBe(44);
+            expect(d.requiredBytesPerSample).toBe(56);
+            expect(d.adapterBytesPerSample).toBeGreaterThanOrEqual(56);
+            expect(d.forwardTargets).toBe(6);
+            expect(d.forwardBytes).toBe(56);
+            expect(d.msaaInfoTargets).toBe(5);
+            expect(d.msaaInfoBytes).toBe(48);
             expect(d.lobePixel0?.format).toBe('rgba32uint');
+            expect(d.forwardTargetNames).toContain('lobePixel1');
             expect(d.lobePixel0NonZeroWords).toBe(0);
             expect(d.materialTable.stride).toBe(96);
             expect(d.materialTable.bufferBytes).toBe(d.materialTable.capacity * 96);
