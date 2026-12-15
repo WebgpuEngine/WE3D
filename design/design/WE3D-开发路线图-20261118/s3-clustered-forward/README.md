@@ -39,6 +39,7 @@ S3 clustered forward:
 - 步骤 4 · 材质、IBL 与阴影。 [执行方案](S3-步骤4-材质IBL与阴影.md)
 - 步骤 5 · 透明与附件消费者。 [执行方案](S3-步骤5-透明与附件消费者.md)
 - 步骤 6 · 性能与最终验收。 [执行计划](S3-步骤6-性能与最终验收.md)
+- 性能复核 · LittlestTokyo 分簇与延迟渲染对照（0 灯无灯可剔除的归因）。 [复核记录](S3-LittlestTokyo-分簇与延迟渲染对照复核.md)
 - 人工验证。 [Clustered Forward 示例入口](../../../../examples/clusteredForward/index.html)
 
 ## 与 GBuffer 的关系
