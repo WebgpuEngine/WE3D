@@ -1,6 +1,6 @@
 # S5 步骤 5 · defer 全屏 pass 接 IBL + lobe BRDF（执行方案）
 
-> **状态**：已实施主体代码（2026-12-14）；**parity 6/6 PASS（回补全精度 NdotV 后，e2e 尺寸 600×600 三轮稳定全绿）；forward 零漂移、legacy/unlit/identity PASS。待用户人工复核各 parity 示例后按 §4.4 转 e2e / 建局部基线**。本文是 [S5 工作方案](./S5-工作方案.md) §3 数字步骤 5 的可执行细化。
+> **状态**：已实施主体代码（2026-12-14）；**parity 6/6 PASS（回补全精度 NdotV 后，e2e 尺寸 600×600 三轮稳定全绿）；forward 零漂移、legacy/unlit/identity PASS。已按 §4.4 转 5 个 e2e 用例 + 5 张局部 GPU 基线，程序断言全绿；待 `npm run ci` 全门禁复核**。本文是 [S5 工作方案](./S5-工作方案.md) §3 数字步骤 5 的可执行细化。
 > **定位**：承上（S5-3 已建 material storage buffer + group3 layout 接线、S5-4 已把逐像素派生量写进 `lobePixel0` + `lobeFlags`）启下（步骤 6 三模式回归与收口）。本步让 defer 全屏 pass **消费**这些资源，按 `featureMask` 求 IBL + punctual，与 S2 forward 逐项 parity（D6）。
 > **依据**：[S5 工作方案](./S5-工作方案.md) §2（D1/D3/D6）、§3 步骤 5；[GBuffer 方案](../gbuffer/README.md) §1.1.1 / §2.4 / §6；[P-03 sheen §12.1/§12.2/§13](../s2/plans/P-03-sheen.md)；[S3-步骤5 透明与附件消费者](../s3-clustered-forward/S3-步骤5-透明与附件消费者.md) §5（D6 parity 口径来源）；[S2 WGSL 硬性流程](../s2/WGSL编码硬性流程.md)。
 > **前置阅读**：`design/shaders/shader-register-mechanism.md`、`design/shaders/wgsl-authoring-guide.md`（本步大改 WGSL，编码前必读）；S2 已冻结的 lobe 公式、feature 位表、层序**只读不改**。
@@ -250,7 +250,7 @@ defer 的 GBuffer 无法完整恢复 forward 的全部逐像素量，以下缺�
 
 - **目录**：`e2e-cases/deferRender/`（沿用既有拼写），与现有 6 个单相机 defer 用例同目录；每个用例「一状态一 `.html`/`.ts` 对 + 单画布全屏黑底」模板（参照 `box.html/.ts` 与 `e2e-cases-convention.md` §三最小模板：canvas `#000000` 背景 + `backgroudColor:[0,0,0,1]` + `@we3d` 导入）。
 - **固定预设**：从 parity 示例迁移三个官方 Compare 场景为固定状态（固定 GLB / IBL sky / `gltfPbrIblIntensity=1` / `cameraZ` 按 `ext_helper.ts:74` / 固定探针 UV / `toneMapping:linear`），关闭随机与时间动画，保证截图可复现。
-- **拟新增用例**（与 §4.2.1 的 6 项对应；固定状态每例一截图）：
+- **已新增用例**（2026-12-15 用户明确要求转化；parity 6/6 PASS 后落地；与 §4.2.1 的 6 项对应；固定状态每例一截图）：
 
 | 用例文件（`.html/.ts`） | 固定状态 | 人工复核后验证点 |
 | --- | --- | --- |
@@ -266,6 +266,8 @@ defer 的 GBuffer 无法完整恢复 forward 的全部逐像素量，以下缺�
 - **基线**：用户复核通过后，用 GPU 硬件版对**新增用例**局部生成基线（`npm run test:baseline` 按用例过滤，避免全量）；**既有 6 张 deferRender 基线与其他全部基线零改动**。
 - **收尾**：`npm run e2e-index` 刷新索引、`npm run examples:generate` 刷新示例索引；`npm run ci` 全绿；用例数与基线数登记到实施记录。
 - WGSL 改动按 §3.7 硬性流程；涉及 S1/S2 冻结契约（feature 位表 / 层序 / lobe 公式）的变更一律走 RFC 修订——本步**只读**这些契约。
+
+**落地记录（2026-12-15）**：公共工具 `e2e-cases/deferRender/defer_gltfPbr_common.ts`（内联官方 sky IBL 配置，硬编码 6 场景的 6×3 S2 参考值与 identity 的 mask/instance/shadow 参考；`runCase` 单画布 deferRender + `runImmediately:true` 延迟启动，读回 `GBuffer.color` 6 探针逐通道断言 D6，失败用 `console.error` 触发 `examples.spec.ts` 硬失败；identity 断言并入 specular 用例）。5 个 `.html/.ts` 用例按上表落地；`npm run e2e-index`（120 cases）/ `npm run examples:generate`（390 examples）已刷新；GPU 硬件版局部生成 5 张基线 `deferRender-defer-gltfPbr-{specular,clearcoat,sheen,unlit,legacy}.png`，`git diff tests/e2e/baseline/` 仅含这 5 张新增、既有 116 张零改动。5 个用例的程序断言真实 GPU 全 PASS（specular 0.0001 / clearcoat 0.0000 / sheen 0.0005 / unlit 0.0000 / legacy 0.0000；identity exact）。
 
 ---
 

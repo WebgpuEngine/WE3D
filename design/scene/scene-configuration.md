@@ -60,15 +60,15 @@
 ## 4. `webGPULimits`（`scene.ts` L168-170）
 
 ```ts
-webGPULimits: Record<string, number> = { maxColorAttachmentBytesPerSample: 36 };
+webGPULimits: Record<string, number> = { maxColorAttachmentBytesPerSample: 56 };
 ```
 
-**只申请了这一个 limit**。计算依据（注释 L158-167）：
+**只申请了这一个 limit**。计算依据（见 `scene.ts` 注释）：
 - 规范默认 32；
-- 当前最大用量来自 forward/defer GBuffer 的 4 个 color attachment：color `rgba16float`(8) + id `r32uint`(4) + normal `rgba16float`(8) + pbr `rgba32uint`(16) = **36 B**；
-- 其余 pass 更小（MSAAinfo 28、MSAA/blend/toneMapping/resolve 8）。
+- 当前最大用量来自 forward/defer GBuffer 的 6 个 color attachment：color `rgba16float`(8) + id `r32uint`(4) + normal `rgba16float`(8) + pbr `rgba32uint`(16) + `lobePixel0` `rgba32uint`(16) + `lobePixel1` `r32float`(4) = **56 B**；
+- 其余 pass 更小（MSAAinfo 48、MSAA/blend/toneMapping/resolve 8）。
 
-> 历史：曾为 `128`（放得过宽），2026-11-05 收敛为实际用量 36。改动 GBuffer 格式 / 附件数量时，**必须同步更新此值**，否则 forward/defer 会因 >32 触发 validation error（MSAA 反而正常，难定位）。详见 `gbuffer-design.md` §7。
+> 历史：曾为 `128`（放得过宽），2026-11-05 收敛为实际用量 36；S5-3 加 `lobePixel0` → 52，S5-5 加 `lobePixel1`（全精度 NdotV）→ **56（现行）**。改动 GBuffer 格式 / 附件数量时，**必须同步更新此值**，否则 forward/defer 会因 >32 触发 validation error（MSAA 反而正常，难定位）。详见 `gbuffer-design.md` §7。
 
 ---
 
