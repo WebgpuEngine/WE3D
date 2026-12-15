@@ -411,11 +411,14 @@ export class NodeObject extends NodeSpace {
             console.warn('NodeObject already has an entity, remove it first');
         } else {
             this.Entity = entity;
+            // 先挂到 entityManager（填充 outSideInstance）再 init，
+            // 使 init→createDrawCommands→defer 材质登记时能读到外部实例的 nodeID（GBuffer id 的 node 位），
+            // 否则 defer 材质表会以 mesh 自身 scope.ID 登记，光照阶段按 nodeID 查不到 → 落哨兵 materialId=0。
+            this.scene.entityManager.add(entity, this);
             if (entity._state == E_lifeState.constructed) {
                 //如果entity已经constructed,但没有init,则init entity
                 await entity.init(this.scene);
             }
-            this.scene.entityManager.add(entity, this); //将entity添加到entityManager中
         }
     }
     // /** 从NodeObject上分离entity     */

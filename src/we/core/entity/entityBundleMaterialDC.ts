@@ -73,7 +73,18 @@ function registerDeferGltfPbrMaterial(
         lobeFlags: (views.featureMaskLow[0] >>> 19) & 0x3f,
         emissiveIntensity: views.emissiveFactor[3],
     };
-    getDeferMaterialTable(scope.scene).registerMaterial(scope.ID, material.UUID, params);
+    const table = getDeferMaterialTable(scope.scene);
+    const nodes = scope.outSideInstance;
+    if (nodes.length === 0) {
+        // 未挂节点的 gltfPbr mesh（直接 scene.add）兜底：沿用自身 ID。
+        table.registerMaterial(scope.ID, material.UUID, params);
+    } else {
+        // GBuffer id 解出的 nodeID 是外部实例（NodeObject）ID，而非 mesh 实体自身 scope.ID；
+        // 材质表必须按 nodeID 索引，否则 defer 光照阶段查不到 → 落到哨兵 materialId=0（featureMask=0）。
+        for (const node of nodes) {
+            table.registerMaterial(node.ID, material.UUID, params);
+        }
+    }
 }
 
 /**

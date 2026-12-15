@@ -21,8 +21,9 @@ type T_RenderMode = 'forwardRender' | 'deferRender';
 type T_Probe = readonly [label: string, x: number, y: number];
 type T_RGB = readonly [number, number, number];
 
-const V_WIDTH = 256;
-const V_HEIGHT = 192;
+// S5-5：长期采用 e2e 约定尺寸（与 playwright.config.ts 的 viewport 600×600 一致）。
+const V_WIDTH = 600;
+const V_HEIGHT = 600;
 const V_PROBES: T_Probe[] = [
     ['left', 0.36, 0.5],
     ['left-up', 0.42, 0.4],
@@ -80,7 +81,7 @@ async function readHDR(scene: Scene, texture: GPUTexture, points: readonly (read
         }
     });
     return points.map((_, index) =>
-        Array.from(new Uint16Array(bytes, index * 128, 3), decodeHalf) as unknown as T_RGB);
+        Array.from(new Uint16Array(bytes, index * 256, 3), decodeHalf) as unknown as T_RGB);
 }
 
 async function readU32(scene: Scene, texture: GPUTexture, points: readonly (readonly [number, number])[]) {
@@ -93,7 +94,7 @@ async function readU32(scene: Scene, texture: GPUTexture, points: readonly (read
             );
         }
     });
-    return points.map((_, index) => new Uint32Array(bytes, index * 64, 1)[0]);
+    return points.map((_, index) => new Uint32Array(bytes, index * 256, 1)[0]);
 }
 
 function probePixels(): [number, number][] {

@@ -132,7 +132,8 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
     // let  RMAO =textureLoad(u_RMAOTexture,uv,0);
     // let  worldPosition =textureLoad(u_worldPositionTexture,uv,0);
     let depth = textureLoad(u_depth_texture,uv,0);
-    let  worldPosition =uv_and_depth_to_world_pos(vec2f(uv)/vec2f(u_camera_VP_position.resolution),depth,u_camera_VP_position.invertvp);
+    let uvCenter = (vec2f(uv) + vec2f(0.5)) / vec2f(u_camera_VP_position.resolution);
+    let  worldPosition =uv_and_depth_to_world_pos(uvCenter,depth,u_camera_VP_position.invertvp);
 
     let roughness:f32 = decode_unorm16(pbr_r.x);
     let metallic:f32 = decode_unorm16(pbr_r.y);
@@ -205,7 +206,7 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
         p.modelScaleAndOrientation = vec4f(1.0, 1.0, 1.0, 1.0);
         p.normal = normal.rgb;
         p.geometricNormal = normalize(normal.rgb);
-        p.normalUv = vec2f(uv) / vec2f(u_camera_VP_position.resolution);
+        p.normalUv = uvCenter;
         p.vertexTangent = vec4f(0.0);
         p.anisotropyDir = mp.anisotropy;
         p.anisotropyStrength = mp.anisotropy.x;
