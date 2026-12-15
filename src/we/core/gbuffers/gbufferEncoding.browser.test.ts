@@ -106,26 +106,23 @@ describe('S5-1 · shadow 字节编解码契约（D-14）', () => {
         }
     });
 
-    it('GBuffer 输出写 shadow/lobeFlags，defer 端按位解包', () => {
+    it('GBuffer 输出写 16-bit 基础 BRDF 输入，材质开关移到 extraFlags', () => {
         for (const [name, code] of [
             ['forward/defer output', WGSL_GBUFFER_OUT],
             ['MsaaInfo output', WGSL_MSAAINFO_OUT],
         ] as const) {
-            expect(code, name).toContain('encode_vec3f_and_u8_to_u32(emissiveRGB, shadow)');
+            expect(code, name).toContain('packPbrRoughMetal(');
+            expect(code, name).toContain('packPbrAlbedoRG(');
+            expect(code, name).toContain('packPbrAlbedoBAo(');
             expect(code, name).toContain(
-                'encode_vec3f_and_u8_to_u32(emissiveIntensity, lobeFlags)',
-            );
-            expect(code, name).not.toContain(
-                'encode_vec3f_and_u8_to_u32(emissiveRGB, acceptShadow)',
-            );
-            expect(code, name).not.toContain(
-                'encode_vec3f_and_u8_to_u32(emissiveIntensity, shadowKind)',
+                'encode_vec3f_and_u8_to_u32(emissiveRGB, (lobeFlags << 2u) | materialKind)',
             );
         }
-        expect(WGSL_DEFER).toContain('decodeShadowFromU8bit(pbr_b.a)');
-        expect(WGSL_DEFER).toContain('shadowBits.acceptShadow');
-        expect(WGSL_DEFER).toContain('shadowBits.shadowKind');
-        expect(WGSL_DEFER).toContain('let lobeFlags:u32=pbr_a.a;');
+        expect(WGSL_DEFER).toContain('decode_u32_to_u16x2(pbr_data.r)');
+        expect(WGSL_DEFER).toContain('decode_unorm16(pbr_r.x)');
+        expect(WGSL_DEFER).toContain('mp.extraFlags >> 16u');
+        expect(WGSL_ENCODE).toContain('fn encode_unorm16(');
+        expect(WGSL_ENCODE).toContain('fn decode_u32_to_u16x2(');
     });
 
     it('S5-4：三模式统一 packLobePixel0，gltfPBR 写派生量且不改 gltfPbrLight 调用', () => {

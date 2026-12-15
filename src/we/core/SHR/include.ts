@@ -90,6 +90,8 @@ import include_lobe_iridescence_WGSL from '../shaders/function/brdf/lobe_iridesc
 import include_lobe_anisotropy_WGSL from '../shaders/function/brdf/lobe_anisotropy.wgsl?raw';
 import include_lobe_transmission_WGSL from '../shaders/function/brdf/lobe_transmission.wgsl?raw';
 import include_lobe_volume_WGSL from '../shaders/function/brdf/lobe_volume.wgsl?raw';
+// S5-5：forward / defer 共用的 gltfPbr 光照数学体（纯函数 include）。
+import include_gltfPbrLight_WGSL from '../shaders/function/brdf/gltfPbrLight.wgsl?raw';
 import gltfPBRMaterialWGSL from '../shaders/material/gltfPBR/gltfPBR.fs.wgsl?raw';
 import minimalClusteredPBRMaterialWGSL from '../shaders/material/gltfPBR/minimalClusteredPBR.fs.wgsl?raw';
 //////////////////////////////////////////////////////////////////////////////////
@@ -178,6 +180,8 @@ export const WGSL_Include: Record<string, string> = {
     'function/brdf/lobe_anisotropy.wgsl': include_lobe_anisotropy_WGSL,
     'function/brdf/lobe_transmission.wgsl': include_lobe_transmission_WGSL,
     'function/brdf/lobe_volume.wgsl': include_lobe_volume_WGSL,
+    // S5-5：共享函数体只放函数/结构体；宿主 shader 负责提供 hook 与依赖 include。
+    'function/brdf/gltfPbrLight.wgsl': include_gltfPbrLight_WGSL,
 
     'math/baseconst.wgsl': include_mathConst_wgsl,
     'math/TBN.wgsl': include_mathTBN_wgsl,

@@ -7,11 +7,12 @@
     // output.worldPosition = vec4f(worldPosition,bitcast<f32>(defer_4xU8InF16));
     // output.albedo = vec4f(albedo,emissiveRGB.r);
     // output.emissiveIntensity = vec4f(emissiveIntensity,emissiveRGB.g);
-    let r_m_ao_materialkind=encode_vec3f_and_u8_to_u32(vec3f(roughness, metallic, ao), materialKind);
-    let albedo_acceptlight=encode_vec3f_and_u8_to_u32(albedo, acceptlight);
-    let emissive_shadow=encode_vec3f_and_u8_to_u32(emissiveRGB, shadow);
-    let emissiveintensity_lobeflags=encode_vec3f_and_u8_to_u32(emissiveIntensity, lobeFlags);
-    output.pbr = vec4u(r_m_ao_materialkind,albedo_acceptlight,emissive_shadow,emissiveintensity_lobeflags);
+    // S5-5：与 forward/defer 共用 16-bit 基础 BRDF 输入编码。
+    let pbrRoughMetal = packPbrRoughMetal(RMAO.x, RMAO.y);
+    let pbrAlbedoRG = packPbrAlbedoRG(albedo);
+    let pbrAlbedoBAo = packPbrAlbedoBAo(albedo, ao);
+    let pbrEmissiveKind = encode_vec3f_and_u8_to_u32(emissiveRGB, (lobeFlags << 2u) | materialKind);
+    output.pbr = vec4u(pbrRoughMetal, pbrAlbedoRG, pbrAlbedoBAo, pbrEmissiveKind);
     // S5-4: 与 forward/defer 共用同一派生量打包，三模式 lobePixel0 内容一致。
     output.lobePixel0 = packLobePixel0(
         deferSpecularA, deferSpecularColorTex,

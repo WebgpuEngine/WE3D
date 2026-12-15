@@ -37,6 +37,29 @@ fn decode_u8_to_f32(u8: u32) -> f32 {
     return f32(u8) / 255.0;
 }
 
+// S5-5：现有 rgba32uint 通道内的 16-bit unorm，不新增 GBuffer 纹理。
+fn encode_unorm16(v: f32) -> u32 {
+    return clamp(u32(clamp(v, 0.0, 1.0) * 65535.0 + 0.5), 0u, 65535u);
+}
+fn decode_unorm16(v: u32) -> f32 {
+    return f32(v & 0xffffu) / 65535.0;
+}
+fn encode_u16x2_to_u32(lo: u32, hi: u32) -> u32 {
+    return ((hi & 0xffffu) << 16u) | (lo & 0xffffu);
+}
+fn decode_u32_to_u16x2(packed: u32) -> vec2u {
+    return vec2u(packed & 0xffffu, (packed >> 16u) & 0xffffu);
+}
+fn packPbrRoughMetal(roughness: f32, metallic: f32) -> u32 {
+    return encode_u16x2_to_u32(encode_unorm16(roughness), encode_unorm16(metallic));
+}
+fn packPbrAlbedoRG(albedo: vec3f) -> u32 {
+    return encode_u16x2_to_u32(encode_unorm16(albedo.r), encode_unorm16(albedo.g));
+}
+fn packPbrAlbedoBAo(albedo: vec3f, ao: f32) -> u32 {
+    return encode_u16x2_to_u32(encode_unorm16(albedo.b), encode_unorm16(ao));
+}
+
 //////////////////////////////////////////////////////////////////////////////
 //rgbafloat32中的一个f32， 为存储格式的编解码
 //////////////////////////////////////////////////////////////////////////////
@@ -331,42 +354,36 @@ fn packLobePixel0(
     specularColorTex : vec3f,
     ccFactor : f32,
     ccRoughness : f32,
-    ccNormal : vec3f,
+    _ccNormal : vec3f,
     sheenColor : vec3f,
     sheenRoughness : f32,
-    anisoDir : vec2f,
+    _anisoDir : vec2f,
 ) -> vec4u {
     let r = encode_vec3f_and_u8_to_u32(
         vec3f(specularA, specularColorTex.r, specularColorTex.g),
         clamp(u32(specularColorTex.b * 255.0 + 0.5), 0u, 255u),
     );
-    let ccOct = encodeOctahedralToU8x2(ccNormal);
-    let g = (clamp(u32(ccFactor * 255.0 + 0.5), 0u, 255u) << 24u) |
-            (clamp(u32(ccRoughness * 255.0 + 0.5), 0u, 255u) << 16u) |
-            ((ccOct.x & 0xFFu) << 8u) |
-            (ccOct.y & 0xFFu);
-    let b = encode_vec3f_and_u8_to_u32(
-        sheenColor,
-        clamp(u32(sheenRoughness * 255.0 + 0.5), 0u, 255u),
-    );
-    let a = (clamp(u32((anisoDir.x * 0.5 + 0.5) * 255.0 + 0.5), 0u, 255u) << 24u) |
-            (clamp(u32((anisoDir.y * 0.5 + 0.5) * 255.0 + 0.5), 0u, 255u) << 16u);
+    // S5-5：clearcoat / sheen 改 16-bit unorm；ccNormal 取 GBuffer 16float 法线，
+    // anisoDir 用 per-material 近似（§3.5 裁决），不再占 lobePixel0 槽。
+    let g = encode_u16x2_to_u32(encode_unorm16(ccFactor), encode_unorm16(ccRoughness));
+    let b = encode_u16x2_to_u32(encode_unorm16(sheenColor.r), encode_unorm16(sheenColor.g));
+    let a = encode_u16x2_to_u32(encode_unorm16(sheenColor.b), encode_unorm16(sheenRoughness));
     return vec4u(r, g, b, a);
 }
 
 fn unpackLobePixel0(v : vec4u) -> st_lobePixelFields {
     let r = decode_u32_to_u8x4(v.r);
-    let g = decode_u32_to_u8x4(v.g);
-    let b = decode_u32_to_u8x4(v.b);
-    let a = decode_u32_to_u8x4(v.a);
+    let g = decode_u32_to_u16x2(v.g);
+    let b = decode_u32_to_u16x2(v.b);
+    let a = decode_u32_to_u16x2(v.a);
     return st_lobePixelFields(
         f32(r.x) / 255.0,
         vec3f(f32(r.y), f32(r.z), f32(r.w)) / 255.0,
-        f32(g.x) / 255.0,
-        f32(g.y) / 255.0,
-        decodeU8x2ToOctahedral(g.z, g.w),
-        vec3f(f32(b.x), f32(b.y), f32(b.z)) / 255.0,
-        f32(b.w) / 255.0,
-        vec2f(f32(a.x), f32(a.y)) / 255.0 * 2.0 - 1.0,
+        decode_unorm16(g.x),
+        decode_unorm16(g.y),
+        vec3f(0.0, 0.0, 1.0),
+        vec3f(decode_unorm16(b.x), decode_unorm16(b.y), decode_unorm16(a.x)),
+        decode_unorm16(a.y),
+        vec2f(0.0),
     );
 }

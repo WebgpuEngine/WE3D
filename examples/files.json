@@ -484,7 +484,13 @@
   "deferRender": [
     "deferRender/defer_transmission_cameras",
     "deferRender/s5_step3_resource_probe",
-    "deferRender/s5_step4_lobe_write"
+    "deferRender/s5_step4_lobe_write",
+    "deferRender/s5_step5_parity_clearcoat",
+    "deferRender/s5_step5_parity_identity",
+    "deferRender/s5_step5_parity_legacy",
+    "deferRender/s5_step5_parity_sheen",
+    "deferRender/s5_step5_parity_specular",
+    "deferRender/s5_step5_parity_unlit"
   ],
   "gltfPbr": [
     "gltfPbr/LittlestTokyo_glb",

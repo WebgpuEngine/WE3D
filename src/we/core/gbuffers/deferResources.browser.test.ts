@@ -54,7 +54,8 @@ describe('S5-3 · defer B+ resources and RPD', () => {
             expect(readback!.entity0FeatureMaskLow).toBe(0x5a3d5a3d);
             expect(readback!.entity0MaterialId).toBe(readback!.cpuMaterialId);
             expect(readback!.entity0MaterialId).toBeGreaterThan(0); // 非零哨兵之后的首个探针槽
-            expect(d.deferBindings.groupCount).toBeGreaterThanOrEqual(3);
+            expect(d.deferBindings.groupCount).toBe(4);
+            expect(d.deferBindings.iblGroup).toBe(3);
             expect(d.deferBindings.idBinding).toBe(2);
             expect(d.deferBindings.lobePixelBinding).toBe(9);
             expect(d.deferBindings.materialStorageGroup).toBe(2);

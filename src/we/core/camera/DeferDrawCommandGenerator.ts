@@ -265,18 +265,20 @@ export class DeferDrawCommandGenerator {
                   })
                 : undefined;
 
-            // S5-3: group3(IBL) 仅当 IBL 就绪时接入；避免空 bindGroup 触发 validation error。
+            // S5-5：gltfPbr 共享光照体静态引用 u_ibl_*，group3 必须常驻。
             const ibl = this.scene.IBL;
-            const iblLayout = ibl?.bindGroupLayout();
-            const iblGroup = ibl?.bindGroup();
-            const useIBL = !!(iblLayout && iblGroup);
+            if (!ibl) {
+                throw new Error('DeferRender requires scene.IBL (S5-5 group3 is mandatory)');
+            }
+            const iblLayout = ibl.bindGroupLayout();
+            const iblGroup = ibl.bindGroup();
 
             const layouts = [
                 uniform0.bindGroupLayout,
                 uniform1_bindGroupLayout,
                 uniform2_bindGroupLayout,
+                iblLayout,
             ];
-            if (useIBL) layouts.push(iblLayout!);
 
             const pipelineLayout = this.device.createPipelineLayout({
                 label: 'DeferRender PipelineLayout :' + UUID,
@@ -287,7 +289,7 @@ export class DeferDrawCommandGenerator {
                 idBinding: 2,
                 lobePixelBinding: 9,
                 materialStorageGroup: 2,
-                iblGroup: useIBL ? 3 : -1,
+                iblGroup: 3,
             };
 
             const descriptor: GPURenderPipelineDescriptor = {
@@ -310,7 +312,7 @@ export class DeferDrawCommandGenerator {
             pipeline = this.device.createRenderPipeline(descriptor);
             uniforms.push(uniform0.bindGroup, bindGroup1);
             if (bindGroup2) uniforms.push(bindGroup2);
-            if (useIBL) uniforms.push(iblGroup!);
+            uniforms.push(iblGroup);
         }
         // let renderPassDescriptor: GPURenderPassDescriptor =
         // {

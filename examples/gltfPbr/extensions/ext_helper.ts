@@ -20,7 +20,7 @@ declare global {
     }
 }
 
-const V_EXTENSION_IBL = {
+export const V_EXTENSION_IBL = {
     sky: {
         sh: [
             0.772506892681122, 0.805761814117432, 0.826407968997955, 0.566281080245972,

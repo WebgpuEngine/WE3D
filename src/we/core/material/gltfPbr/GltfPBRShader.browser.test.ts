@@ -76,6 +76,31 @@ describe('S2-B2 · glTF PBR FS 渲染模式编译', () => {
     });
 });
 
+describe('S5-5 · shared gltfPbrLight source contract', () => {
+    it('defer 全屏 pass 可编译且无 error', async () => {
+        const device = await getDevice();
+        const code = new ShaderRegister().getAliasShaderName('defer');
+        const module = device.createShaderModule({ code });
+        const info = await module.getCompilationInfo();
+        expect(
+            info.messages.filter((m) => m.type === 'error').map((m) => `${m.lineNum}:${m.message}`),
+        ).toEqual([]);
+    });
+
+    it('forward 薄包装与 defer 全屏 pass 都消费同一共享光照体', () => {
+        const register = new ShaderRegister();
+        const forward = register.getAliasShaderName('material.gltfPbr.forward');
+        const deferCode = register.getAliasShaderName('defer');
+        expect(forward).toContain('fn gltfPbrLightShared(');
+        expect(forward).toContain('return gltfPbrLightShared(p);');
+        expect(forward).toContain('gltfPbrLightTransmissionBackdropHook(');
+        expect(deferCode).toContain('fn gltfPbrLightShared(');
+        expect(deferCode).toContain('gltfPbrLightShared(p)');
+        expect(deferCode).toContain('textureLoad(u_lobePixel0');
+        expect(deferCode).toContain('0x80000000u');
+    });
+});
+
 describe('P-06 transmission math on WebGPU', () => {
     it('projects viewport coordinates and verifies IOR, LOD, and back lighting', async () => {
         const device = await getDevice();

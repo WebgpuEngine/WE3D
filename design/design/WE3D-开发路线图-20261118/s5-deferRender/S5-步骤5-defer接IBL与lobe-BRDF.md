@@ -1,10 +1,19 @@
 # S5 步骤 5 · defer 全屏 pass 接 IBL + lobe BRDF（执行方案）
 
-> **状态**：方案定稿（2026-12-14），待实施。本文是 [S5 工作方案](./S5-工作方案.md) §3 数字步骤 5 的可执行细化。
+> **状态**：已实施主体代码（2026-12-14）；**parity 4/6 PASS，Clearcoat / Sheen 仍超差，暂不得转 e2e / 建基线**。本文是 [S5 工作方案](./S5-工作方案.md) §3 数字步骤 5 的可执行细化。
 > **定位**：承上（S5-3 已建 material storage buffer + group3 layout 接线、S5-4 已把逐像素派生量写进 `lobePixel0` + `lobeFlags`）启下（步骤 6 三模式回归与收口）。本步让 defer 全屏 pass **消费**这些资源，按 `featureMask` 求 IBL + punctual，与 S2 forward 逐项 parity（D6）。
 > **依据**：[S5 工作方案](./S5-工作方案.md) §2（D1/D3/D6）、§3 步骤 5；[GBuffer 方案](../gbuffer/README.md) §1.1.1 / §2.4 / §6；[P-03 sheen §12.1/§12.2/§13](../s2/plans/P-03-sheen.md)；[S3-步骤5 透明与附件消费者](../s3-clustered-forward/S3-步骤5-透明与附件消费者.md) §5（D6 parity 口径来源）；[S2 WGSL 硬性流程](../s2/WGSL编码硬性流程.md)。
 > **前置阅读**：`design/shaders/shader-register-mechanism.md`、`design/shaders/wgsl-authoring-guide.md`（本步大改 WGSL，编码前必读）；S2 已冻结的 lobe 公式、feature 位表、层序**只读不改**。
 > **验证特色**：本步**有像素语义变化**（defer 从 legacy PBR/Phong 升级为 gltfPbr 全 lobe），但既有 6 张 deferRender 基线是 legacy 路径用例（无 lobe 材质），应零漂移；新增 parity 用 **S3-5 同款 HDR 探针逐通道 `≤ max(0.002, 0.005×|S2|)`**（D6），以 console 自检示例输出对照值，经用户人工复核后再建 e2e / 局部基线（`AGENTS.md` §三.5）。
+
+## 实施记录（2026-12-14）
+
+- **编码前裁决（用户确认）**：§3.5 选「推荐近似覆盖」——defer 用扰动法线近似几何法线、单位基近似 anisotropy frame、`pbr.r` 近似 `rawRoughness`、per-material iridescence 常量；不改 GBuffer 预算 / lobe 公式。§3.1 选「按方案共享化」——抽取 `gltfPbrLightShared`，forward 改薄包装，先验证零漂移再接 defer。
+- **已落地**：新共享 include `src/we/core/shaders/function/brdf/gltfPbrLight.wgsl`（含 hook 注入 clustered 灯表与透射背景，避免 defer 侧引用 group2 透射 binding）；forward 薄包装；defer 全屏 pass 消费 `lobePixel0` + `st_materialParams`，按 `textureFlags` 高位标记分派；group3 改常驻 4 groups；`DeferMaterialTableManager` entity 查表扩容；gltfPbr 材质在 defer DC 生成时登记 per-material 常量。
+- **零漂移证据**：`npm run ci:no-e2e` 全绿（134 browser tests）；`npx playwright test --workers=4` 既有 **116/116** 用例全绿，所有既有基线零改动；`check:exports` / `check:quality` / `build:lib` 通过。
+- **parity 自检**：原聚合示例已按用户要求拆为 6 个独立 `.html/.ts` 页面（`s5_step5_parity_specular/clearcoat/sheen/unlit/legacy/identity`），公共工具收敛到 `examples/deferRender/s5_step5_parity_common.ts`；已刷新 `examples/files.json` 与 `examples/deferRender/index.html`。自检完成后保留两个带可见文字标签的 canvas（左：`S2 · forwardRender（基准）`；右：`S5 · deferRender（候选）`）供人工复核，仅停止 rAF；`initScene` 改为 `runImmediately:true` 延迟到相机加入后再 `scene.run()`，消除相机就绪前 surface 的「没有默认相机」警告；初版 **2/6 PASS** 的根因是探针读错纹理：defer 侧误读 tone mapping 后的 `finalRender.color`（sRGB），forward 侧读线性 `GBuffer.color`；两者比值正好符合 gamma 编码（如线性 0.243→sRGB 0.531）。改为两侧都读 `GBuffer.color`（tone mapping 前线性 HDR）后，真实 GPU console 为 **4/6 PASS**：`01 CompareSpecular` maxΔ=0.0020（tol=0.0028）、`04 unlit` maxΔ=0.0000、`05 legacy` maxΔ=0.0000、`06 shadow/ID identity` exact。
+- **16-bit 编码实施（用户 2026-12-15 裁决）**：不新增纹理，在现有 `rgba32uint` 通道内改 16-bit unorm：`pbr.r`=roughness+metallic、`pbr.g`=albedo.r+g、`pbr.b`=albedo.b+AO；`pbr.a` 低字节打包 `lobeFlags(6bit)+materialKind(2bit)`，emissiveRGB 保留 3×u8，emissiveIntensity/shadow/acceptLight 移到材质表 `extraFlags` 高 16 位（intensity 5-bit）；`lobePixel0.g/b/a` 改 16-bit 存 ccFactor/ccRoughness/sheenColor/sheenRoughness，ccNormal 取 16float GBuffer.normal，anisoDir 用 per-material 近似。Specular 由 maxΔ=0.0020 降到 **0.0000**；Clearcoat / Sheen 仍为 0.0060 / 0.0094，剩余偏差来自 forward 用未扰动顶点法线 `geometricNormal` 而 defer 只有扰动后的 GBuffer.normal，深度导数重建法线实验无改善已撤销。
+- **仍超差 2 项**：`02 CompareClearcoat` maxΔ=0.0046（left ch0 S2=0.0477/S5=0.0433，tol=0.0020），`03 CompareSheen` maxΔ=0.0112（left ch0 S2=0.2976/S5=0.2908，tol=0.0020），均 5/6 探针达标但 Left 探针超差，且 defer 偏暗。GBuffer.normal 本身是 `rgba16float`，已把无 normal 纹理时的 `ccNormal` 改为直接取该 16float 法线（替代 `lobePixel0` 的 8-bit octahedral），并把无 clearcoat/sheen 纹理时的 factor/roughness/color 改为材质表 f32 常量；两项数值未变，说明 lobe 纹理位与法线近似不是根因。剩余偏差来自 `pbr_r/pbr_g` 中 albedo / roughness / metallic / AO 的 8-bit 量化：forward 用采样后的 f32 值，defer 只能从 8-bit GBuffer 解码，量化误差经 BRDF/IBL 放大后超过 D6 下限 0.002。按 §3.5 属「已裁决近似导致超差」，须登记偏离或引入 `lobePixel1` 保存全精度基础 BRDF 输入，**不得**放宽容差；未达 6/6 且未经人工复核，不得按 §4.4 创建 e2e / GPU 基线。
 
 ---
 
@@ -157,12 +166,12 @@ defer 的 GBuffer 无法完整恢复 forward 的全部逐像素量，以下缺�
 | --- | --- | --- | --- |
 | L1 forward 零漂移 | `npm run ci` 既有 116 e2e + 源码断言 | 共享化重构后 forward 像素不变 | CI 全绿、基线零改动 |
 | L2 browser test | GPU 编译 smoke + 源码断言 | 6 renderMode 仍可编译；共享函数体逐行同构 | `GltfPBRShader.browser.test.ts` 扩展 |
-| L3 **parity 自检示例** | console 输出 HDR 探针 S2 vs S5 逐通道差值 | D6 口径 `≤ max(0.002, 0.005×abs(S2))` | `examples/deferRender/s5_step5_parity.html/.ts` |
+| L3 **parity 自检示例** | console 输出 HDR 探针 S2 vs S5 逐通道差值 | D6 口径 `≤ max(0.002, 0.005×abs(S2))` | `examples/deferRender/s5_step5_parity_*.html/.ts`（6 个独立页）+ `s5_step5_parity_common.ts` |
 | L4 e2e 转换与门禁 | 用户复核 parity 示例 → 转 e2e（§4.4）+ `npm run ci` | 像素回归零；parity 达标；新增 e2e 全过 | 5 个 `e2e-cases/deferRender/defer_gltfPbr_*` 用例 + 5 张局部基线 |
 
 ### 4.2 parity 自检示例（D6 验证载体）
 
-**文件**：`examples/deferRender/s5_step5_parity.html` / `.ts`，入口追加 `examples/deferRender/index.html`，从 `@we3d` 导入。**直接 copy S2 官方 Compare 示例的 IBL lobe 三个**（`examples/gltfPbr/extensions/ext_specular.ts` / `ext_clearcoat.ts` / `ext_sheen.ts`，场景均经 `ext_helper.ts:54-121` 的 `setupExtScene()` 建立：官方 Compare GLB + IBL + 固定相机），不另造程序化球/棋盘。parity 做法参照 `clustered_forward_materials.ts:58-114`：同一 Compare 场景分别以 `forwardRender`（S2 基准）与 `deferRender`（S5 候选）各建独立 canvas / Scene，用 `new Scene + init`（不 `run`，避免 S5-4 踩过的 rAF / 跨 device 报错），读 tone mapping 前 rgba16float 探针像素，逐通道比较并 console 输出。
+**文件**：按 6 项拆为 `examples/deferRender/s5_step5_parity_specular/clearcoat/sheen/unlit/legacy/identity.html` 与同名 `.ts`，公共逻辑在 `examples/deferRender/s5_step5_parity_common.ts`，入口追加 `examples/deferRender/index.html`，从 `@we3d` 导入。**直接 copy S2 官方 Compare 示例的 IBL lobe 三个**（`examples/gltfPbr/extensions/ext_specular.ts` / `ext_clearcoat.ts` / `ext_sheen.ts`，场景均经 `ext_helper.ts:54-121` 的 `setupExtScene()` 建立：官方 Compare GLB + IBL + 固定相机），不另造程序化球/棋盘。parity 做法参照 `clustered_forward_materials.ts:58-114`：同一 Compare 场景分别以 `forwardRender`（S2 基准）与 `deferRender`（S5 候选）各建独立 canvas / Scene，用 `initScene` + `runImmediately:true` 延迟启动 rAF，相机在 IBL/实体之后添加以避免 defer bindGroup 绑定到被重建的缓冲，`setup` 完成后再显式 `scene.run()`（避免相机就绪前 surface 报「没有默认相机」；defer 全屏 pass 需连续帧消费 GBuffer），读 tone mapping 前 rgba16float 探针像素，逐通道比较并 console 输出。
 
 **复用 S2 的现成资产与参数（不重做）**：
 
@@ -191,15 +200,14 @@ defer 的 GBuffer 无法完整恢复 forward 的全部逐像素量，以下缺�
 
 #### 4.2.2 console 输出什么（预期格式）
 
+每个独立页面只在 Console 输出自己这一项与 SUMMARY：
+
 ```
 [S5-5] PASS 01 CompareSpecular parity — maxΔ=0.0011 tol=0.0025 probes=6/6
-[S5-5] PASS 02 CompareClearcoat parity — maxΔ=0.0018 tol=0.0023 probes=6/6
-[S5-5] PASS 03 CompareSheen parity — maxΔ=0.0009 tol=0.0020 probes=6/6
-[S5-5] PASS 04 unlit early-out — maxΔ=0.0000 tol=0.0020 probes=4/4
-[S5-5] PASS 05 legacy defer unchanged — maxΔ=0.0000 tol=0.0020 probes=6/6
-[S5-5] PASS 06 shadow/ID identity — shadow=exact id=exact
-[S5-5] SUMMARY 6/6 PASS · 0 FAIL · D6 tolerance ≤ max(0.002, 0.005×|S2|)
+[S5-5] SUMMARY CompareSpecular 1/1 PASS · D6 tolerance ≤ max(0.002, 0.005×|S2|)
 ```
+
+六项汇总页面的输出依次为 `01 CompareSpecular` / `02 CompareClearcoat` / `03 CompareSheen` / `04 unlit early-out` / `05 legacy defer unchanged` / `06 shadow/ID identity`，各自 1/1 PASS 才算整体达标。
 
 - 每行 `maxΔ` = 该 Compare 场景所有探针逐通道最大绝对差，`tol` = 对应通道 `max(0.002, 0.005×abs(S2))` 的最大值，`probes=n/m` = 达标探针数；任一探针超差该行 FAIL 并列出 `label 通道 S2=x S5=y Δ=... tol=...`。
 - 任一 FAIL 即不达标，不得据此建 e2e / 基线。
@@ -275,7 +283,7 @@ defer 的 GBuffer 无法完整恢复 forward 的全部逐像素量，以下缺�
 2. 新共享 WGSL `src/we/core/shaders/function/brdf/gltfPbrLight.wgsl` + `include.ts` 注册 + `gltfPBR.fs.wgsl` 薄包装改造（**独立提交、forward 零漂移**）；
 3. `deferRender.fs.wgsl` 消费链改造 + `DeferDrawCommandGenerator` group3 常驻；
 4. L2 browser test 扩展/新增 + 源码断言；
-5. L3 parity 自检示例 `examples/deferRender/s5_step5_parity.html/.ts`（含 `index.html`、`examples:generate`）；
+5. L3 parity 自检示例 `examples/deferRender/s5_step5_parity_*.html/.ts` 六个独立页 + `s5_step5_parity_common.ts`（含 `index.html`、`examples:generate`）；
 6. §3.5 缺口处置的用户拍板记录；
 7. **e2e**：§4.4 的 5 个 `e2e-cases/deferRender/defer_gltfPbr_*.html/.ts` 用例 + 5 张局部 GPU 基线（示例人工复核通过后建），`npm run e2e-index` 刷新；
 8. `npm run ci` 全绿记录、`git diff -- tests/e2e/baseline/` 仅含新增用例基线的证明（既有基线零改动）；

@@ -11,7 +11,7 @@ struct st_materialParams {
     ior                : f32,
     iorF0              : f32,
     compat             : f32,
-    pad0               : f32,
+    extraFlags         : u32, // 低 8 位 clearcoat 纹理位，次 8 位 sheen 纹理位
     iridescence        : vec4f,
     anisotropy         : vec2f, // strength, rotation
     clearcoat          : vec2f, // factor, roughness

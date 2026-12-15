@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>S5-5 · legacy defer 零漂移自检</title>
+    <style>
+        html, body { margin: 0; height: 100%; background: #101216; color: #e8e8e8; font: 13px/1.6 sans-serif; }
+        main { padding: 16px; }
+        p.note { max-width: 820px; color: #b9c2cf; }
+    </style>
+    <script src="./s5_step5_parity_legacy.ts" type="module"></script>
+</head>
+<body>
+    <main>
+        <p><a href="./index.html">返回 deferRender 示例目录</a></p>
+        <h1>S5-5 · legacy defer 零漂移自检</h1>
+        <p class="note">非 gltfPbr 的 PBR 球分别以 forwardRender 与 deferRender 渲染，验证 legacy calcLightAndShadow 路径未被 gltfPbr 分支影响。
+            打开 Console 查看结果。</p>
+    </main>
+</body>
+</html>

@@ -1,4 +1,5 @@
 //deferRender.fs.wgsl   ,start
+// S5-5：gltfPbr 分支按逐像素材质标记分派，uniformity 诊断下沉到共享函数属性。
 
 #includeFile "entity/quad/quad.vs.wgsl"
 #includeFile "graphic/bindgroup3/bindgroup.wgsl"
@@ -26,9 +27,11 @@ struct st_camera_invertvp_position {
 @group(1) @binding(6) var u_depth_texture: texture_depth_2d;
 @group(1) @binding(7) var u_pbr_texture: texture_2d<u32>;
 @group(1) @binding(8) var<uniform> u_camera_VP_position: st_camera_invertvp_position;
+// S5-5：S5-4 写入的逐像素 lobe 派生量（rgba32uint，group1 binding9）。
+@group(1) @binding(9) var u_lobePixel0: texture_2d<u32>;
 
 
-#includeFile "system/structOfCamera.wgsl" 
+#includeFile "system/structOfCamera.wgsl"
 #includeFile "system/system.wgsl"
 #includeFile "function/encodeAndDecode.wgsl"
 #includeFile "shadowmap/fn_pcss.wgsl"
@@ -39,6 +42,63 @@ struct st_camera_invertvp_position {
 #includeFile "math/baseconst.wgsl"
 // #includeFile "math/TBN.wgsl"
 #includeFile "math/random.wgsl"
+// S5-5：共享 gltfPbr 光照体依赖的 lobe 纯函数；brdf_f/d/g/metal_dielectric/ibl 已由 PBRfunction 提供。
+#includeFile "function/brdf/lobe_specular.wgsl"
+#includeFile "function/brdf/lobe_clearcoat.wgsl"
+#includeFile "function/brdf/lobe_sheen.wgsl"
+#includeFile "function/brdf/lobe_iridescence.wgsl"
+#includeFile "function/brdf/lobe_anisotropy.wgsl"
+#includeFile "function/brdf/lobe_transmission.wgsl"
+#includeFile "function/brdf/lobe_volume.wgsl"
+
+// S5-5：defer 侧 hook —— 无 clustered / 无透射背景，固定用全灯范围与退避值。
+struct st_gltfPbrLightRange {
+    total : u32,
+    fullRange : u32,
+    globalOffset : u32,
+    globalCount : u32,
+    localOffset : u32,
+    localCount : u32,
+};
+
+fn gltfPbrFullLightRange() -> st_gltfPbrLightRange {
+    var range : st_gltfPbrLightRange;
+    range.total = u_lights.lightNumber;
+    range.fullRange = 1u;
+    range.globalOffset = 0u;
+    range.globalCount = 0u;
+    range.localOffset = 0u;
+    range.localCount = 0u;
+    return range;
+}
+
+fn gltfPbrLightPrepareLightsHook(_position : vec4f, _worldPosition : vec3f) -> st_gltfPbrLightRange {
+    return gltfPbrFullLightRange();
+}
+
+fn gltfPbrLightSlotHook(_range : st_gltfPbrLightRange, index : u32) -> u32 {
+    return index;
+}
+
+fn gltfPbrLightTransmissionBackdropHook(
+    _screenPosition : vec4f,
+    _worldPosition : vec3f,
+    _ray : vec3f,
+    _iorScale : f32,
+    _rawRoughness : f32,
+    _transmissionT : f32,
+    _envBRDF : vec2f,
+    _f0 : vec3f,
+    _f90 : vec3f,
+    _volumeTransmission : vec3f,
+    _albedo : vec3f,
+    ambientDiffuse : vec3f) -> vec3f
+{
+    // D2：defer 不聚合透射；共享函数以 hasTransmission=false 门控，此处仅为编译期退避。
+    return ambientDiffuse;
+}
+
+#includeFile "function/brdf/gltfPbrLight.wgsl"
 
 
 fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> vec3<f32> {
@@ -55,14 +115,16 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
 @fragment fn fs( @builtin(position) pos : vec4f) ->  @location(0) vec4f {
     init_system_fs();   
     let uv =vec2i(floor(pos.xy));
-    // S5-3：取 entityID → materialId 的查表链路（本步不参与光照，像素零变化）。
-    // 变量以 _ 开头仅用于触发取数，编译器可静态消除；真实消费在 S5-4/5。
-    let _entityID = textureLoad(u_idTexture, uv, 0).r;
-    let _materialId = u_entityMaterialId[_entityID];
-    let pbr_data=textureLoad(u_pbr_texture,uv,0);   
-    let pbr_r:vec4u = decode_u32_to_u8x4(pbr_data.r);
-    let pbr_g:vec4u = decode_u32_to_u8x4(pbr_data.g);
-    let pbr_b:vec4u = decode_u32_to_u8x4(pbr_data.b);
+    // S5-5：GBuffer id 为 (stage<<30)|(node<<14)|instance；材质表按 node 索引。
+    let packedEntityID = textureLoad(u_idTexture, uv, 0).r;
+    let nodeID = (packedEntityID & 0x3fffffffu) >> 14u;
+    let materialId = u_entityMaterialId[nodeID];
+    let mp = u_materialParams[materialId];
+    let lobe = unpackLobePixel0(textureLoad(u_lobePixel0, uv, 0));
+    let pbr_data=textureLoad(u_pbr_texture,uv,0);
+    let pbr_r:vec2u = decode_u32_to_u16x2(pbr_data.r);
+    let pbr_g:vec2u = decode_u32_to_u16x2(pbr_data.g);
+    let pbr_b:vec2u = decode_u32_to_u16x2(pbr_data.b);
     let pbr_a:vec4u = decode_u32_to_u8x4(pbr_data.a);
 
     var  color =textureLoad(u_colorTexture,uv,0);
@@ -72,33 +134,20 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
     let depth = textureLoad(u_depth_texture,uv,0);
     let  worldPosition =uv_and_depth_to_world_pos(vec2f(uv)/vec2f(u_camera_VP_position.resolution),depth,u_camera_VP_position.invertvp);
 
-    let  roughness:f32 =decode_u8_to_f32(pbr_r.r);
-    let  metallic:f32 = decode_u8_to_f32(pbr_r.g);//error
-    let  ao:f32 = decode_u8_to_f32(pbr_r.b);
-    let  materialKind:u32=pbr_r.a;
-    // let  roughness = RMAO.r;
-    // let  metallic = RMAO.g;
-    // let  ao = RMAO.b;
-   
-    // let  albedo =textureLoad(u_albedoTexture,uv,0);
-    let albedo_pbr:vec3f= vec3f(decode_u8_to_f32(pbr_g.r), decode_u8_to_f32(pbr_g.g), decode_u8_to_f32(pbr_g.b) );//ok
-    let acceptlight:u32=pbr_g.a;
+    let roughness:f32 = decode_unorm16(pbr_r.x);
+    let metallic:f32 = decode_unorm16(pbr_r.y);
+    let ao:f32 = decode_unorm16(pbr_b.y);
+    let materialKind:u32 = pbr_a.a & 3u;
+    let lobeFlags:u32 = pbr_a.a >> 2u;
+    let albedo_pbr:vec3f = vec3f(decode_unorm16(pbr_g.x), decode_unorm16(pbr_g.y), decode_unorm16(pbr_b.x));
+    let emissiveRGB:vec3f = vec3f(decode_u8_to_f32(pbr_a.r), decode_u8_to_f32(pbr_a.g), decode_u8_to_f32(pbr_a.b));
 
-
-
-    
-    let shadowBits = decodeShadowFromU8bit(pbr_b.a);
-    let acceptShadow:u32=shadowBits.acceptShadow;
-    let emissiveRGB:vec3f= vec3f(decode_u8_to_f32(pbr_b.r), decode_u8_to_f32(pbr_b.g), decode_u8_to_f32(pbr_b.b) );
-    // var  emissiveRGB = vec3f(0.0);
-    // emissiveRGB.r = albedo.a;
-    // emissiveRGB.g = emissiveIntensity.a;
-    // emissiveRGB.b = RMAO.a;
-
-    let shadowKind:u32=shadowBits.shadowKind;
-    let lobeFlags:u32=pbr_a.a;
-    let emissiveIntensity:vec3f= vec3f(decode_u8_to_f32(pbr_a.r), decode_u8_to_f32(pbr_a.g), decode_u8_to_f32(pbr_a.b) );
-    // let  emissiveIntensity = textureLoad(u_emissiveIntensityTexture,uv,0);
+    // S5-5：材质开关从 st_materialParams.extraFlags 高 16 位读取。
+    let flagHigh = (mp.extraFlags >> 16u) & 0xffffu;
+    let acceptlight:u32 = flagHigh & 1u;
+    let acceptShadow:u32 = (flagHigh >> 1u) & 1u;
+    let shadowKind:u32 = (flagHigh >> 2u) & 7u;
+    let emissiveIntensity:vec3f = vec3f(decode_u8_to_f32(((flagHigh >> 11u) & 0x1fu) * 8u));
 
     // let defer_u32=bitcast<u32>(worldPosition.a);
     // let defer_4xU8InF16 = decodeLightAndShadowFromU8bitToU8x4(defer_u32);
@@ -132,31 +181,80 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
     //         emissiveIntensity,
     //         );
 
-    materialColor = calcLightAndShadow(
-            u_camera_VP_position.position, 
-            // defaultCameraPosition,
+    // S5-5：materialKind=0 先早退；gltfPbr（textureFlags 高位标记）走共享 lobe 光照；
+    // 其余 legacy PBR/Phong 保持原 calcLightAndShadow 路径，像素零漂移。
+    let isGltfPbr = materialKind == 1u && (mp.textureFlags & 0x80000000u) != 0u;
+    if (materialKind == 0u) {
+        materialColor = color;
+    } else if (isGltfPbr) {
+        var p : st_gltfPbrLightParams;
+        p.featureMaskLow = mp.featureMask.x;
+        p.featureMaskHigh = mp.featureMask.y;
+        p.specularIor = vec4f(mp.specularWeight, mp.ior, mp.compat, 0.0);
+        p.specularColor = mp.specularColorFactor;
+        p.clearcoat = vec4f(mp.clearcoat.x, mp.clearcoat.y, 0.0, 0.0);
+        p.sheen = vec4f(mp.sheenColor, mp.sheenRoughness);
+        p.iridescence = mp.iridescence;
+        p.anisotropy = vec4f(mp.anisotropy.x, mp.anisotropy.y, 0.0, 0.0);
+        p.transmission = vec4f(0.0, 0.0, mp.iblIntensity, 0.0);
+        p.volume = vec4f(0.0);
+        p.volumeColor = vec3f(0.0);
+        p.worldPosition = worldPosition;
+        p.cameraPosition = u_camera_VP_position.position;
+        p.screenPosition = vec4f(pos.xy, 0.0, 1.0);
+        p.modelScaleAndOrientation = vec4f(1.0, 1.0, 1.0, 1.0);
+        p.normal = normal.rgb;
+        p.geometricNormal = normalize(normal.rgb);
+        p.normalUv = vec2f(uv) / vec2f(u_camera_VP_position.resolution);
+        p.vertexTangent = vec4f(0.0);
+        p.anisotropyDir = mp.anisotropy;
+        p.anisotropyStrength = mp.anisotropy.x;
+        // 用户裁决：无 vertexTangent，frame 用单位基近似；alphas 仍按 S2 公式算。
+        let hasAniso = (mp.featureMask.x & (1u << 19u)) != 0u;
+        p.hasAnisotropy = select(0u, 1u, hasAniso);
+        p.tbn = mat3x3f(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
+        p.anisoAlphas = select(vec2f(0.0), gltfPbrAnisoAlphas(roughness, mp.anisotropy.x), hasAniso);
+        p.albedo = albedo_pbr;
+        p.metallic = metallic;
+        p.roughness = roughness;
+        p.rawRoughness = roughness; // 用户裁决：GBuffer 存 clamp 后粗糙度，近似 rawRoughness
+        p.ao = ao;
+        p.color = color;
+        p.emissiveColor = emissiveRGB;
+        p.emissiveIntensity = emissiveIntensity.rgb;
+        p.specularA = lobe.specularA;
+        p.specularColorTex = lobe.specularColor;
+        p.transmissionT = 0.0;
+        p.volumeThickness = 0.0;
+        // GBuffer.normal 为 rgba16float：无 clearcoat normal 纹理时直接用它替代 lobePixel0 的
+        // 8-bit octahedral ccNormal；无 sheen 纹理时用材质表 f32 常量，消除 8-bit 量化。
+        let ccTextureFlags = mp.extraFlags & 0xffu;
+        let sheenTextureFlags = (mp.extraFlags >> 8u) & 0xffu;
+        p.ccFactor = select(lobe.ccFactor, mp.clearcoat.x, (ccTextureFlags & 1u) == 0u);
+        p.ccRoughness = select(lobe.ccRoughness, mp.clearcoat.y, (ccTextureFlags & 2u) == 0u);
+        p.ccNormal = normalize(normal.rgb);
+        p.sheenColor = select(lobe.sheenColor, mp.sheenColor, (sheenTextureFlags & 1u) == 0u);
+        p.sheenRoughness = select(lobe.sheenRoughness, mp.sheenRoughness, (sheenTextureFlags & 2u) == 0u);
+        p.iridescenceFactor = mp.iridescence.x; // 用户裁决：per-material 近似，无逐像素纹理
+        p.iridescenceThickness = mp.iridescence.w;
+        p.hasTransmission = 0u;
+        p.frontFacing = 1u;
+        materialColor = gltfPbrLightShared(p);
+    } else {
+        materialColor = calcLightAndShadow(
+            u_camera_VP_position.position,
             worldPosition.rgb,
             normal.rgb,
-            // albedo.rgb,
             albedo_pbr,
             metallic,
             roughness,
             ao,
-            color,//vec3f(1),albedo的颜色已经在color中，不需要再乘以albedo
+            color,
             emissiveRGB,
             emissiveIntensity.rgb,
             materialKind
-            );
-
-    if(materialKind==0){  
-          materialColor =color;
-          }
-    else if(materialKind==1){
-        //   materialColor =worldPosition;
+        );
     }
-    // else if(materialKind==2){
-    //     // materialColor = calcLightAndShadowOfPhong(
-    // }
 
     //测试阴影贴图
     // let depthTest=textureLoad(u_shadowmap_depth_texture, vec2i(i32(pos.x),i32(pos.y)),1,0) ;//第一个方向光的阴影

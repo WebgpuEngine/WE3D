@@ -14,6 +14,8 @@
 export const ST_materialParam_Size = 96;
 /** 初始容量（materialId 槽数） */
 export const V_materialParamCapacity = 256;
+/** entityID → materialId 的查表容量；GBuffer id 解出的 nodeID 可能远大于材质槽数。 */
+const V_deferEntityCapacity = 1 << 18;
 /** lobePixel0 的 8bit 槽位数（1 × rgba32uint = 16 槽） */
 export const V_lobePixel0SlotCapacity = 16;
 /** 自检探针写入的 featureMaskLow 标记值：非 0，用于证明 GPUBuffer 真的被写过 */
@@ -41,8 +43,18 @@ export interface I_DeferMaterialParams {
     iridescence?: [number, number, number, number];
     anisotropy?: [number, number];
     clearcoat?: [number, number];
+    /** clearcoat 纹理位：bit0=factor, bit1=roughness, bit2=normal。 */
+    ccTextureFlags?: number;
     sheenColor?: [number, number, number];
     sheenRoughness?: number;
+    /** sheen 纹理位：bit0=color, bit1=roughness。 */
+    sheenTextureFlags?: number;
+    /** 原 pbr 通道腾出的材质开关，打包进 extraFlags 高 16 位。 */
+    acceptLight?: number;
+    shadowAccept?: number;
+    shadowKind?: number;
+    lobeFlags?: number;
+    emissiveIntensity?: number;
 }
 
 /** 构造输入值 */
@@ -187,7 +199,20 @@ function writeMaterialParams(view: DataView, base: number, p: I_DeferMaterialPar
     view.setFloat32(base + 32, p.ior ?? 1.5, true);
     view.setFloat32(base + 36, p.iorF0 ?? 0.04, true);
     view.setFloat32(base + 40, p.compat ?? 0, true);
-    view.setFloat32(base + 44, 0, true);
+    // extraFlags：低 16 位 lobe 纹理位；高 16 位为从 pbr 通道迁出的材质开关。
+    const lowFlags = ((p.ccTextureFlags ?? 0) & 0xff) | (((p.sheenTextureFlags ?? 0) & 0xff) << 8);
+    const emissiveBits = Math.min(
+        31,
+        Math.max(0, Math.round(((p.emissiveIntensity ?? 1) * 255) / 8)),
+    );
+    const highFlags =
+        ((p.acceptLight ?? 1) & 1) |
+        (((p.shadowAccept ?? 1) & 1) << 1) |
+        (((p.shadowKind ?? 0) & 7) << 2) |
+        (((p.lobeFlags ?? 0) & 0x3f) << 5) |
+        ((emissiveBits & 0x1f) << 11);
+    const extraFlags = (lowFlags | (highFlags << 16)) >>> 0;
+    view.setUint32(base + 44, extraFlags, true);
     // slot3: iridescence factor/ior/thicknessMin/thicknessMax
     const irid = p.iridescence ?? [0, 1.3, 100, 400];
     for (let i = 0; i < 4; i++) view.setFloat32(base + 48 + i * 4, irid[i], true);
@@ -233,7 +258,7 @@ export class DeferMaterialTableManager {
         this.device = input.device;
         this.capacity = input.capacity ?? V_materialParamCapacity;
         this.cpuMaterial = new ArrayBuffer(this.capacity * ST_materialParam_Size);
-        this.cpuEntity = new Uint32Array(this.capacity);
+        this.cpuEntity = new Uint32Array(V_deferEntityCapacity);
         this.createBuffers();
     }
 
@@ -341,11 +366,16 @@ export class DeferMaterialTableManager {
         return { materialId, materialInstanceId: this.slots[materialId].materialInstanceId };
     }
 
+    /** 诊断用：读取指定材质槽的 CPU 参数（不做 GPU 回读）。 */
+    getParams(materialId: number): I_DeferMaterialParams | undefined {
+        return this.slots[materialId]?.params;
+    }
+
     private grow(): void {
         const nextCapacity = Math.max(1, this.capacity * 2);
         const nextCpu = new ArrayBuffer(nextCapacity * ST_materialParam_Size);
         new Uint8Array(nextCpu).set(new Uint8Array(this.cpuMaterial));
-        const nextEntity = new Uint32Array(nextCapacity);
+        const nextEntity = new Uint32Array(V_deferEntityCapacity);
         nextEntity.set(this.cpuEntity);
         this.materialBuffer.destroy();
         this.entityMaterialIdBuffer.destroy();

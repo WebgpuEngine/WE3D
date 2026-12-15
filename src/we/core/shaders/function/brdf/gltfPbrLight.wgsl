@@ -1,0 +1,358 @@
+// S5-5 · gltfPbrLight 共享数学体（纯函数 include，无 @group 声明）。
+// forward / defer 共用同一份 lobe + IBL + punctual 公式；参数由 st_gltfPbrLightParams 注入。
+// 宿主 shader 必须在 include 本文件之前定义以下 hook（本文件只调用、不声明）：
+//   gltfPbrLightPrepareLightsHook(screenPosition, worldPosition) -> st_gltfPbrLightRange
+//   gltfPbrLightSlotHook(range, index) -> u32
+//   gltfPbrLightTransmissionBackdropHook(...) -> vec3f
+// 这样 forward 保留 clustered 查表与真实透射背景，defer 使用全灯范围与固定退避值。
+
+const V_BIT_ANISOTROPY : u32 = 19u;
+const V_BIT_CLEARCOAT : u32 = 20u;
+const V_BIT_SHEEN : u32 = 21u;
+const V_BIT_IRIDESCENCE : u32 = 22u;
+const V_BIT_SPECULAR : u32 = 23u;
+const V_BIT_IOR : u32 = 24u;
+
+struct st_gltfPbrLightParams {
+    featureMaskLow : u32,
+    featureMaskHigh : u32,
+    specularIor : vec4f,       // x=factor, y=ior, z=compat, w=texture flags
+    specularColor : vec3f,
+    clearcoat : vec4f,         // x=factor, y=roughness
+    sheen : vec4f,             // rgb=color, a=roughness
+    iridescence : vec4f,       // x=factor, y=ior, z=thicknessMin, w=thicknessMax
+    anisotropy : vec4f,        // x=strength, y=rotation
+    transmission : vec4f,      // z=ibl intensity
+    volume : vec4f,
+    volumeColor : vec3f,
+
+    worldPosition : vec3f,
+    cameraPosition : vec3f,
+    screenPosition : vec4f,
+    modelScaleAndOrientation : vec4f,
+
+    normal : vec3f,
+    geometricNormal : vec3f,
+    normalUv : vec2f,
+    vertexTangent : vec4f,
+    anisotropyDir : vec2f,
+    anisotropyStrength : f32,
+    hasAnisotropy : u32,
+    tbn : mat3x3f,
+    anisoAlphas : vec2f,
+
+    albedo : vec3f,
+    metallic : f32,
+    roughness : f32,
+    rawRoughness : f32,
+    ao : f32,
+    color : vec4f,
+    emissiveColor : vec3f,
+    emissiveIntensity : vec3f,
+
+    specularA : f32,
+    specularColorTex : vec3f,
+    transmissionT : f32,
+    volumeThickness : f32,
+    ccFactor : f32,
+    ccRoughness : f32,
+    ccNormal : vec3f,
+    sheenColor : vec3f,
+    sheenRoughness : f32,
+    iridescenceFactor : f32,
+    iridescenceThickness : f32,
+
+    hasTransmission : u32,
+    frontFacing : u32,
+};
+
+fn gltfPbrLightHasFeature(low : u32, high : u32, bit : u32) -> bool {
+    if (bit < 32u) {
+        return (low & (1u << bit)) != 0u;
+    }
+    return (high & (1u << (bit - 32u))) != 0u;
+}
+
+// Same range and cone attenuation for reflected and transmitted punctual light.
+fn gltfPbrPunctualLightAt(light : st_light, position : vec3f) -> vec4f {
+    if (light.kind == 0) { return vec4f(light.direction, light.intensity); }
+    let delta = light.position - position;
+    let d2 = max(dot(delta, delta), 0.000001);
+    let direction = normalize(delta);
+    var attenuation = light.intensity / d2;
+    if (light.distance > 0.0) {
+        let rangeFade = clamp(1.0 - sqrt(d2) / light.distance, 0.0, 1.0);
+        attenuation = attenuation * pow(rangeFade, 4.0);
+    }
+    if (light.kind == 2) {
+        let cone = smoothstep(cos(light.angle.y), cos(light.angle.x),
+            dot(direction, normalize(-light.direction)));
+        attenuation = attenuation * cone;
+    }
+    return vec4f(direction, attenuation);
+}
+
+fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
+    let worldPosition = p.worldPosition;
+    let wo = normalize(p.cameraPosition - worldPosition);
+    let hasTransmission = p.hasTransmission != 0u;
+    let frontFacing = p.frontFacing != 0u;
+    let NdotV = max(dot(p.normal, wo), 0.0);
+    let hasSpecular = gltfPbrLightHasFeature(p.featureMaskLow, p.featureMaskHigh, V_BIT_SPECULAR);
+    let hasIor = gltfPbrLightHasFeature(p.featureMaskLow, p.featureMaskHigh, V_BIT_IOR);
+    let iorCompatibility = hasIor && p.specularIor.z > 0.5;
+    let hasOpticalTransmission = hasTransmission && !iorCompatibility;
+    let usesDielectricLayers = hasSpecular || hasIor || hasOpticalTransmission;
+    let fullIorFresnel = iorCompatibility && !hasSpecular;
+    let hasClearcoat =
+        gltfPbrLightHasFeature(p.featureMaskLow, p.featureMaskHigh, V_BIT_CLEARCOAT) && p.ccFactor > 0.0;
+    let iorF0 = gltfPbrIorToF0(p.specularIor.y, p.specularIor.z);
+    let ccFresnel = gltfPbrClearcoatFresnel(iorF0, 1.0, max(dot(p.ccNormal, wo), 0.0));
+    let ccWeight = select(0.0, p.ccFactor * ccFresnel, hasClearcoat);
+    let hasSheen = gltfPbrLightHasFeature(p.featureMaskLow, p.featureMaskHigh, V_BIT_SHEEN);
+    let sheenMax = max(max(p.sheenColor.r, p.sheenColor.g), p.sheenColor.b);
+    let sheenE_V = select(0.0, textureSampleLevel(
+        u_ibl_sheen_lut, u_sampler_ibl_sheen_lut,
+        clamp(vec2f(NdotV, p.sheenRoughness), vec2f(0.0), vec2f(1.0)), 0.0).r, hasSheen);
+
+    var F0 = gltfPbrF0(p.albedo, p.metallic);
+    var f0Base = vec3f(select(0.04, iorF0, hasIor));
+    var specularWeight = 1.0;
+    if (hasSpecular) {
+        f0Base = gltfPbrSpecularF0Base(iorF0, p.specularColor, p.specularColorTex);
+        specularWeight = p.specularIor.x * p.specularA;
+    }
+    let f0 = f0Base * specularWeight;
+    let f90 = vec3f(specularWeight);
+    let transmissionActive = hasOpticalTransmission && p.transmissionT > 0.0 && p.metallic < 1.0;
+    let iorScale = gltfPbrTransmissionIorScale(p.specularIor.y, iorCompatibility);
+    var ray = vec3f(0.0);
+    if (transmissionActive && p.volumeThickness > 0.0) {
+        let eta = 1.0 / max(p.specularIor.y, 1.0);
+        ray = gltfPbrTransmissionRay(p.normal, wo, p.volumeThickness, p.modelScaleAndOrientation.xyz, eta);
+    }
+    let volumeTransmission = gltfPbrVolumeAttenuation(length(ray), p.volume.y, p.volumeColor);
+
+    var iridFactor = 0.0;
+    var iridDielectric = vec3f(0.0);
+    var iridMetallic = vec3f(0.0);
+    if (gltfPbrLightHasFeature(p.featureMaskLow, p.featureMaskHigh, V_BIT_IRIDESCENCE)) {
+        if (!iorCompatibility) {
+            iridDielectric = gltfPbrEvalIridescence(
+                1.0, p.iridescence.y, NdotV, p.iridescenceThickness, f0Base);
+        }
+        iridMetallic = gltfPbrEvalIridescence(
+            1.0, p.iridescence.y, NdotV, p.iridescenceThickness, p.albedo);
+        iridFactor = select(p.iridescenceFactor, 0.0, p.iridescenceThickness <= 0.0);
+    }
+
+    var Lo = vec3f(0.0);
+    let lightRange = gltfPbrLightPrepareLightsHook(p.screenPosition, worldPosition);
+
+    if (lightRange.total > 0u) {
+        for (var i : u32 = 0u; i < lightRange.total; i = i + 1u) {
+            let slot = gltfPbrLightSlotHook(lightRange, i);
+            if (slot >= u_lights.lightNumber) {
+                continue;
+            }
+            let light = u_lights.lights[slot];
+            let incidentLight = gltfPbrPunctualLightAt(light, worldPosition);
+            let wi = incidentLight.xyz;
+            let attenuation = incidentLight.w;
+
+            let NdotL = max(dot(p.normal, wi), 0.0);
+            let radiance = light.color * attenuation * NdotL;
+            var halfVector = normalize(wi + wo);
+            if ((hasOpticalTransmission || iorCompatibility) && dot(wi + wo, wi + wo) <= 1e-12) {
+                halfVector = p.normal;
+            }
+            let VdotH = dot(halfVector, wo);
+            var specNoF : f32;
+            if (p.hasAnisotropy != 0u) {
+                let anisoD = gltfPbrAnisoD(
+                    clamp(dot(p.normal, halfVector), 0.001, 1.0),
+                    dot(p.tbn[0], halfVector), dot(p.tbn[1], halfVector),
+                    p.anisoAlphas.x, p.anisoAlphas.y);
+                let anisoV = gltfPbrAnisoV(
+                    NdotL, NdotV,
+                    dot(p.tbn[1], wo), dot(p.tbn[0], wo),
+                    dot(p.tbn[0], wi), dot(p.tbn[1], wi),
+                    p.anisoAlphas.x, p.anisoAlphas.y);
+                specNoF = anisoV * anisoD;
+            } else if (hasOpticalTransmission) {
+                specNoF = gltfPbrTransmissionGgx(NdotL, NdotV,
+                    clamp(dot(p.normal, halfVector), 0.0, 1.0), p.roughness * p.roughness);
+            } else {
+                let NDF = DistributionGGX(p.normal, halfVector, p.roughness);
+                let G = geometrySmithHeightCorrelated(p.normal, wo, wi, p.roughness);
+                specNoF = (NDF * G) / max(4.0 * NdotV * NdotL, 0.0001);
+            }
+            var diffuse : vec3f;
+            var specular : vec3f;
+            var metalLayer : vec3f;
+            var dielectricFresnel = vec3f(0.0);
+            if (usesDielectricLayers) {
+                let Fd = gltfPbrSpecularFresnelSchlick(f0, f90, VdotH);
+                dielectricFresnel = Fd;
+                let Fm = gltfPbrSpecularFresnelSchlick(p.albedo, vec3f(1.0), VdotH);
+                diffuse = gltfPbrDiffuse(Fd, p.albedo, 0.0);
+                specular = specNoF * Fd;
+                metalLayer = specNoF * Fm;
+            } else {
+                let F = fresnelSchlick(max(VdotH, 0.0), F0);
+                diffuse = gltfPbrDiffuse(F, p.albedo, p.metallic);
+                specular = specNoF * F;
+                metalLayer = vec3f(0.0);
+            }
+
+            let visibility = getVisibilityOflight(light, worldPosition, p.normal);
+            var dielectricLayer = diffuse + specular;
+            var metalLayerIrid = metalLayer;
+            if (iridFactor > 0.0) {
+                if (!iorCompatibility) {
+                    let filmDiffuse = gltfPbrDiffuse(iridDielectric, p.albedo, 0.0);
+                    dielectricLayer = mix(
+                        dielectricLayer, filmDiffuse + specNoF * iridDielectric, iridFactor);
+                    dielectricFresnel = mix(dielectricFresnel, iridDielectric, iridFactor);
+                }
+                metalLayerIrid = mix(metalLayer, specNoF * iridMetallic, iridFactor);
+            }
+            let baseLayer = mix(dielectricLayer, metalLayerIrid, p.metallic);
+            var layerContribution = baseLayer * radiance * visibility;
+            if (transmissionActive) {
+                let exitWorld = worldPosition + ray;
+                let exitLight = gltfPbrPunctualLightAt(light, exitWorld);
+                let btdf = gltfPbrPunctualTransmission(p.normal, wo, exitLight.xyz,
+                    p.rawRoughness * p.rawRoughness * iorScale, f0, f90);
+                let transmitted = btdf * light.color * exitLight.w * visibility * volumeTransmission * p.albedo;
+                let diffuseRadiance = radiance * visibility * p.albedo / 3.14159265359;
+                layerContribution += (transmitted - diffuseRadiance)
+                    * (vec3f(1.0) - dielectricFresnel) * (1.0 - p.metallic) * p.transmissionT;
+            }
+
+            if (hasSheen) {
+                let sheenLobe = gltfPbrSheenBRDF(p.normal, wo, wi, p.sheenColor, p.sheenRoughness);
+                let sheenScale = min(
+                    1.0 - sheenMax * sheenE_V,
+                    1.0 - sheenMax * textureSampleLevel(
+                        u_ibl_sheen_lut, u_sampler_ibl_sheen_lut,
+                        clamp(vec2f(NdotL, p.sheenRoughness), vec2f(0.0), vec2f(1.0)), 0.0).r);
+                if (hasTransmission) {
+                    layerContribution = layerContribution * sheenScale + sheenLobe * radiance * visibility;
+                } else {
+                    layerContribution = (baseLayer * sheenScale + sheenLobe) * radiance * visibility;
+                }
+            }
+            if (hasClearcoat) {
+                let intensityCC = light.color * attenuation;
+                let lcc = intensityCC * gltfPbrClearcoatPunctualBRDF(p.ccNormal, wo, wi, p.ccRoughness) * visibility;
+                layerContribution = mix(layerContribution, vec3f(lcc), ccWeight);
+            }
+
+            Lo = Lo + layerContribution;
+        }
+    }
+
+    var ambientIbl = vec3f(0.0);
+    var specularIbl = vec3f(0.0);
+    var sheenIbl = vec3f(0.0);
+    let localAmbient = u_lights.ambient.color * u_lights.ambient.intensity * p.albedo * p.ao;
+    let iblEnabled = u_ibl_base_info.enable_ibl == 1;
+    if (iblEnabled || hasOpticalTransmission || iorCompatibility) {
+        if (iblEnabled) {
+            let sh = f32_to_vec3f(&u_ibl_base_info.sh, u_ibl_base_info.use_ibl_index);
+            if (u_ibl_base_info.filament_sh == 1) {
+                ambientIbl = get_diffuse_from_ibl_filament(p.normal, p.albedo, p.ao, sh);
+            } else {
+                ambientIbl = get_diffuse_from_ibl(p.normal, p.albedo, p.ao, sh);
+            }
+        }
+        var reflection = reflect(-wo, p.normal);
+        if (p.hasAnisotropy != 0u) {
+            let bentNormal = gltfPbrAnisoIblBentNormal(
+                p.normal, wo, p.roughness, p.anisotropyStrength, p.tbn[1]);
+            reflection = normalize(reflect(-wo, bentNormal));
+        }
+        let iblRoughness = select(p.roughness, p.rawRoughness, hasOpticalTransmission);
+        var prefiltered = vec3f(0.0);
+        if (iblEnabled) {
+            let mipLevel = iblRoughness * f32(u_ibl_base_info.mip_level);
+            prefiltered = textureSampleLevel(
+                u_ibl_prefiltered, u_sampler_ibl_prefiltered, reflection, mipLevel).rgb;
+        }
+        let envBRDF = textureSampleLevel(
+            u_ibl_dfg_lut, u_sampler_ibl_dfg_lut, vec2f(NdotV, iblRoughness), 0.0).rg;
+        if (hasOpticalTransmission) {
+            let ambientDiffuse = ambientIbl + localAmbient;
+            var diffuseInput = ambientDiffuse;
+            diffuseInput = gltfPbrLightTransmissionBackdropHook(
+                p.screenPosition, worldPosition, ray, iorScale, p.rawRoughness, p.transmissionT,
+                envBRDF, f0, f90, volumeTransmission, p.albedo, ambientDiffuse);
+            let Fdi = gltfPbrIblGgxFresnel(NdotV, iblRoughness, f0Base, specularWeight, envBRDF);
+            let Fme = gltfPbrIblGgxFresnel(NdotV, iblRoughness, p.albedo, 1.0, envBRDF);
+            let dielectric = mix(Fdi, iridDielectric, iridFactor);
+            let metal = mix(Fme, iridMetallic, iridFactor);
+            ambientIbl = diffuseInput * (vec3f(1.0) - dielectric) * (1.0 - p.metallic);
+            specularIbl = prefiltered * mix(dielectric, metal, p.metallic) * p.transmission.z;
+        } else if (usesDielectricLayers) {
+            let Fdi = select(gltfPbrIblGgxFresnel(NdotV, p.roughness, f0Base, specularWeight, envBRDF),
+                vec3f(1.0), fullIorFresnel);
+            let Fme = gltfPbrIblGgxFresnel(NdotV, p.roughness, p.albedo, 1.0, envBRDF);
+            var specIblDielectric = prefiltered * Fdi;
+            var specIblMetallic = prefiltered * Fme;
+            let ambientDiffuse = ambientIbl + select(vec3f(0.0), localAmbient, iorCompatibility);
+            var ambIbl = gltfPbrIblDiffuse(Fdi, p.metallic, ambientDiffuse);
+            if (iridFactor > 0.0) {
+                if (!iorCompatibility) {
+                    specIblDielectric = mix(
+                        specIblDielectric, prefiltered * iridDielectric, iridFactor);
+                    ambIbl = mix(ambIbl, gltfPbrIblDiffuse(iridDielectric, p.metallic, ambientDiffuse), iridFactor);
+                }
+                specIblMetallic = mix(specIblMetallic, prefiltered * iridMetallic, iridFactor);
+            }
+            specularIbl = mix(specIblDielectric, specIblMetallic, p.metallic) * p.transmission.z;
+            ambientIbl = ambIbl;
+        } else {
+            let Fibl = fresnelSchlickRoughness(NdotV, F0, p.roughness);
+            let baseSpecIbl = prefiltered * gltfPbrEnvBRDF(Fibl, envBRDF);
+            var specIbl = baseSpecIbl;
+            var ambIbl = gltfPbrIblDiffuse(Fibl, p.metallic, ambientIbl);
+            if (iridFactor > 0.0) {
+                let iridEnvDielectric = prefiltered * gltfPbrEnvBRDF(iridDielectric, envBRDF);
+                let iridEnvMetallic = prefiltered * gltfPbrEnvBRDF(iridMetallic, envBRDF);
+                specIbl = mix(specIbl, mix(iridEnvDielectric, iridEnvMetallic, p.metallic), iridFactor);
+                ambIbl = mix(ambIbl, gltfPbrIblDiffuse(iridDielectric, p.metallic, ambientIbl), iridFactor);
+            }
+            specularIbl = specIbl * p.transmission.z;
+            ambientIbl = ambIbl;
+        }
+        if (hasSheen) {
+            let sheenBrdf = textureSampleLevel(
+                u_ibl_sheen_lut, u_sampler_ibl_sheen_lut,
+                clamp(vec2f(NdotV, p.sheenRoughness), vec2f(0.0), vec2f(1.0)), 0.0).b;
+            let sheenLod = p.sheenRoughness * f32(u_ibl_base_info.mip_level);
+            let sheenEnv = textureSampleLevel(
+                u_ibl_prefiltered, u_sampler_ibl_prefiltered, reflection, sheenLod).rgb;
+            sheenIbl = select(vec3f(0.0), sheenEnv * p.sheenColor * sheenBrdf * p.transmission.z, iblEnabled);
+            let sheenScaleIBL = 1.0 - sheenMax * sheenE_V;
+            ambientIbl = ambientIbl * sheenScaleIBL;
+            specularIbl = specularIbl * sheenScaleIBL;
+        }
+    }
+
+    let ambient = select(localAmbient, vec3f(0.0), hasOpticalTransmission || iorCompatibility) + ambientIbl;
+    var baseRadiance = ambient + specularIbl + sheenIbl;
+    if (hasClearcoat && (iblEnabled || hasOpticalTransmission || iorCompatibility)) {
+        let ccReflection = reflect(-wo, p.ccNormal);
+        let ccLod = p.ccRoughness * f32(u_ibl_base_info.mip_level);
+        var ccIBL = vec3f(0.0);
+        if (iblEnabled) {
+            ccIBL = textureSampleLevel(
+                u_ibl_prefiltered, u_sampler_ibl_prefiltered, ccReflection, ccLod).rgb * p.transmission.z;
+        }
+        baseRadiance = mix(baseRadiance, ccIBL, ccWeight);
+    }
+    let direct = baseRadiance + Lo;
+    let emissiveFinal = p.emissiveColor * p.emissiveIntensity * (1.0 - ccWeight);
+    return vec4f(direct + emissiveFinal, p.color.a);
+}

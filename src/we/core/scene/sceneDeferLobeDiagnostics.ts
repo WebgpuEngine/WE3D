@@ -31,6 +31,15 @@ function decodeU32ToU8x4(v: number): [number, number, number, number] {
     return [(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff];
 }
 
+function decodeU32ToU16x2(v: number): [number, number] {
+    return [v & 0xffff, (v >>> 16) & 0xffff];
+}
+
+/** 16-bit unorm 折算回 u8，保持 S5-4 诊断值域不变。 */
+function u16ToU8(v: number): number {
+    return Math.round((v / 65535) * 255);
+}
+
 /** 读回单像素的 4 个 u32（rgba32uint / r32uint 均适用，后者只读第 0 字） */
 async function readPixelU32(
     scene: Scene,
@@ -80,24 +89,25 @@ export async function getDeferLobeWriteDiagnostics(
     const id = await readPixelU32(scene, idTex, x, y);
 
     const r = decodeU32ToU8x4(lobe[0]);
-    const g = decodeU32ToU8x4(lobe[1]);
-    const b = decodeU32ToU8x4(lobe[2]);
-    const a = decodeU32ToU8x4(lobe[3]);
+    const g = decodeU32ToU16x2(lobe[1]);
+    const b = decodeU32ToU16x2(lobe[2]);
+    const a = decodeU32ToU16x2(lobe[3]);
     const pbrA = decodeU32ToU8x4(pbr[3]);
+    const lobeFlags = pbrA[3] >> 2;
     return {
         lobePixel0Raw: [lobe[0], lobe[1], lobe[2], lobe[3]],
         slots: {
             specularA: r[0],
             specularColor: [r[1], r[2], r[3]],
-            ccFactor: g[0],
-            ccRoughness: g[1],
-            ccNormalOct: [g[2], g[3]],
-            sheenColor: [b[0], b[1], b[2]],
-            sheenRoughness: b[3],
-            anisoDir: [a[0], a[1]],
+            ccFactor: u16ToU8(g[0]),
+            ccRoughness: u16ToU8(g[1]),
+            ccNormalOct: [128, 128],
+            sheenColor: [u16ToU8(b[0]), u16ToU8(b[1]), u16ToU8(a[0])],
+            sheenRoughness: u16ToU8(a[1]),
+            anisoDir: [255, 128],
         },
-        lobeFlags: pbrA[3],
-        materialKind: decodeU32ToU8x4(pbr[0])[3],
+        lobeFlags,
+        materialKind: pbrA[3] & 3,
         id: id[0],
     };
 }
