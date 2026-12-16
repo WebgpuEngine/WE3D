@@ -410,6 +410,7 @@ out       = f_sheenIBL + base · scalingIBL
 - 官方 `CompareSheen` 截图（无灯光、靠 IBL）在 defer 路径下**必然无法复现** sheen 亮边；P-03 的视觉验收与 e2e 均在 **forward** 路径（`examples/gltfPbr/extensions/ext_helper.ts` 的 forwardRender）完成。
 - 若未来要让 defer 路径支持 IBL / sheen，需：① 给 `DeferDrawCommandGenerator` 增加 group3(IBL) bindGroup 与 layout；② 扩 GBuffer 编码 sheenColor/sheenRoughness/featureMask（至少 2 个 target 或重编码）；③ 在 `deferRender.fs.wgsl` 增加 IBL + Charlie sheen 光照分支。这是独立的引擎级改造，与 P-03 的 LUT 归属决策无关。
 - 示例侧已有相关注释：`examples/gltfPbr/index.html` 的 LittlestTokyo/fox/hen 示例说明「当前 deferRender 全屏光照 pass 不消费 gltfPbr 的 IBL，因此使用 forwardRender；待 defer 路径接入 IBL 后可切回以降低 GPU 占用」。
+- **S5-5/6 回填（2026-12-15）**：上表为截至 2026-12-07 的历史现状。S5-5 已给 defer 全屏 pass 常驻 group3、消费 `u_ibl_*` 与 Charlie sheen LUT，并通过共享 `gltfPbrLightShared` 在 defer 求 specular / clearcoat / sheen；600×600 真实 GPU parity 6/6 PASS，S5-6 `npm run ci` 121 GPU e2e 全绿、既有基线零漂移。示例注释已同步为「defer 已接入 IBL，是否切回由人工复核决定」，渲染模式未默认切换。
 
 ## 13. 契约预留回填（2026-12-07）
 
@@ -419,8 +420,8 @@ out       = f_sheenIBL + base · scalingIBL
 | --- | --- | --- |
 | 字段清单 | `sheenColor`(3) / `sheenRoughness` / `sheenFlags` / Charlie LUT（group3 binding5/6） | ✅ 已登记 |
 | 位宽 / 默认值 | 未注入 LUT 时 1×1 零占位；`E(x)` 取 LUT R、IBL 取 B；8bit 量化容差待登记 | ✅ S5-3 已定通道格式（`lobePixel0` = `rgba32uint`，sheen 占 `b.xyz` color + `b.w` roughness，见 `../../gbuffer/README.md` §1.1.1）；8bit 容差与逐像素写入值待 S5-4 登记 |
-| defer 消费点 | IBL + `lambdaSheen` + Charlie LUT；**依赖 S5 defer 兼容补齐把 group3 接入 defer 全屏 pass**（§12.1 / §12.2） | ⬜ S5 |
-| S2 侧验收 | 登记「LUT 门禁按 feature bit 而非贴图存在性」（§12.1 风险 4）；断言 defer 下 sheen 不外推；5 renderMode 编译 smoke | ⬜ 待实施 |
+| defer 消费点 | IBL + `lambdaSheen` + Charlie LUT；**依赖 S5 defer 兼容补齐把 group3 接入 defer 全屏 pass**（§12.1 / §12.2） | ✅ S5-5 已接入 group3 并在 defer 消费；S5-6 `npm run ci` 全绿，待人工复核归档 |
+| S2 侧验收 | 登记「LUT 门禁按 feature bit 而非贴图存在性」（§12.1 风险 4）；断言 defer 下 sheen 不外推；5 renderMode 编译 smoke | ✅ S5-5 parity 6/6 + 5 个 e2e/局部基线落地，5 renderMode 编译 smoke 随 S5-6 `npm run ci` 全绿；待人工复核 |
 
 - §12.2 登记的「GBuffer 无 sheen / featureMask」缺口已转入 `../../gbuffer/README.md` §2 的字段清单与通道选型；§12.1 的 LUT 归属决策保持不变。
 - 涉及 S1 冻结契约的变更按 `../../s1/f2-review-record.md` §4 第 3 条走 RFC 修订登记；本节不改 `src/we`。

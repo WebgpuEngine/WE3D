@@ -39,6 +39,10 @@
     // S5-5：全精度 NdotV（forward 同款：max(dot(normal, normalize(camPos - worldPos)), 0)）。
     // 默认 0；gltfPbr 几何 pass 在法线扰动后写真实值。legacy 材质不参与 gltfPbr 分派，此值不被读。
     var deferNdotV : f32 = 0.0;
+    // S5-6 D8：forward 同款各向异性切线基与逐像素强度，写入 lobePixel1(rgba32uint) 供 defer 读回。
+    var deferAnisoTa : vec3f = vec3f(1.0, 0.0, 0.0);
+    var deferAnisoTb : vec3f = vec3f(0.0, 1.0, 0.0);
+    var deferAnisoStrength : f32 = 0.0;
     var acceptlight:u32 = 1;
     var materialKind:u32 = 0;
     var defer_4xU8InF16:u32 = 0;

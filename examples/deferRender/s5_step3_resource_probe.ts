@@ -29,18 +29,18 @@ try {
 
     check(
         '01 limits',
-        d.requiredBytesPerSample === 52 && d.adapterBytesPerSample >= 52,
+        d.requiredBytesPerSample === 68 && d.adapterBytesPerSample >= 68,
         `required=${d.requiredBytesPerSample} adapter=${d.adapterBytesPerSample}`,
     );
     check(
         '02 forward targets/bytes',
-        d.forwardTargets === 5 && d.forwardBytes === 52,
-        `期望 5/52 / 实际 ${d.forwardTargets}/${d.forwardBytes}`,
+        d.forwardTargets === 6 && d.forwardBytes === 68,
+        `期望 6/68 / 实际 ${d.forwardTargets}/${d.forwardBytes}`,
     );
     check(
         '03 MSAAinfo targets/bytes',
-        d.msaaInfoTargets === 4 && d.msaaInfoBytes === 44,
-        `期望 4/44 / 实际 ${d.msaaInfoTargets}/${d.msaaInfoBytes}`,
+        d.msaaInfoTargets === 5 && d.msaaInfoBytes === 60,
+        `期望 5/60 / 实际 ${d.msaaInfoTargets}/${d.msaaInfoBytes}`,
     );
     check(
         '04 lobePixel0 target',

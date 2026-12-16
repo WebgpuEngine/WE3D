@@ -199,7 +199,7 @@ normal attachment 随 `GBuffers.ts` 中「非 id / 非 color」共用分支 clea
 | Octahedron / spherical 编码到 `rg16snorm` 或 `rgb10a2unorm` | 4 | 2 个分量表示单位向量，信息利用率更高，理论精度优于线性 `[0,1]` 三分量；需要新增编解码函数并同步 4 个读写点 |
 | 只存 xy + 重建 z（`rg16float`） | 4 | 需额外符号位处理，且法线贴图可能给出任意朝向的法线，重建有歧义 |
 
-在画质验收通过前，**不要**为了 32 B 预算牺牲法线精度——当前已按实际用量申请 36 B，这个预算约束已无必要。
+在画质验收通过前，**不要**为了 32 B 预算牺牲法线精度——当前已按实际用量申请 68 B，这个预算约束已无必要。octahedral u16 + id 合并打包的候选契约见 [`../design/WE3D-开发路线图-20261118/gbuffer/lobePixel2-id-normal打包候选方案.md`](../design/WE3D-开发路线图-20261118/gbuffer/lobePixel2-id-normal打包候选方案.md)（未实施，待裁决）。
 
 ---
 

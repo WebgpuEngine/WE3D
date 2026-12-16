@@ -4,7 +4,7 @@
 > **本文件已合并**：此前 GBuffer 前置、契约预留、架构增补、缺陷补充中所有 GBuffer、defer、lobe 透传相关文档。旧分散文件已删除，**任何引用请只指向本文件**。
 > **关联**：`../s2/S2-工作方案.md`、`../s3-clustered-forward/README.md`、`../s4-transparent/README.md`、`../s5-deferRender/README.md`、`../transparent/README.md`、`../../../gbuffer/gbuffer-design.md`（项目级现状底座）、`../../../../src/we/core/gbuffers/base.ts`。
 > **阅读顺序**：路线图总 README → S2 工作方案 → S3 Clustered Forward → S4 透明 → 本文件（S5 defer 兼容投影）→ S5 README。
-> **扩展理解**：`./关于lobePixel的扩展理解.md` 展开说明方案 A / B / B+、纯 `materialID` 的边界，以及多 lobe 组合下的 `lobePixel` 容量与分档建议；`./关于ClusteredForward的GBuffer扩展理解.md` 说明 S3 Clustered Forward 对 GBuffer 的最小依赖、透明保留项与共存成本。
+> **扩展理解**：`./关于lobePixel的扩展理解.md` 展开说明方案 A / B / B+、纯 `materialID` 的边界，以及多 lobe 组合下的 `lobePixel` 容量与分档建议；`./关于ClusteredForward的GBuffer扩展理解.md` 说明 S3 Clustered Forward 对 GBuffer 的最小依赖、透明保留项与共存成本；`./lobePixel2-id-normal打包候选方案.md` 记录未实施的 id/normal 合并打包候选（不属现行契约）。
 
 ---
 
@@ -25,18 +25,18 @@
 
 | render pass | getter | 附件 | 字节 |
 | --- | --- | --- | --- |
-| forward / defer | `getColorAttachmentTargetsOfForward()` | `color` rgba16float(8) + `id` r32uint(4) + `normal` rgba16float(8) + `pbr` rgba32uint(16) + `lobePixel0` rgba32uint(16) + **`lobePixel1` r32float(4)** | **56 B / 6 attachments**（S5-5 落地；S5-3 为 52 B / 5，此前 36 B / 4） |
-| MSAAinfo | `getColorAttachmentTargetsOfMSAAinfo()` | `id` + `normal` + `pbr` + `lobePixel0` + **`lobePixel1`**（无 color） | **48 B / 5**（S5-5；S5-3 为 44 B / 4，此前 28 B / 3） |
+| forward / defer | `getColorAttachmentTargetsOfForward()` | `color` rgba16float(8) + `id` r32uint(4) + `normal` rgba16float(8) + `pbr` rgba32uint(16) + `lobePixel0` rgba32uint(16) + **`lobePixel1` rgba32uint(16)** | **68 B / 6 attachments**（S5-6 D8 现行；S5-5 为 56 B / 6，S5-3 为 52 B / 5） |
+| MSAAinfo | `getColorAttachmentTargetsOfMSAAinfo()` | `id` + `normal` + `pbr` + `lobePixel0` + **`lobePixel1`**（无 color） | **60 B / 5**（S5-6 D8；S5-5 为 48 B / 5，S5-3 为 44 B / 4） |
 | MSAA | `getColorAttachmentTargetsOfMSAA()` | `color`（sampleCount=4） | 8 B/样本 |
 | blend / transparent | `getColorAttachmentTargetsOfBlend()` | `color` | 8 B |
 
 `depth32float` 是 depthStencil，**不计入** `maxColorAttachmentBytesPerSample`（`scene.ts:154-159`）。
 
-#### 1.1.1 S5-5 落地后的 56B 结构（现行唯一口径）
+#### 1.1.1 S5-6 D8 落地后的 68B 结构（现行唯一口径）
 
-B+ 主线：per-material 常量进 group2 storage buffer，per-pixel 派生量进最小 `lobePixel0`；S5-3 只建资源与占位默认值，`lobePixel0` 全 0 → 像素零变化（116 项 GPU e2e 全过、基线零改动），真实派生量在 S5-4 写入。S5-5 再增最小 `lobePixel1`（`r32float`，4B）承载全精度 NdotV，修复 defer 全屏 pass 的 DFG LUT 采样坐标偏差（parity 6/6 PASS）。
+B+ 主线：per-material 常量进 group2 storage buffer，per-pixel 派生量进最小 `lobePixel0`；S5-3 只建资源与占位默认值，`lobePixel0` 全 0 → 像素零变化，真实派生量在 S5-4 写入。S5-5 增 `lobePixel1 r32float`（4B）承载全精度 NdotV，修复 DFG LUT 采样偏差；S5-6 D8 将 `lobePixel1` 扩为 `rgba32uint`（16B），承载 NdotV/strength 位模式与 octahedral `ta/tb`，修复 anisotropy parity（6/6 PASS）。
 
-**forward / defer · 56 B / 6 attachments**（`base.ts` 的 `V_ForwardGBufferNames`，遍历顺序即 `@location` 顺序）：
+**forward / defer · 68 B / 6 attachments**（`base.ts` 的 `V_ForwardGBufferNames`，遍历顺序即 `@location` 顺序）：
 
 | @location | key | format | 字节 | 语义 / 现状 |
 | --- | --- | --- | --- | --- |
@@ -45,14 +45,14 @@ B+ 主线：per-material 常量进 group2 storage buffer，per-pixel 派生量�
 | 2 | `normal` | `rgba16float` | 8 | 世界空间法线（float 保留负值） |
 | 3 | `pbr` | `rgba32uint` | 16 | 4×u32 合并通道，位表见 §1.2 / §3.1 |
 | 4 | `lobePixel0` | `rgba32uint` | 16 | 16 个固定 8bit 槽的逐像素 lobe 派生量 |
-| 5 | **`lobePixel1`** | **`r32float`** | **4** | **S5-5 新增：全精度 `NdotV`；几何 pass 写 `max(dot(normal, normalize(camPos - worldPos)), 0)`（forward 入口同款公式），defer 全屏 pass 读回做 DFG/sheen LUT 采样** |
-| — | `depth` | `depth32float` | — | depthStencil，不计入 56B |
+| 5 | **`lobePixel1`** | **`rgba32uint`** | **16** | **S5-5/S5-6：r/g 为 NdotV/anisotropyStrength 的 f32 位模式；b/a 为 octahedral `ta/tb`；几何 pass 写 forward 同款值，defer 全屏 pass 读回** |
+| — | `depth` | `depth32float` | — | depthStencil，不计入 68B |
 
-对应 WGSL 输出结构 `st_gbuffer.fs.wgsl`：`@location(0) color: vec4f` / `(1) id: u32` / `(2) normal: vec4f` / `(3) pbr: vec4u` / `(4) lobePixel0: vec4u` / **`(5) lobePixel1: f32`**。三个几何材质 fs（PBR / phong / gltfPBR）经 `#tag gbuffers_output` 注入 `replace_gbuffer_output.fs.wgsl`，后者写 `output.lobePixel0` 与 `output.lobePixel1 = deferNdotV`（`deferNdotV` 在 `commonGBufferValue.wgsl` 声明，仅 gltfPBR 在法线扰动后赋真实值，其余材质留默认 0）。
+对应 WGSL 输出结构 `st_gbuffer.fs.wgsl`：`@location(0) color: vec4f` / `(1) id: u32` / `(2) normal: vec4f` / `(3) pbr: vec4u` / `(4) lobePixel0: vec4u` / **`(5) lobePixel1: vec4u`**。三个几何材质 fs（PBR / phong / gltfPBR）经 `#tag gbuffers_output` 注入 `replace_gbuffer_output.fs.wgsl`，后者写 `output.lobePixel0` 与 `output.lobePixel1 = packAnisoLobe1(...)`（gltfPBR 在法线扰动后赋真实值，其余材质留默认）。
 
-**MSAAinfo · 48 B / 5 attachments**（无 color）：`@location(0) id: u32` / `(1) normal: vec4f` / `(2) pbr: vec4u` / `(3) lobePixel0: vec4u` / **`(4) lobePixel1: f32`**（`st_MSAAinfo_gbuffer.fs.wgsl`；输出片段 `replace_MSAAinfo_gbuffer_output.fs.wgsl` 同步写 `deferNdotV`）。
+**MSAAinfo · 60 B / 5 attachments**（无 color）：`@location(0) id: u32` / `(1) normal: vec4f` / `(2) pbr: vec4u` / `(3) lobePixel0: vec4u` / **`(4) lobePixel1: vec4u`**（`st_MSAAinfo_gbuffer.fs.wgsl`；输出片段 `replace_MSAAinfo_gbuffer_output.fs.wgsl` 同步写同一打包结果）。
 
-**`lobePixel1` 消费链（S5-5）**：defer 全屏 pass `deferRender.fs.wgsl` 新增 `@group(1) @binding(10) var u_lobePixel1: texture_2d<f32>`（`sampleType: 'unfilterable-float'`，r32float 不可过滤，只能 `textureLoad`），读回 `ndotvFull` 写入 `st_gltfPbrLightParams.ndotvOverride`；共享函数 `gltfPbrLight.wgsl` 用 `select(max(dot(p.normal, wo), 0.0), p.ndotvOverride, p.ndotvOverride >= 0.0)` 取 NdotV——forward 薄包装传 `-1` 哨兵走原公式（零漂移），defer 用全精度值。此通道与 §5 历史 A3 满配档的 `lobePixel1`（`rgba32uint` 16B，承载 anisotropy/iridescence 逐像素量）**同名但不同用途**，后者仍未启用。
+**`lobePixel1` 消费链（S5-5/S5-6）**：defer 全屏 pass `deferRender.fs.wgsl` 用 `@group(1) @binding(10) var u_lobePixel1: texture_2d<u32>`（`sampleType: 'uint'`，只能 `textureLoad`），`unpackAnisoLobe1()` 解出 NdotV/strength/ta/tb；NdotV 写入 `st_gltfPbrLightParams.ndotvOverride`，共享函数 `gltfPbrLight.wgsl` 用 `select(max(dot(p.normal, wo), 0.0), p.ndotvOverride, p.ndotvOverride >= 0.0)` 取 NdotV——forward 薄包装传 `-1` 哨兵走原公式（零漂移）。anisotropy 分支用 `p.tbn=mat3x3f(ta,tb,n)` 与 `p.anisoAlphas=gltfPbrAnisoAlphas(roughness,strength)`，共享函数公式不变。
 
 **`lobePixel0` 固定槽位语义**（1×`rgba32uint` = 16 个 8bit 槽，不随 featureMask 组合改变含义，未启用 lobe 写默认值 0；D3 / lobePixel 扩展 §5.1）：
 
@@ -61,14 +61,14 @@ rgba32uint 四分量，每分量 4 个 8bit 槽（低字节在前）：
   r: [specularTexture.a][specularColorTex.r][specularColorTex.g][specularColorTex.b]
   g: [ccFactorTex.r][ccRoughnessTex.g][ccNormal.octa.x][ccNormal.octa.y]
   b: [sheenColorTex.r][sheenColorTex.g][sheenColorTex.b][sheenRoughnessTex.a]
-  a: [anisotropyDir.x][anisotropyDir.y][reserved][reserved]
+  a: [reserved][reserved][reserved][reserved]  // S5-5 起 anisoDir 改走 lobePixel1
 ```
 
-槽位预算门禁（S5-3 落地值）：base 0 / clearcoat 4 / sheen 4 / specular+ior 4（ior 是 per-material 常量不占逐像素槽）/ cc+sheen 8 / spec+cc+sheen 12 / aniso+cc+sheen 13 / 满配 19 > 16 → 标超预算，需 `lobePixel1`（满配档才加，本步不提供）。
+槽位预算门禁（S5-3 落地值）：base 0 / clearcoat 4 / sheen 4 / specular+ior 4（ior 是 per-material 常量不占逐像素槽）/ cc+sheen 8 / spec+cc+sheen 12 / aniso+cc+sheen 13 / 满配 19 > 16 → 标超预算。现有 `lobePixel1 rgba32uint` 仅承载 S5-5 NdotV 与 S5-6 anisotropy frame/strength，不是 §5.1 的通用派生量第二通道；满配 lobe 仍需另立变更。
 
-**配套 per-material storage buffer（非 color attachment，不计入 56B）**：`st_materialParams` stride **96 B**（`deferMaterialParams.wgsl` / `ST_materialParam_Size=96`，TS 与 WGSL 同源），绑定为 `@group(2) @binding(0) u_materialParams: array<st_materialParams>` + `@binding(1) u_entityMaterialId: array<u32>`（entityID → materialId）。字段：`featureMask vec2u` / `textureFlags u32` / `iblIntensity f32`（D4 独立字段）/ `specularColorFactor vec3f` / `specularWeight f32` / `ior f32` / `iorF0 f32` / `compat f32` / `pad0 f32` / `iridescence vec4f` / `anisotropy vec2f` / `clearcoat vec2f` / `sheenColor vec3f` / `sheenRoughness f32`。
+**配套 per-material storage buffer（非 color attachment，不计入 68B）**：`st_materialParams` stride **96 B**（`deferMaterialParams.wgsl` / `ST_materialParam_Size=96`，TS 与 WGSL 同源），绑定为 `@group(2) @binding(0) u_materialParams: array<st_materialParams>` + `@binding(1) u_entityMaterialId: array<u32>`（entityID → materialId）。字段：`featureMask vec2u` / `textureFlags u32` / `iblIntensity f32`（D4 独立字段）/ `specularColorFactor vec3f` / `specularWeight f32` / `ior f32` / `iorF0 f32` / `compat f32` / `pad0 f32` / `iridescence vec4f` / `anisotropy vec2f` / `clearcoat vec2f` / `sheenColor vec3f` / `sheenRoughness f32`。
 
-**limits 同步**：`scene.ts` `maxColorAttachmentBytesPerSample` 历史 `36 → 52`（S5-3 加 `lobePixel0`）→ **56（S5-5 加 `lobePixel1` r32float，现行值）**，经 `scene.ts` adapter 上限校验（56 > 规范默认 32，实测 adapter ≥ 56 方可启动），`requestDevice` 按此申请。§5 历史 A3 满配档（2×`rgba32uint` lobe 通道 = 68 B）仍未启用。
+**limits 同步**：`scene.ts` `maxColorAttachmentBytesPerSample` 历史 `36 → 52`（S5-3 加 `lobePixel0`）→ `56`（S5-5 加 `lobePixel1 r32float`）→ **68（S5-6 D8 扩 `lobePixel1 rgba32uint`，现行值）**，经 adapter 上限校验（68 > 规范默认 32，实测 adapter ≥ 68 方可启动）。§5 历史 A3 满配通用 lobe 通道仍未启用。
 
 **自检入口**：`examples/deferRender/s5_step3_resource_probe.html`（console 逐条输出 12 项 PASS/FAIL，其中第 08 项以 `copyBufferToBuffer` + `mapAsync` 读回 GPUBuffer 的 `entityID → materialId` 与 `featureMask`，非零哨兵 `materialId=1` + 非零标记 `0x5a3d5a3d` 与 CPU 期望一致）；`getDeferResourceDiagnostics(scene)` 暴露上述数量/字节/binding/预算/读回；browser test `deferResources.browser.test.ts` 用真实 GPU 读回 `lobePixel0` 全 0 并断言 material ID 一致。两个 storage buffer 带 `COPY_SRC` 以支持 map 读回。
 
@@ -262,10 +262,10 @@ bit3..0   = 保留
 | `normal` | rgba16float | 8 | 不变 |
 | `pbr` | rgba32uint | 16 | 位重编码：`.b.a` → `shadow`；`.a.a` → `lobeFlags`（S5-1 已落地） |
 | **`lobePixel0`** | **`rgba32uint`（定稿）** | **16** | **新增**：仅逐像素派生量；S5-3 写默认值 0，S5-4 写真实值（§1.1.1） |
-| **`lobePixel1`** | **`r32float`（S5-5 定稿）** | **4** | **新增**：全精度 `NdotV`（非 §5.1 槽位扩展），供 defer DFG 采样；与 A3 满配 `lobePixel1`（rgba32uint）同名不同用途 |
-| 合计 | | **56 B / 6 attachments**（S5-5 现行） | 低于 A3 的 68 B；§5.1 满配逐像素 lobe 通道仍未启用 |
+| **`lobePixel1`** | **`rgba32uint`（S5-6 D8 现行）** | **16** | **S5-5 为 r32float 存 NdotV；S5-6 扩为 rgba32uint，r/g=NdotV/strength 位模式、b/a=octahedral ta/tb**；非 §5.1 通用满配通道 |
+| 合计 | | **68 B / 6 attachments**（S5-6 D8 现行） | 与 A3 预算相同但语义不同；§5.1 满配逐像素 lobe 通道仍未启用 |
 
-storage buffer（非 color attachment，不计入 56B）：按 `materialId` 索引，存 §4.2 的 per-material 常量（`st_materialParams`，stride 96B）。GBuffer `id`(=`entityID`) 到 `materialId` 的映射由 CPU 表提供并通过 `@group(2) @binding(1) u_entityMaterialId` 上传，**不在 shader 里猜**（D5 / S5-3 已落地）。
+storage buffer（非 color attachment，不计入 68B）：按 `materialId` 索引，存 §4.2 的 per-material 常量（`st_materialParams`，stride 96B）。GBuffer `id`(=`entityID`) 到 `materialId` 的映射由 CPU 表提供并通过 `@group(2) @binding(1) u_entityMaterialId` 上传，**不在 shader 里猜**（D5 / S5-3 已落地）。
 
 ### 5.3 写入 / 读取契约
 
@@ -328,17 +328,17 @@ final = emissive * (1 - clearcoatFactor * clearcoatFresnel) + final
 
 | # | 缺陷 | 严重度 | 处置 | 状态 |
 | --- | --- | --- | --- | --- |
-| D-01 | deferRender 未纳入 gltfPbr 设计 | 阻断 | S5 defer 兼容补齐 + S2 契约预留 | ✅ 阶段已定 |
+| D-01 | deferRender 未纳入 gltfPbr 设计 | 阻断 | S5 defer 兼容补齐 + S2 契约预留 | ✅ S5-5 已消费 defer 聚合、S5-6 `npm run ci` 全绿；待人工复核归档 |
 | D-04 | `pbr` GBuffer 容量口径错误（实为 128bit 全满） | 阻断 | 逐位复核 + 容量核算 + 选项 A/B/C/D | ✅ 已复核 |
 | D-05 | `acceptShadow` / `shadowKind` 各占 8bit 且零消费 | 中 | 合并为 1 字节 `shadow`（bit7=acceptShadow, bit6..4=shadowKind），`pbr.a` 低位改 `lobeFlags` | ✅ S5-1 已落地（像素零漂移，CI 全绿） |
-| D-06 | `featureMask` defer 全屏不可读 | 阻断 | 方案 B：按 `entityID → materialId` 查 `st_materialParams.featureMask` | ✅ S5-3 已落地（资源链路：`entityID` binding2 + group2 storage buffer + `lobeFlags` 已接线；WGSL 消费在 S5-5） |
+| D-06 | `featureMask` defer 全屏不可读 | 阻断 | 方案 B：按 `entityID → materialId` 查 `st_materialParams.featureMask` | ✅ S5-3 资源链路 + S5-5 WGSL 消费均已落地；S5-6 `npm run ci` 全绿 |
 | D-07 | `gltfPbrIblIntensity` 借 `pbr.transmission.z` 槽 | 中 | 登记公共量，建议独立槽 | ✅ S5-3 已落地（D4 裁决：`st_materialParams.iblIntensity` 独立 f32 字段） |
 | D-08 | `volumeAtten` 无条件乘 `direct` | 中 | 裁决为透射附属或透传 3 参数 | ✅ S4 已裁定透射附属、不进 GBuffer（P-08 §6） |
 | D-09 | iridescence / volume 厚度纹理链缺失 | 中 | 登记缺口，补齐后重登记透传项 | ⬜ S4/S8（原 S6，2026-12-10 三次重排后移） |
 | D-10 | lobe 参数复用关系未系统化 | 低 | 共享 / 派生 / 独立对照（§2.3） | ✅ 已补 |
-| D-11 | WebGPU 预算未前置 | 中 | 写清 32→128B 与 68B / 6 attachments | ✅ 已落地并逐步实测：S5-3 `maxColorAttachmentBytesPerSample` 36→52、S5-5 52→56（加 `lobePixel1` r32float），adapter 校验通过、116 GPU e2e 全绿、parity 6/6；§5.1 的 68B 满配档仍未启用 |
+| D-11 | WebGPU 预算未前置 | 中 | 写清 32→128B 与 68B / 6 attachments | ✅ 已落地并逐步实测：S5-3 `maxColorAttachmentBytesPerSample` 36→52、S5-5 52→56（lobePixel1 r32float）、S5-6 D8 56→68（lobePixel1 扩为 rgba32uint），adapter 校验通过；browser 134 passed、既有 e2e 基线零改动，anisotropy parity 6/6 |
 | D-14 | GBuffer 编解码零回归保护 | 中 | 新增契约单测 | ✅ S5-1 已补（`gbufferEncoding.browser.test.ts`：真实 GPU 往返 / 默认 0x80 / 饱和 / 三材质 fs 与输出解包一致性） |
-| D-15 | forward / defer shader 分裂 | 阻断 | S5 对齐 forward/forward+ | ⬜ S5 |
+| D-15 | forward / defer shader 分裂 | 阻断 | S5 对齐 forward/forward+ | ⬜ S5-6 机器门禁已通过、既有基线零漂移；待人工复核后关闭 |
 | D-18 | P-01/02/03 无契约回填 | 中 | 三个 plan 补「契约预留回填」小节 | ✅ 已补 |
 
 透明路径相关缺陷 D-02 / D-12 / D-16 见 `../transparent/README.md`。

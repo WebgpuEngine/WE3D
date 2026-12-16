@@ -161,7 +161,7 @@ describe('T1/T2 transmission backdrop on WebGPU', () => {
         const adapter = await navigator.gpu.requestAdapter();
         if (!adapter) throw new Error('WebGPU adapter unavailable');
         device = await adapter.requestDevice({
-            requiredLimits: { maxColorAttachmentBytesPerSample: 56 },
+            requiredLimits: { maxColorAttachmentBytesPerSample: 68 },
         });
         pipeline = createColorPipeline(device);
     });
@@ -349,12 +349,12 @@ describe('T1/T2 transmission backdrop on WebGPU', () => {
                         @location(3) pbr: vec4u,
                         // S5-3: GBuffer 新增 lobePixel0，fixture 同步补默认值输出。
                         @location(4) lobePixel0: vec4u,
-                        // S5-5: GBuffer 新增 lobePixel1（全精度 NdotV，r32float）。
-                        @location(5) lobePixel1: f32,
+                        // S5-5/D8: GBuffer lobePixel1（rgba32uint，NdotV/anisotropy）。
+                        @location(5) lobePixel1: vec4u,
                     }
 
                     @fragment fn fs() -> GBufferOutput {
-                        return GBufferOutput(vec4f(2, 0.5, 0.25, 1), 0u, vec4f(0), vec4u(0), vec4u(0), 0.0);
+                        return GBufferOutput(vec4f(2, 0.5, 0.25, 1), 0u, vec4f(0), vec4u(0), vec4u(0), vec4u(0));
                     }
                 `,
             ),

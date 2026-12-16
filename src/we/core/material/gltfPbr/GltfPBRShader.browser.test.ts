@@ -100,6 +100,8 @@ describe('S5-5 · shared gltfPbrLight source contract', () => {
         expect(deferCode).toContain('0x80000000u');
         // S5-5：全精度 NdotV 链路——defer 读回 lobePixel1 并注入共享函数，forward 用 -1 哨兵保持零漂移。
         expect(deferCode).toContain('textureLoad(u_lobePixel1');
+        expect(deferCode).toContain('unpackAnisoLobe1(');
+        expect(deferCode).toContain('p.tbn = mat3x3f(lobe1.ta');
         expect(deferCode).toContain('p.ndotvOverride = ndotvFull');
         expect(forward).toContain('p.ndotvOverride = -1.0');
         expect(forward).toContain('p.ndotvOverride, p.ndotvOverride >= 0.0');

@@ -138,7 +138,7 @@ export class DeferDrawCommandGenerator {
                         .getGBufferTextureByUUID(UUID, E_GBufferNames.lobePixel0)
                         .createView(),
                 },
-                // S5-5: lobePixel1（全精度 NdotV，r32float），顺延到 binding 10。
+                // S5-5/D8: lobePixel1（rgba32uint，NdotV/anisotropy），顺延到 binding 10。
                 {
                     binding: 10,
                     resource: this.parent
@@ -228,11 +228,11 @@ export class DeferDrawCommandGenerator {
                     },
                     visibility: GPUShaderStage.FRAGMENT,
                 },
-                // S5-5: lobePixel1 为 r32float，sampleType = unfilterable-float。
+                // S5-5/D8: lobePixel1 为 rgba32uint，sampleType = uint。
                 {
                     binding: 10,
                     texture: {
-                        sampleType: 'unfilterable-float',
+                        sampleType: 'uint',
                         viewDimension: '2d',
                     },
                     visibility: GPUShaderStage.FRAGMENT,

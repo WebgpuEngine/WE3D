@@ -338,6 +338,55 @@ fn decodeU8x2ToOctahedral(a : u32, b : u32) -> vec3f {
     return normalize(n);
 }
 
+fn encodeOctahedralToU16x2(dir : vec3f) -> vec2u {
+    let n = normalize(dir);
+    let l = abs(n.x) + abs(n.y) + abs(n.z);
+    var p = vec2f(n.x / l, n.y / l);
+    if (n.z < 0.0) {
+        p = vec2f(1.0 - abs(p.y), 1.0 - abs(p.x)) * sign(p);
+    }
+    let q = clamp(p * 0.5 + 0.5, vec2f(0.0), vec2f(1.0));
+    return vec2u(encode_unorm16(q.x), encode_unorm16(q.y));
+}
+
+fn decodeU16x2ToOctahedral(a : u32, b : u32) -> vec3f {
+    let p = vec2f(f32(a & 0xffffu), f32(b & 0xffffu)) / 65535.0 * 2.0 - 1.0;
+    var n = vec3f(p.x, p.y, 1.0 - abs(p.x) - abs(p.y));
+    let t = max(-n.z, 0.0);
+    n.x = n.x + select(-t, t, n.x >= 0.0);
+    n.y = n.y + select(-t, t, n.y >= 0.0);
+    return normalize(n);
+}
+
+struct st_anisoLobe1Fields {
+    ndotV : f32,
+    strength : f32,
+    ta : vec3f,
+    tb : vec3f,
+}
+
+fn packAnisoLobe1(ndotV : f32, strength : f32, ta : vec3f, tb : vec3f) -> vec4u {
+    let taOct = encodeOctahedralToU16x2(ta);
+    let tbOct = encodeOctahedralToU16x2(tb);
+    return vec4u(
+        bitcast<u32>(ndotV),
+        bitcast<u32>(strength),
+        encode_u16x2_to_u32(taOct.x, taOct.y),
+        encode_u16x2_to_u32(tbOct.x, tbOct.y),
+    );
+}
+
+fn unpackAnisoLobe1(v : vec4u) -> st_anisoLobe1Fields {
+    let taOct = decode_u32_to_u16x2(v.b);
+    let tbOct = decode_u32_to_u16x2(v.a);
+    return st_anisoLobe1Fields(
+        bitcast<f32>(v.r),
+        bitcast<f32>(v.g),
+        decodeU16x2ToOctahedral(taOct.x, taOct.y),
+        decodeU16x2ToOctahedral(tbOct.x, tbOct.y),
+    );
+}
+
 struct st_lobePixelFields {
     specularA : f32,
     specularColor : vec3f,

@@ -12,7 +12,7 @@ struct ST_GBuffer {
     @location(3) pbr : vec4u,
     // S5-3: lobePixel0 逐像素派生量，本步写默认值 vec4u(0)，S5-4 起写真实派生量。
     @location(4) lobePixel0 : vec4u,
-    // S5-5: 全精度 NdotV（forward 几何 pass 写入，defer 全屏 pass 读回做 DFG 采样）。
-    @location(5) lobePixel1 : f32,
+    // S5-5/D8: rgba32uint —— r/g=NdotV/strength 位模式，b/a=octahedral ta/ba。
+    @location(5) lobePixel1 : vec4u,
 }
 //end : st_gbuffer.fs.wgsl

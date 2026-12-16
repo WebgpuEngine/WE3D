@@ -24,7 +24,7 @@
         deferCcFactor, deferCcRoughness, deferCcNormal,
         deferSheenColor, deferSheenRoughness, deferAnisoDir,
     );
-    // S5-5：全精度 NdotV 单独走 r32float 通道，供 defer 全屏 pass 做 DFG 采样。
-    output.lobePixel1 = deferNdotV;
+    // S5-5/D8：rgba32uint 同时承载全精度 NdotV 与 anisotropy frame/strength。
+    output.lobePixel1 = packAnisoLobe1(deferNdotV, deferAnisoStrength, deferAnisoTa, deferAnisoTb);
 
 //end :part_replace.st_gbuffer.output.fs.wgsl

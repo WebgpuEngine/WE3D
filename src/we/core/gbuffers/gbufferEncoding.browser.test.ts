@@ -132,7 +132,7 @@ describe('S5-1 · shadow 字节编解码契约（D-14）', () => {
         ] as const) {
             expect(code, name).toContain('packLobePixel0(');
             expect(code, name).not.toContain('output.lobePixel0 = vec4u(0u)');
-            expect(code, name).toContain('output.lobePixel1 = deferNdotV');
+            expect(code, name).toContain('output.lobePixel1 = packAnisoLobe1(');
         }
         expect(WGSL_GLTFPBR).toContain('deferNdotV = max(dot(normal');
         expect(WGSL_ENCODE).toContain('fn packLobePixel0(');

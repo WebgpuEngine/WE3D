@@ -29,8 +29,8 @@ struct st_camera_invertvp_position {
 @group(1) @binding(8) var<uniform> u_camera_VP_position: st_camera_invertvp_position;
 // S5-5：S5-4 写入的逐像素 lobe 派生量（rgba32uint，group1 binding9）。
 @group(1) @binding(9) var u_lobePixel0: texture_2d<u32>;
-// S5-5：全精度 NdotV（r32float，group1 binding10），几何 pass 写入，供 DFG LUT 采样。
-@group(1) @binding(10) var u_lobePixel1: texture_2d<f32>;
+// S5-5/D8：rgba32uint（group1 binding10），r/g=NdotV/strength 位模式，b/a=octahedral ta/ba。
+@group(1) @binding(10) var u_lobePixel1: texture_2d<u32>;
 
 
 #includeFile "system/structOfCamera.wgsl"
@@ -123,8 +123,9 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
     let materialId = u_entityMaterialId[nodeID];
     let mp = u_materialParams[materialId];
     let lobe = unpackLobePixel0(textureLoad(u_lobePixel0, uv, 0));
-    // S5-5：全精度 NdotV（forward 几何 pass 同款公式），供共享函数做 DFG/sheen LUT 采样。
-    let ndotvFull = textureLoad(u_lobePixel1, uv, 0).r;
+    // S5-5/D8：rgba32uint 一次读回，解出全精度 NdotV 与 anisotropy frame/strength。
+    let lobe1 = unpackAnisoLobe1(textureLoad(u_lobePixel1, uv, 0));
+    let ndotvFull = lobe1.ndotV;
     let pbr_data=textureLoad(u_pbr_texture,uv,0);
     let pbr_r:vec2u = decode_u32_to_u16x2(pbr_data.r);
     let pbr_g:vec2u = decode_u32_to_u16x2(pbr_data.g);
@@ -214,12 +215,11 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
         p.ndotvOverride = ndotvFull;
         p.vertexTangent = vec4f(0.0);
         p.anisotropyDir = mp.anisotropy;
-        p.anisotropyStrength = mp.anisotropy.x;
-        // 用户裁决：无 vertexTangent，frame 用单位基近似；alphas 仍按 S2 公式算。
+        p.anisotropyStrength = lobe1.strength;
         let hasAniso = (mp.featureMask.x & (1u << 19u)) != 0u;
         p.hasAnisotropy = select(0u, 1u, hasAniso);
-        p.tbn = mat3x3f(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
-        p.anisoAlphas = select(vec2f(0.0), gltfPbrAnisoAlphas(roughness, mp.anisotropy.x), hasAniso);
+        p.tbn = mat3x3f(lobe1.ta, lobe1.tb, normalize(normal.rgb));
+        p.anisoAlphas = select(vec2f(0.0), gltfPbrAnisoAlphas(roughness, lobe1.strength), hasAniso);
         p.albedo = albedo_pbr;
         p.metallic = metallic;
         p.roughness = roughness;

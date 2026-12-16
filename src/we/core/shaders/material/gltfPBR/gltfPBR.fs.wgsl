@@ -714,6 +714,15 @@ fn gltfPbrLight(
     // S5-5：全精度 NdotV，与 forward gltfPbrLightShared 入口同款公式（normal 已是扰动后最终值）。
     // defer 全屏 pass 从 GBuffer 读回此值做 DFG LUT 采样，避免 f16 法线量化带来的 ~0.0005 坐标偏差。
     deferNdotV = max(dot(normal, normalize(defaultCameraPosition - worldPosition)), 0.0);
+    // S5-6 D8：forward 同款各向异性切线基与逐像素强度写入 lobePixel1(rgba32uint)，defer 全屏 pass 直接消费。
+    if (gltfPbrHasFeature(V_BIT_ANISOTROPY)) {
+        let anisoTbn = gltfPbrAnisoFrame(
+            normal, geometricNormal, fsInput.worldPosition, normalUv, fsInput.tangent,
+            anisotropyDir, pbr.anisotropy.y, materialFrontFacing);
+        deferAnisoTa = anisoTbn[0];
+        deferAnisoTb = anisoTbn[1];
+        deferAnisoStrength = anisotropyStrength;
+    }
     // lobeFlags：feature 位 19–24 → bit0–5（快速开关，与 featureMask 同源，不新造位表）。
     lobeFlags =
         (select(0u, 1u, gltfPbrHasFeature(19u)) << 0u) |

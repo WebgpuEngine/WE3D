@@ -19,7 +19,7 @@
         deferCcFactor, deferCcRoughness, deferCcNormal,
         deferSheenColor, deferSheenRoughness, deferAnisoDir,
     );
-    // S5-5：与 forward/defer 同步写全精度 NdotV。
-    output.lobePixel1 = deferNdotV;
+    // S5-5/D8：与 forward/defer 同步写 rgba32uint（NdotV + anisotropy）。
+    output.lobePixel1 = packAnisoLobe1(deferNdotV, deferAnisoStrength, deferAnisoTa, deferAnisoTb);
 
 //end :replace_infor_gbuffer.output.fs.wgsl 

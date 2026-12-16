@@ -482,7 +482,10 @@
     "clusteredForward/toji_sponza"
   ],
   "deferRender": [
+    "deferRender/LittlestTokyo_glb",
     "deferRender/defer_transmission_cameras",
+    "deferRender/fox_gltfPbr_defer",
+    "deferRender/hen_gltfPbr_defer",
     "deferRender/s5_step3_resource_probe",
     "deferRender/s5_step4_lobe_write",
     "deferRender/s5_step5_parity_clearcoat",
@@ -490,7 +493,9 @@
     "deferRender/s5_step5_parity_legacy",
     "deferRender/s5_step5_parity_sheen",
     "deferRender/s5_step5_parity_specular",
-    "deferRender/s5_step5_parity_unlit"
+    "deferRender/s5_step5_parity_unlit",
+    "deferRender/s5_step6_parity_anisotropy",
+    "deferRender/s5_step6_parity_iridescence"
   ],
   "gltfPbr": [
     "gltfPbr/LittlestTokyo_glb",

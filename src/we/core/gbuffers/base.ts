@@ -35,7 +35,7 @@ export enum E_GBufferNames {
     pbr = 'pbr',
     /**S5-3：逐像素 lobe 派生量（rgba32uint，16 个 8bit 固定槽）；本步只写默认值 0 */
     lobePixel0 = 'lobePixel0',
-    /**S5-5：全精度 NdotV（r32float）；forward 几何 pass 写入，defer 全屏 pass 读回做 DFG LUT 采样，消除 GBuffer f16 法线量化偏差 */
+    /**S5-5/D8：rgba32uint，r=全精度 NdotV 位模式，g=anisotropyStrength 位模式，b/a=octahedral ta/ba；forward 几何 pass 写入，defer 全屏 pass 读回 */
     lobePixel1 = 'lobePixel1',
 }
 /**GBuffer的组成描述的集合（最终的集合） */
@@ -143,10 +143,10 @@ export const V_ForwardGBufferNames: I_GBufferName = {
             GPUTextureUsage.COPY_DST |
             GPUTextureUsage.TEXTURE_BINDING,
     },
-    // S5-5：全精度 NdotV，r32float（4B）。顺序在 lobePixel0 之后，对应 st_gbuffer.fs.wgsl 的 @location(5)。
-    // forward/defer/MSAAinfo 几何 pass 写入；defer 全屏 pass 从 group1 binding10 读回。
+    // S5-5/D8：rgba32uint（16B），r/g 为 f32 位模式（NdotV/strength），b/a 为 octahedral ta/ba。
+    // 顺序在 lobePixel0 之后，对应 st_gbuffer.fs.wgsl 的 @location(5)；defer 全屏 pass 从 group1 binding10 读回。
     [E_GBufferNames.lobePixel1]: {
-        format: 'r32float',
+        format: 'rgba32uint',
         label: 'GBuffer lobePixel1',
         usage:
             GPUTextureUsage.RENDER_ATTACHMENT |

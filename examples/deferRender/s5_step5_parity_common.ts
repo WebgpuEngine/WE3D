@@ -145,7 +145,12 @@ function pauseScene(scene: Scene): void {
     (scene as unknown as { flags: { realTimeRender: boolean } }).flags.realTimeRender = false;
 }
 
-async function addCamera(scene: Scene, cameraZ = 2.4, cameraY = 0): Promise<PerspectiveCamera> {
+export async function addCamera(
+    scene: Scene,
+    cameraZ = 2.4,
+    cameraY = 0,
+    enableOrbit = false,
+): Promise<PerspectiveCamera> {
     const camera = new PerspectiveCamera({
         fov: (2 * Math.PI) / 7,
         aspect: scene.aspect,
@@ -153,12 +158,13 @@ async function addCamera(scene: Scene, cameraZ = 2.4, cameraY = 0): Promise<Pers
         far: 100,
         position: [0, cameraY, cameraZ],
         lookAt: [0, cameraY, 0],
+        controlType: enableOrbit ? 'orbit' : undefined,
     });
     await scene.add(camera);
     return camera;
 }
 
-async function addSkyIbl(scene: Scene): Promise<void> {
+export async function addSkyIbl(scene: Scene): Promise<void> {
     const ibl = new IBL(scene, {
         enable: true,
         ibl: V_EXTENSION_IBL.sky,
@@ -167,7 +173,17 @@ async function addSkyIbl(scene: Scene): Promise<void> {
     await ibl.init();
 }
 
-async function addCompareModel(scene: Scene, modelName: string): Promise<void> {
+/** S5-6：iridescence 官方 e2e 使用 pine_attic_2k IBL，parity 示例必须同配置。 */
+export async function addPineIbl(scene: Scene): Promise<void> {
+    const ibl = new IBL(scene, {
+        enable: true,
+        ibl: V_EXTENSION_IBL.pine_attic_2k,
+        shAlreadyPreMultiplyConst: true,
+    });
+    await ibl.init();
+}
+
+export async function addCompareModel(scene: Scene, modelName: string): Promise<void> {
     const gltf = await createGLTFModel({
         scene,
         url: `/models/gltf/base/extensions/${modelName}/${modelName}.glb`,
@@ -254,8 +270,10 @@ async function runCase(
     };
 }
 
-function finishCase(result: T_CaseResult): void {
-    // 保留 forward / defer 两个 canvas 供人工复核，只停止 rAF 避免持续占用 GPU。
+function finishCase(result: T_CaseResult, keepRunning = false): void {
+    // S5-5 的静态自检页停止 rAF 避免持续占用 GPU；S5-6 人工复核页保持实时渲染，
+    // 否则 orbit 控制器虽然收到输入，画面也不会继续更新。
+    if (keepRunning) return;
     pauseScene(result.forward);
     pauseScene(result.defer);
 }
@@ -292,11 +310,21 @@ function compareRGB(name: string, reference: T_RGB[], candidate: T_RGB[]): boole
 async function runRgbCase(
     name: string,
     setup: (scene: Scene) => Promise<PerspectiveCamera>,
+    keepRunning = false,
 ): Promise<boolean> {
     const result = await runCase(setup);
     const ok = compareRGB(name, result.reference, result.candidate);
-    finishCase(result);
+    finishCase(result, keepRunning);
     return ok;
+}
+
+/** S5-6：复用 S5-5 的双场景探针对照；keepRunning=true 保留实时渲染供 orbit 控制器交互。 */
+export function runParityCase(
+    name: string,
+    setup: (scene: Scene) => Promise<PerspectiveCamera>,
+    keepRunning = false,
+): Promise<boolean> {
+    return runRgbCase(name, setup, keepRunning);
 }
 
 export function runCompareSpecularCase(): Promise<boolean> {
