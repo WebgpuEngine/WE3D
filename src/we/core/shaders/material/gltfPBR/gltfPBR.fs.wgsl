@@ -157,45 +157,12 @@ fn gltfPbrTransformUv(uvIn : vec2f, uvParams : vec4f, uvExtra : vec4f) -> vec2f 
 }
 
 fn gltfPbrSelectUv(uv0 : vec2f, uv1 : vec2f, texCoord : f32) -> vec2f {
-    if (texCoord >= 0.5) { return uv1; }
-    return uv0;
+    // S6-7 W2a：单语句 if 改为 select，等价且无分支。
+    return select(uv0, uv1, texCoord >= 0.5);
 }
 
-// P-05 旧回退 TBN（固定世界轴硬切换），已注释；各向异性切线基改由 gltfPbrAnisoFrame 按 O3 公式构造。
-// fn gltfPbrFallbackTBN(normal : vec3f) -> mat3x3f {
-//     let up = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(normal.y) > 0.9);
-//     let tangent = normalize(cross(up, normal));
-//     let bitangent = normalize(cross(normal, tangent));
-//     return mat3x3f(tangent, bitangent, normal);
-// }
-
-// P-05 旧签名（anisotropy 切线基用各向异性采样 UV），已注释；新签名改用 normalUv 作为 O3 getNormalInfo 的 UV。
-// fn gltfPbrLight(
-//     worldPosition : vec3f,
-//     normal : vec3f,
-//     geometricNormal : vec3f,
-//     uv : vec2f,
-//     vertexTangent : vec4f,
-//     anisotropyDir : vec2f,
-//     anisotropyStrength : f32,
-//     albedo : vec3f,
-//     metallic : f32,
-//     roughness : f32,
-//     ao : f32,
-//     color : vec4f,
-//     emissiveColor : vec3f,
-//     emissiveIntensity : vec3f,
-//     specularA : f32,
-//     specularColorTex : vec3f,
-//     transmissionTex : f32,
-//     ccFactor : f32,
-//     ccRoughness : f32,
-//     ccNormal : vec3f,
-//     sheenColor : vec3f,
-//     sheenRoughness : f32,
-//     iridescenceFactor : f32,
-//     iridescenceThickness : f32,
-//     applyTransmission : bool) -> vec4f
+// P-05 旧回退 TBN 与旧 gltfPbrLight 签名注释已于 S6-7 L3a 清理；
+// 各向异性切线基由 gltfPbrAnisoFrame 按 O3 公式构造，新签名以 normalUv 作为 O3 getNormalInfo 的 UV。
 // S5-5：gltfPbrPunctualLightAt 已移入 function/brdf/gltfPbrLight.wgsl，forward/defer 共用。
 struct st_gltfPbrLightRange {
     total : u32,
@@ -414,11 +381,9 @@ fn gltfPbrLight(
     p.screenPosition = fsInput.position;
     p.modelScaleAndOrientation = fsInput.modelScaleAndOrientation;
     p.normal = normal;
-    p.geometricNormal = geometricNormal;
-    p.normalUv = normalUv;
+    // S6-7 W1：未消费的 geometricNormal/normalUv/vertexTangent 字段已删。
     // S5-5：forward 用原公式现算 NdotV（-1 哨兵），零漂移；全精度值已独立写入 lobePixel1 供 defer 用。
     p.ndotvOverride = -1.0;
-    p.vertexTangent = vertexTangent;
     p.anisotropyDir = anisotropyDir;
     p.anisotropyStrength = anisotropyStrength;
     p.hasAnisotropy = select(0u, 1u, hasAnisotropy);
@@ -472,7 +437,8 @@ fn gltfPbrLight(
 
     metallic = pbr.mrAlpha.x;
     var rawRoughness = pbr.mrAlpha.y;
-    roughness = max(pbr.mrAlpha.y, 0.0001);
+    // S6-7 G4d：复用局部值，避免同一 uniform 字段重复读取。
+    roughness = max(rawRoughness, 0.0001);
     if (gltfPbrHasFeature(V_BIT_MR_TEXTURE)) {
         let uvT = gltfPbrTransformUv(
             gltfPbrSelectUv(uv, uv1, pbr.uvMetallicRoughnessExtra.z),
@@ -521,7 +487,9 @@ fn gltfPbrLight(
     }
     //#endif
 
-    let hasTransmission = gltfPbrHasFeature(V_BIT_TRANSMISSION) && pbr.transmission.x > 0.0;
+    // S6-7 G4d：transmission factor 局部缓存（:524 判定与 :534 因数同源）。
+    let transmissionFactor = pbr.transmission.x;
+    let hasTransmission = gltfPbrHasFeature(V_BIT_TRANSMISSION) && transmissionFactor > 0.0;
     var transmissionTex = 1.0;
     //#ifTexture transmission
     if (hasTransmission) {
@@ -531,7 +499,7 @@ fn gltfPbrLight(
         transmissionTex = textureSample(u_texture_transmission, u_sampler_transmission, uvT).r;
     }
     //#endif
-    let transmissionT = gltfPbrTransmissionFactor(pbr.transmission.x, transmissionTex);
+    let transmissionT = gltfPbrTransmissionFactor(transmissionFactor, transmissionTex);
     let hasVolumeBoundary = hasTransmission && gltfPbrHasFeature(V_BIT_VOLUME) && pbr.volume.x > 0.0;
     let volumeFrontFacing = frontFacing != (fsInput.modelScaleAndOrientation.w < 0.0);
     let materialFrontFacing = select(frontFacing, volumeFrontFacing, hasVolumeBoundary);
@@ -616,7 +584,9 @@ fn gltfPbrLight(
 
     // P-04：iridescence factor(R 线性) × 纹理 R；thickness 无纹理时取 maximum，有纹理时 mix(min,max,G)。
     var iridescenceFactor = pbr.iridescence.x;
-    var iridescenceThickness = pbr.iridescence.w;
+    // S6-7 G4d：iridescence thickness 上界局部缓存（:619 初始与 :635 mix 同源）。
+    let iridescenceMax = pbr.iridescence.w;
+    var iridescenceThickness = iridescenceMax;
     let iridFlags = pbr.iridescenceFlags;
     //#ifTexture iridescence
     if ((iridFlags & V_IRIDESCENCE_TEXTURE_FLAG) != 0u) {
@@ -632,7 +602,7 @@ fn gltfPbrLight(
         let uvT = gltfPbrTransformUv(
             gltfPbrSelectUv(uv, uv1, pbr.uvIridescenceThicknessExtra.z),
             pbr.uvIridescenceThickness, pbr.uvIridescenceThicknessExtra);
-        iridescenceThickness = mix(pbr.iridescence.z, pbr.iridescence.w,
+        iridescenceThickness = mix(pbr.iridescence.z, iridescenceMax,
             textureSample(u_texture_iridescenceThickness, u_sampler_iridescenceThickness, uvT).g);
     }
     //#endif
@@ -645,8 +615,11 @@ fn gltfPbrLight(
     var uvA = uv;
     var anisotropyDir = vec2f(1.0, 0.0);
     var anisotropyStrength = pbr.anisotropy.x;
+    // S6-7 L4：anisotropy 位在纹理门控（:653）与 frame 构造（:725）各判一次，缓存位本身。
+    // 注意两处条件不同：纹理门控还含 anisotropy.z>0.5，不可合并为同一布尔。
+    let hasAnisotropyFeature = gltfPbrHasFeature(V_BIT_ANISOTROPY);
     let hasAnisotropyTexture =
-        gltfPbrHasFeature(V_BIT_ANISOTROPY) && pbr.anisotropy.z > 0.5;
+        hasAnisotropyFeature && pbr.anisotropy.z > 0.5;
     //#ifTexture anisotropy
     if (hasAnisotropyTexture) {
         uvA = gltfPbrTransformUv(
@@ -717,7 +690,7 @@ fn gltfPbrLight(
     // S5-6 D8：aniso frame 在此计算一次，写 GBuffer 与 forward 光照共用同一矩阵（单一真源）。
     var anisoTbn = mat3x3f(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
     var anisoAlphas = vec2f(0.0);
-    if (gltfPbrHasFeature(V_BIT_ANISOTROPY)) {
+    if (hasAnisotropyFeature) {
         anisoTbn = gltfPbrAnisoFrame(
             normal, geometricNormal, fsInput.worldPosition, normalUv, fsInput.tangent,
             anisotropyDir, pbr.anisotropy.y, materialFrontFacing);
@@ -726,14 +699,9 @@ fn gltfPbrLight(
         deferAnisoTb = anisoTbn[1];
         deferAnisoStrength = anisotropyStrength;
     }
-    // lobeFlags：feature 位 19–24 → bit0–5（快速开关，与 featureMask 同源，不新造位表）。
-    lobeFlags =
-        (select(0u, 1u, gltfPbrHasFeature(19u)) << 0u) |
-        (select(0u, 1u, gltfPbrHasFeature(20u)) << 1u) |
-        (select(0u, 1u, gltfPbrHasFeature(21u)) << 2u) |
-        (select(0u, 1u, gltfPbrHasFeature(22u)) << 3u) |
-        (select(0u, 1u, gltfPbrHasFeature(23u)) << 4u) |
-        (select(0u, 1u, gltfPbrHasFeature(24u)) << 5u);
+    // S6-7 L4：feature 位 19–24 连续映射到 bit0–5，一次移位掩码等价替代 6 次 select。
+    // 用 gltfPbrHasFeature 同源的 u_gltfPbr_uniform.featureMaskLow（互斥清位已在 CPU 端完成）。
+    lobeFlags = (u_gltfPbr_uniform.featureMaskLow >> 19u) & 0x3fu;
 
 #replace user_shader_code
 

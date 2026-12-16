@@ -162,14 +162,20 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
     if (materialKind == 0u) {
         materialColor = color;
     } else if (isGltfPbr) {
+        // S6-7 L1：storage buffer 字段逐像素多次读取，缓存到局部（原 mp.* 各被读 2 次）。
+        let featureLow = mp.featureMask.x;
+        let ccParams = mp.clearcoat;
+        let sheenCol = mp.sheenColor;
+        let sheenRough = mp.sheenRoughness;
+        let iridParams = mp.iridescence;
         var p : st_gltfPbrLightParams;
-        p.featureMaskLow = mp.featureMask.x;
+        p.featureMaskLow = featureLow;
         p.featureMaskHigh = mp.featureMask.y;
         p.specularIor = vec4f(mp.specularWeight, mp.ior, mp.compat, 0.0);
         p.specularColor = mp.specularColorFactor;
-        p.clearcoat = vec4f(mp.clearcoat.x, mp.clearcoat.y, 0.0, 0.0);
-        p.sheen = vec4f(mp.sheenColor, mp.sheenRoughness);
-        p.iridescence = mp.iridescence;
+        p.clearcoat = vec4f(ccParams.x, ccParams.y, 0.0, 0.0);
+        p.sheen = vec4f(sheenCol, sheenRough);
+        p.iridescence = iridParams;
         p.anisotropy = vec4f(mp.anisotropy.x, mp.anisotropy.y, 0.0, 0.0);
         p.transmission = vec4f(0.0, 0.0, mp.iblIntensity, 0.0);
         p.volume = vec4f(0.0);
@@ -179,15 +185,14 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
         p.screenPosition = vec4f(pos.xy, 0.0, 1.0);
         p.modelScaleAndOrientation = vec4f(1.0, 1.0, 1.0, 1.0);
         p.normal = normal.rgb;
-        p.geometricNormal = normalize(normal.rgb);
-        p.normalUv = uvCenter;
+        // S6-7 G4e/W1：normalize 逐像素不变量只算一次；未消费的 geometricNormal/normalUv/vertexTangent 字段已删。
+        let normalizedN = normalize(normal.rgb);
         p.ndotvOverride = ndotvFull;
-        p.vertexTangent = vec4f(0.0);
         p.anisotropyDir = mp.anisotropy;
         p.anisotropyStrength = lobe1.strength;
-        let hasAniso = (mp.featureMask.x & (1u << 19u)) != 0u;
+        let hasAniso = (featureLow & (1u << 19u)) != 0u;
         p.hasAnisotropy = select(0u, 1u, hasAniso);
-        p.tbn = mat3x3f(lobe1.ta, lobe1.tb, normalize(normal.rgb));
+        p.tbn = mat3x3f(lobe1.ta, lobe1.tb, normalizedN);
         p.anisoAlphas = select(vec2f(0.0), gltfPbrAnisoAlphas(roughness, lobe1.strength), hasAniso);
         p.albedo = albedo_pbr;
         p.metallic = metallic;
@@ -205,13 +210,13 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
         // 8-bit octahedral ccNormal；无 sheen 纹理时用材质表 f32 常量，消除 8-bit 量化。
         let ccTextureFlags = mp.extraFlags & 0xffu;
         let sheenTextureFlags = (mp.extraFlags >> 8u) & 0xffu;
-        p.ccFactor = select(lobe.ccFactor, mp.clearcoat.x, (ccTextureFlags & 1u) == 0u);
-        p.ccRoughness = select(lobe.ccRoughness, mp.clearcoat.y, (ccTextureFlags & 2u) == 0u);
-        p.ccNormal = normalize(normal.rgb);
-        p.sheenColor = select(lobe.sheenColor, mp.sheenColor, (sheenTextureFlags & 1u) == 0u);
-        p.sheenRoughness = select(lobe.sheenRoughness, mp.sheenRoughness, (sheenTextureFlags & 2u) == 0u);
+        p.ccFactor = select(lobe.ccFactor, ccParams.x, (ccTextureFlags & 1u) == 0u);
+        p.ccRoughness = select(lobe.ccRoughness, ccParams.y, (ccTextureFlags & 2u) == 0u);
+        p.ccNormal = normalizedN;
+        p.sheenColor = select(lobe.sheenColor, sheenCol, (sheenTextureFlags & 1u) == 0u);
+        p.sheenRoughness = select(lobe.sheenRoughness, sheenRough, (sheenTextureFlags & 2u) == 0u);
         p.iridescenceFactor = lobe1.iridescenceFactor; // GBuffer b 通道：forward 同款逐像素 factor
-        p.iridescenceThickness = mp.iridescence.w; // 无厚度纹理模型与 forward 同口径
+        p.iridescenceThickness = iridParams.w; // 无厚度纹理模型与 forward 同口径
         p.hasTransmission = 0u;
         p.frontFacing = 1u;
         materialColor = gltfPbrLightShared(p);
@@ -271,14 +276,14 @@ fn calcLightAndShadow(
             var visibility = getVisibilityOflight(onelight,worldPosition,normal); 
             //分别计算PBR和Phong光照模型
             if(materialKind==1){
-                // let onelight = u_lights.lights[i ];  
-                let lightColor = u_lights.lights[i].color;
-                let lightPosition = u_lights.lights[i].position;
-                let lightIntensity = u_lights.lights[i].intensity;
+                // S6-7 L2：复用循环已载入的 onelight，避免 4 次重复 storage 数组索引。
+                let lightColor = onelight.color;
+                let lightPosition = onelight.position;
+                let lightIntensity = onelight.intensity;
                 var distance = 0.0;                         //方向光没有距离
                 var attenuation = lightIntensity;           //方向光没有衰减
-                var wi = u_lights.lights[i].direction;      //方向光
-                if(u_lights.lights[i].kind!=0)
+                var wi = onelight.direction;                //方向光
+                if(onelight.kind!=0)
                 {
                     wi = normalize(lightPosition - worldPosition);
                     distance = length(lightPosition - worldPosition);

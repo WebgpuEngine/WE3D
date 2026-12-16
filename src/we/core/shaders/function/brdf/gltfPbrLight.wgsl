@@ -32,11 +32,9 @@ struct st_gltfPbrLightParams {
     modelScaleAndOrientation : vec4f,
 
     normal : vec3f,
-    geometricNormal : vec3f,
-    normalUv : vec2f,
     /** S5-5: 全精度 NdotV 覆盖值；>=0 时使用（defer 从 GBuffer 读回），<0 时由 normal/wo 现算（forward 传 -1 保持零漂移）。 */
     ndotvOverride : f32,
-    vertexTangent : vec4f,
+    // S6-7 W1：geometricNormal / normalUv / vertexTangent 三字段共享函数从未消费，已删除。
     anisotropyDir : vec2f,
     anisotropyStrength : f32,
     hasAnisotropy : u32,
@@ -99,6 +97,8 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
     let wo = normalize(p.cameraPosition - worldPosition);
     let hasTransmission = p.hasTransmission != 0u;
     let frontFacing = p.frontFacing != 0u;
+    // S6-7 G4c：IBL 强度逐像素常量，5 处乘数复用同一局部值（S6-3 正规槽 p.transmission.z）。
+    let iblIntensity = p.transmission.z;
     // S5-5：defer 用几何 pass 写入的全精度 NdotV（forward 同款公式），消除 GBuffer f16 法线量化偏差；
     // forward 传 -1 走原公式，保持逐像素零漂移。
     let NdotV = select(max(dot(p.normal, wo), 0.0), p.ndotvOverride, p.ndotvOverride >= 0.0);
@@ -115,9 +115,18 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
     let ccWeight = select(0.0, p.ccFactor * ccFresnel, hasClearcoat);
     let hasSheen = gltfPbrLightHasFeature(p.featureMaskLow, p.featureMaskHigh, V_BIT_SHEEN);
     let sheenMax = max(max(p.sheenColor.r, p.sheenColor.g), p.sheenColor.b);
-    let sheenE_V = select(0.0, textureSampleLevel(
-        u_ibl_sheen_lut, u_sampler_ibl_sheen_lut,
-        clamp(vec2f(NdotV, p.sheenRoughness), vec2f(0.0), vec2f(1.0)), 0.0).r, hasSheen);
+    // S6-7 G1+G2：sheen LUT 同 UV/LOD 的 .r(E(x)) 与 .b(IBL brdf) 合并为一次 .rb 采样；
+    // 以 hasSheen 的 if 早退代替 select（select 两操作数均求值，非 sheen 像素原会白采一次）。
+    var sheenLutRb = vec2f(0.0);
+    var sheenE_V = 0.0;
+    if (hasSheen) {
+        sheenLutRb = textureSampleLevel(
+            u_ibl_sheen_lut, u_sampler_ibl_sheen_lut,
+            clamp(vec2f(NdotV, p.sheenRoughness), vec2f(0.0), vec2f(1.0)), 0.0).rb;
+        sheenE_V = sheenLutRb.x;
+    }
+    // S6-7 G4b：sheenMax / sheenE_V 为逐像素常量，能量削减因子复用（原 :240 与 :341 各算一次）。
+    let sheenEnergyScale = 1.0 - sheenMax * sheenE_V;
 
     var F0 = gltfPbrF0(p.albedo, p.metallic);
     var f0Base = vec3f(select(0.04, iorF0, hasIor));
@@ -150,6 +159,15 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
         iridFactor = select(p.iridescenceFactor, 0.0, p.iridescenceThickness <= 0.0);
     }
 
+    // S6-7 G3：wo / p.tbn 为逐像素不变量；各向异性下每灯重算两次 dot，提前算一次。
+    // 以 hasAnisotropy 门控，非各向异性像素不引入额外点积。
+    var anisoTbn0Wo = 0.0;
+    var anisoTbn1Wo = 0.0;
+    if (p.hasAnisotropy != 0u) {
+        anisoTbn0Wo = dot(p.tbn[0], wo);
+        anisoTbn1Wo = dot(p.tbn[1], wo);
+    }
+
     var Lo = vec3f(0.0);
     let lightRange = gltfPbrLightPrepareLightsHook(p.screenPosition, worldPosition);
 
@@ -165,7 +183,9 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
             let attenuation = incidentLight.w;
 
             let NdotL = max(dot(p.normal, wi), 0.0);
-            let radiance = light.color * attenuation * NdotL;
+            // S6-7 G4a：light.color * attenuation 是本灯不变量，radiance 与 clearcoat 共用。
+            let intensity = light.color * attenuation;
+            let radiance = intensity * NdotL;
             var halfVector = normalize(wi + wo);
             if ((hasOpticalTransmission || iorCompatibility) && dot(wi + wo, wi + wo) <= 1e-12) {
                 halfVector = p.normal;
@@ -179,7 +199,7 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
                     p.anisoAlphas.x, p.anisoAlphas.y);
                 let anisoV = gltfPbrAnisoV(
                     NdotL, NdotV,
-                    dot(p.tbn[1], wo), dot(p.tbn[0], wo),
+                    anisoTbn1Wo, anisoTbn0Wo,
                     dot(p.tbn[0], wi), dot(p.tbn[1], wi),
                     p.anisoAlphas.x, p.anisoAlphas.y);
                 specNoF = anisoV * anisoD;
@@ -237,7 +257,7 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
             if (hasSheen) {
                 let sheenLobe = gltfPbrSheenBRDF(p.normal, wo, wi, p.sheenColor, p.sheenRoughness);
                 let sheenScale = min(
-                    1.0 - sheenMax * sheenE_V,
+                    sheenEnergyScale,
                     1.0 - sheenMax * textureSampleLevel(
                         u_ibl_sheen_lut, u_sampler_ibl_sheen_lut,
                         clamp(vec2f(NdotL, p.sheenRoughness), vec2f(0.0), vec2f(1.0)), 0.0).r);
@@ -248,8 +268,7 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
                 }
             }
             if (hasClearcoat) {
-                let intensityCC = light.color * attenuation;
-                let lcc = intensityCC * gltfPbrClearcoatPunctualBRDF(p.ccNormal, wo, wi, p.ccRoughness) * visibility;
+                let lcc = intensity * gltfPbrClearcoatPunctualBRDF(p.ccNormal, wo, wi, p.ccRoughness) * visibility;
                 layerContribution = mix(layerContribution, vec3f(lcc), ccWeight);
             }
 
@@ -297,7 +316,7 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
             let dielectric = mix(Fdi, iridDielectric, iridFactor);
             let metal = mix(Fme, iridMetallic, iridFactor);
             ambientIbl = diffuseInput * (vec3f(1.0) - dielectric) * (1.0 - p.metallic);
-            specularIbl = prefiltered * mix(dielectric, metal, p.metallic) * p.transmission.z;
+            specularIbl = prefiltered * mix(dielectric, metal, p.metallic) * iblIntensity;
         } else if (usesDielectricLayers) {
             let Fdi = select(gltfPbrIblGgxFresnel(NdotV, p.roughness, f0Base, specularWeight, envBRDF),
                 vec3f(1.0), fullIorFresnel);
@@ -314,7 +333,7 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
                 }
                 specIblMetallic = mix(specIblMetallic, prefiltered * iridMetallic, iridFactor);
             }
-            specularIbl = mix(specIblDielectric, specIblMetallic, p.metallic) * p.transmission.z;
+            specularIbl = mix(specIblDielectric, specIblMetallic, p.metallic) * iblIntensity;
             ambientIbl = ambIbl;
         } else {
             let Fibl = fresnelSchlickRoughness(NdotV, F0, p.roughness);
@@ -327,18 +346,20 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
                 specIbl = mix(specIbl, mix(iridEnvDielectric, iridEnvMetallic, p.metallic), iridFactor);
                 ambIbl = mix(ambIbl, gltfPbrIblDiffuse(iridDielectric, p.metallic, ambientIbl), iridFactor);
             }
-            specularIbl = specIbl * p.transmission.z;
+            specularIbl = specIbl * iblIntensity;
             ambientIbl = ambIbl;
         }
         if (hasSheen) {
-            let sheenBrdf = textureSampleLevel(
-                u_ibl_sheen_lut, u_sampler_ibl_sheen_lut,
-                clamp(vec2f(NdotV, p.sheenRoughness), vec2f(0.0), vec2f(1.0)), 0.0).b;
+            // S6-7 G1：.b 复用函数入口同 UV/LOD 的 sheenLutRb，不再二次采样 sheen LUT。
+            let sheenBrdf = sheenLutRb.y;
             let sheenLod = p.sheenRoughness * f32(u_ibl_base_info.mip_level);
-            let sheenEnv = textureSampleLevel(
-                u_ibl_prefiltered, u_sampler_ibl_prefiltered, reflection, sheenLod).rgb;
-            sheenIbl = select(vec3f(0.0), sheenEnv * p.sheenColor * sheenBrdf * p.transmission.z, iblEnabled);
-            let sheenScaleIBL = 1.0 - sheenMax * sheenE_V;
+            // S6-7 G2：iblEnabled=false 时原 select 仍采 prefiltered 并做乘链，改 if 早退（同官方 #ifdef 语义）。
+            if (iblEnabled) {
+                let sheenEnv = textureSampleLevel(
+                    u_ibl_prefiltered, u_sampler_ibl_prefiltered, reflection, sheenLod).rgb;
+                sheenIbl = sheenEnv * p.sheenColor * sheenBrdf * iblIntensity;
+            }
+            let sheenScaleIBL = sheenEnergyScale;
             ambientIbl = ambientIbl * sheenScaleIBL;
             specularIbl = specularIbl * sheenScaleIBL;
         }
@@ -352,7 +373,7 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
         var ccIBL = vec3f(0.0);
         if (iblEnabled) {
             ccIBL = textureSampleLevel(
-                u_ibl_prefiltered, u_sampler_ibl_prefiltered, ccReflection, ccLod).rgb * p.transmission.z;
+                u_ibl_prefiltered, u_sampler_ibl_prefiltered, ccReflection, ccLod).rgb * iblIntensity;
         }
         baseRadiance = mix(baseRadiance, ccIBL, ccWeight);
     }
