@@ -1,0 +1,12 @@
+# S8 · glTF VS buffer BOL 整合（P2，待制定方案）
+
+> 本目录尚无完整工作方案。启动时按 `../WE3D-下一步开发方向分析与建议-20261118.md` §六 S8 行制定；技术底稿见 `../../gltf/gltfTransform/p3-2-gltf-bol-plan.md` §4。
+> **阶段调整（2026-12-16 四次重排）**：新增 S8「glTF VS buffer BOL 整合」；原 S8（glTF 扩展第二期）顺延为 S9，目录由 `s8-extensions-phase2/` 迁移为 `s9-extensions-phase2/`。原 S7（能力补齐）/ 原 S8（上层与生态）仍为独立项目草案。
+
+**目标**：把 glTF 顶点/索引 accessor 的独立 `GPUBuffer` 合并进 BOL `static` 块，减少 buffer 数与显存占用，并验证首帧收益。
+
+**核心交付**：先 spike（单静态 glTF 灌入 `static` BOL，断言逐字节等价并度量 buffer 数 / 显存 / 首帧）；收益成立后全量改造 `GltfDataAtTransform` / `gltfTransformLoaders` 接入 BPC/Pointers、`createGPUBuffer` → `static` pointer、`getGPUBuffer` 返回 `I_pointerStruct`、`DrawCommandGenerator` 增顶点 pointer 分支、销毁改 `releasePointer`；`gpuBufferStats` 口径由 `incGltf` 调整为 `incBol(static)` + owner 标记。
+
+**退出条件**：既有 glTF / gltfPbr 渲染逐像素等价、相关 e2e 零漂移；buffer 数 / 显存 / 首帧有可复现前后报告；`npm run ci` 全绿。
+
+**边界**：不改 VS WGSL / lobe 语义；不改 gltfPbr 材质 uniform 的既有 BOL 机制；独占 glTF accessor → GPUBuffer 创建/销毁与 `DrawCommandGenerator` 顶点 pointer 分支。
