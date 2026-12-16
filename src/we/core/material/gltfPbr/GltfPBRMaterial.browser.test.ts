@@ -7,6 +7,33 @@ import type {
 } from '../../../model/gltf/gltfMaterialTypes';
 import { GltfPBRMaterial } from './GltfPBRMaterial';
 
+/** S6-4：与 GltfPBRMaterial.ts:70-83 的 V_GLTF_PBR_EXTRA_TEXTURE_SLOTS 顺序一致。 */
+const V_S6_TEST_EXTRA_SLOTS = [
+    'anisotropy',
+    'specular',
+    'specularColor',
+    'transmission',
+    'clearcoat',
+    'clearcoatRoughness',
+    'clearcoatNormal',
+    'sheenColor',
+    'sheenRoughness',
+    'iridescence',
+    'iridescenceThickness',
+    'volumeThickness',
+] as const;
+
+/** S6-4：只覆盖 active 扩展槽列表，不触碰构造期纹理加载与 device。 */
+function withActiveExtraSlots(
+    material: GltfPBRMaterial,
+    slots: readonly string[],
+): GltfPBRMaterial {
+    (material as unknown as { _activeExtraTextureSlots: string[] })._activeExtraTextureSlots = [
+        ...slots,
+    ];
+    return material;
+}
+
 function makeMaterial(description: I_NormalizedMaterialDescription) {
     const material = Object.create(GltfPBRMaterial.prototype) as GltfPBRMaterial;
     const buffer = new ArrayBuffer(800);
@@ -130,6 +157,41 @@ describe('S2-B3 · GltfPBRMaterial 规范化描述 → group(2) uniform', () => 
             expect(code).toContain(`var u_texture_${slot} : texture_2d<f32>`);
             expect(code).toContain(`var u_sampler_${slot} : sampler`);
         }
+    });
+
+    it('S6-4：12 个扩展纹理全激活时 binding 14..37 紧凑分配，前槽缺席时后续前移', () => {
+        const description = createDefaultGltfMaterialDescription();
+
+        const allSlots = withActiveExtraSlots(
+            makeMaterial(description).material,
+            V_S6_TEST_EXTRA_SLOTS,
+        );
+        const fullCode = allSlots.getGroupAndBindingString(
+            E_materialTypeForBindGroup.opacityForward,
+        );
+        V_S6_TEST_EXTRA_SLOTS.forEach((slot, index) => {
+            const textureBinding = 14 + index * 2;
+            expect(fullCode).toContain(
+                `@group(2) @binding(${textureBinding}) var u_texture_${slot} : texture_2d<f32>`,
+            );
+            expect(fullCode).toContain(
+                `@group(2) @binding(${textureBinding + 1}) var u_sampler_${slot} : sampler`,
+            );
+        });
+
+        const partialSlots = withActiveExtraSlots(makeMaterial(description).material, [
+            'specularColor',
+            'sheenColor',
+            'volumeThickness',
+        ]);
+        const partialCode = partialSlots.getGroupAndBindingString(
+            E_materialTypeForBindGroup.opacityForward,
+        );
+        expect(partialCode).toContain('@group(2) @binding(14) var u_texture_specularColor');
+        expect(partialCode).toContain('@group(2) @binding(16) var u_texture_sheenColor');
+        expect(partialCode).toContain('@group(2) @binding(18) var u_texture_volumeThickness');
+        expect(partialCode).not.toContain('u_texture_anisotropy');
+        expect(partialCode).not.toContain('@group(2) @binding(20)');
     });
 
     it('S2-C1：KHR_texture_transform 的 T·R·S 参数与 texCoord 写入 uv 槽', () => {
