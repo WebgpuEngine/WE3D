@@ -1,8 +1,8 @@
 # S5 步骤 6 · D8 后续 anisotropy / iridescence 数据契约修复方案
 
-> **状态**：主体已实施（2026-12-16）——`lobePixel1` 扩为 `rgba32uint`，anisotropy frame/strength 经几何 pass 写入并在 defer 全屏 pass 读回；600×600 真实 GPU parity **三轮稳定 6/6 PASS（maxΔ=0.0019）**。待用户人工复核后转 e2e + 局部 GPU 基线；iridescence 按 D13 暂不修。
+> **状态**：主体已实施（2026-12-16）——`lobePixel1` 扩为 `rgba32uint`，anisotropy frame/strength 经几何 pass 写入并在 defer 全屏 pass 读回；anisotropy parity **三轮稳定 6/6 PASS（maxΔ=0.0019）**。iridescence 后续已按用户补充裁决实施，见 [iridescence 专项方案](./S5-步骤6-D8后续-iridescence-parity偏离专项方案.md)：`b` 通道承载逐像素 factor，parity **三轮 6/6 PASS（maxΔ=0.0005）**，anisotropy 仍 6/6。两项均待用户人工复核后转 e2e + 局部 GPU 基线。
 > **来源**：[D8 parity 偏离记录](./S5-步骤6-D8-parity偏离记录.md) 与根因分析：anisotropy defer 用单位 `tbn` + per-material strength，iridescence defer 用 per-material factor/thickness。
-> **目标**：让 defer 全屏 pass 拿到 forward 同款各向异性切线基与逐像素强度；D13 已裁决 iridescence **暂不修**，继续登记偏离。anisotropy parity 通过后按原 D8 意愿转 e2e + 局部 GPU 基线。
+> **目标**：让 defer 全屏 pass 拿到 forward 同款各向异性切线基与逐像素强度；iridescence 的 D13「暂不修」已由后续专项方案替代（仅透传 factor，thickness 仍 per-material）。
 > **硬约束**：不改 S2 已冻结的 lobe 公式 / feature 位表 / 层序 / D6 容差；不放宽容差、不改探针；任何 WGSL 改动必须走 [WGSL 硬性流程](../s2/WGSL编码硬性流程.md)。
 
 ---
@@ -72,6 +72,8 @@ forward 逐像素采样 factor/thickness；defer 用 `mp.iridescence.x/.w` 常�
 | `a` | u32 | octahedral `ba` 的两个 u16 分量 | 低 16bit = x，高 16bit = y |
 
 > **通道映射**：用户裁决“复用 RGBA 的 `g`”承载 anisotropy strength；为满足“不新增 `lobePixel2`”，`b/a` 各打包一个 octahedral 方向。映射写入 shader 后即作为数据契约冻结。
+>
+> **2026-12-16 后续变更**：iridescence 专项（用户裁决“使用 `b`”）把 `b` 改为低 16bit = `ta` 的 octahedral u8×2、高 16bit = `iridescenceFactor` u16 unorm；`a` 保持 `ba` 的 octahedral u16×2。现行契约以 [专项方案](./S5-步骤6-D8后续-iridescence-parity偏离专项方案.md) §2.1 为准。
 >
 > **为什么不是 `rgba16float` 首版**：S5-5 已证明 f16 `NdotV` 会在 DFG LUT 陡峭区放大偏差；`rgba32uint` 可用整数位模式稳定保存 f32 NdotV/strength 与打包方向，首版验证口径最稳。后期若优化到更小格式，必须重新跑 parity 和完整门禁，并把结果回记本文。
 

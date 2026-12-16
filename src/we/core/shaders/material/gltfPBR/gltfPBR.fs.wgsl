@@ -387,19 +387,15 @@ fn gltfPbrLight(
     iridescenceFactor : f32,
     iridescenceThickness : f32,
     hasTransmission : bool,
-    frontFacing : bool) -> vec4f
+    frontFacing : bool,
+    anisoTbn : mat3x3f,
+    anisoAlphas : vec2f) -> vec4f
 {
     let pbr = u_gltfPbr_uniform;
-    // S5-5：gltfPbrAnisoFrame 用 dpdx/dpdy，必须在 uniform feature 分支里先算好再注入共享函数。
-    var anisoTbn = mat3x3f(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
-    var anisoAlphas = vec2f(0.0);
+    // S5-6 D8：aniso frame 由 fs 几何 pass 计算一次并写入 GBuffer，此处直接复用同一矩阵，
+    // 不再二次调用含 dpdx/dpdy 的 gltfPbrAnisoFrame（两次导数计算在不同 shader 上下文会分叉，
+    // 导致 forward 光照用 frame 与 defer 从 GBuffer 读回的 frame 不一致，端面放射条纹出现楔形缺失）。
     let hasAnisotropy = gltfPbrHasFeature(V_BIT_ANISOTROPY);
-    if (hasAnisotropy) {
-        anisoTbn = gltfPbrAnisoFrame(
-            normal, geometricNormal, fsInput.worldPosition, normalUv, vertexTangent,
-            anisotropyDir, pbr.anisotropy.y, frontFacing);
-        anisoAlphas = gltfPbrAnisoAlphas(roughness, anisotropyStrength);
-    }
     var p : st_gltfPbrLightParams;
     p.featureMaskLow = pbr.featureMaskLow;
     p.featureMaskHigh = pbr.featureMaskHigh;
@@ -639,6 +635,9 @@ fn gltfPbrLight(
             textureSample(u_texture_iridescenceThickness, u_sampler_iridescenceThickness, uvT).g);
     }
     //#endif
+    // S5-6 D8 iridescence：采样后的逐像素 factor 写入 GBuffer b 通道；defer 直接消费。
+    // thickness 无纹理时为 pbr.iridescence.w 常量，与 forward 同口径；有纹理场景另需通道。
+    deferIridescenceFactor = iridescenceFactor;
 
     // P-05：O3 getNormalInfo() 用 normalTexture 的 UV 构造切线基；与 anisotropyTexture 采样 UV 分开。
     var normalUv = uv;
@@ -714,11 +713,14 @@ fn gltfPbrLight(
     // S5-5：全精度 NdotV，与 forward gltfPbrLightShared 入口同款公式（normal 已是扰动后最终值）。
     // defer 全屏 pass 从 GBuffer 读回此值做 DFG LUT 采样，避免 f16 法线量化带来的 ~0.0005 坐标偏差。
     deferNdotV = max(dot(normal, normalize(defaultCameraPosition - worldPosition)), 0.0);
-    // S5-6 D8：forward 同款各向异性切线基与逐像素强度写入 lobePixel1(rgba32uint)，defer 全屏 pass 直接消费。
+    // S5-6 D8：aniso frame 在此计算一次，写 GBuffer 与 forward 光照共用同一矩阵（单一真源）。
+    var anisoTbn = mat3x3f(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
+    var anisoAlphas = vec2f(0.0);
     if (gltfPbrHasFeature(V_BIT_ANISOTROPY)) {
-        let anisoTbn = gltfPbrAnisoFrame(
+        anisoTbn = gltfPbrAnisoFrame(
             normal, geometricNormal, fsInput.worldPosition, normalUv, fsInput.tangent,
             anisotropyDir, pbr.anisotropy.y, materialFrontFacing);
+        anisoAlphas = gltfPbrAnisoAlphas(roughness, anisotropyStrength);
         deferAnisoTa = anisoTbn[0];
         deferAnisoTb = anisoTbn[1];
         deferAnisoStrength = anisotropyStrength;
@@ -742,7 +744,8 @@ fn gltfPbrLight(
                 albedo, metallic, roughness, rawRoughness, ao, materialColor, emissiveRGB, emissiveIntensity,
                 specularA, specularColorTex, select(0.0, transmissionT, hasTransmission), volumeThickness,
                 ccFactor, ccRoughness, ccNormal,
-                sheenColor, sheenRoughness, iridescenceFactor, iridescenceThickness, hasTransmission, materialFrontFacing);
+                sheenColor, sheenRoughness, iridescenceFactor, iridescenceThickness, hasTransmission, materialFrontFacing,
+                anisoTbn, anisoAlphas);
         } else {
             materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);
         }

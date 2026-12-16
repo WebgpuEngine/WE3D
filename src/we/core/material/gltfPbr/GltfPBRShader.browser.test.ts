@@ -102,6 +102,8 @@ describe('S5-5 · shared gltfPbrLight source contract', () => {
         expect(deferCode).toContain('textureLoad(u_lobePixel1');
         expect(deferCode).toContain('unpackAnisoLobe1(');
         expect(deferCode).toContain('p.tbn = mat3x3f(lobe1.ta');
+        // S5-6 D8 iridescence：defer 从 lobePixel1.b 取 forward 同款逐像素 factor。
+        expect(deferCode).toContain('p.iridescenceFactor = lobe1.iridescenceFactor;');
         expect(deferCode).toContain('p.ndotvOverride = ndotvFull');
         expect(forward).toContain('p.ndotvOverride = -1.0');
         expect(forward).toContain('p.ndotvOverride, p.ndotvOverride >= 0.0');

@@ -43,6 +43,8 @@
     var deferAnisoTa : vec3f = vec3f(1.0, 0.0, 0.0);
     var deferAnisoTb : vec3f = vec3f(0.0, 1.0, 0.0);
     var deferAnisoStrength : f32 = 0.0;
+    // S5-6 D8 iridescence：逐像素 factor（iridescenceTexture.r 已乘材质 factor），写入 b 通道高 16bit。
+    var deferIridescenceFactor : f32 = 0.0;
     var acceptlight:u32 = 1;
     var materialKind:u32 = 0;
     var defer_4xU8InF16:u32 = 0;

@@ -24,7 +24,7 @@
         deferCcFactor, deferCcRoughness, deferCcNormal,
         deferSheenColor, deferSheenRoughness, deferAnisoDir,
     );
-    // S5-5/D8：rgba32uint 同时承载全精度 NdotV 与 anisotropy frame/strength。
-    output.lobePixel1 = packAnisoLobe1(deferNdotV, deferAnisoStrength, deferAnisoTa, deferAnisoTb);
+    // S5-5/D8：rgba32uint = r(NdotV f32) + g(strength u16 低/iridescenceFactor u16 高) + b/a(ta/ba oct u16×2)。
+    output.lobePixel1 = packAnisoLobe1(deferNdotV, deferAnisoStrength, deferAnisoTa, deferAnisoTb, deferIridescenceFactor);
 
 //end :part_replace.st_gbuffer.output.fs.wgsl

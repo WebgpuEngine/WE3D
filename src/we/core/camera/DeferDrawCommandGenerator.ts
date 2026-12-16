@@ -138,7 +138,7 @@ export class DeferDrawCommandGenerator {
                         .getGBufferTextureByUUID(UUID, E_GBufferNames.lobePixel0)
                         .createView(),
                 },
-                // S5-5/D8: lobePixel1（rgba32uint，NdotV/anisotropy），顺延到 binding 10。
+                // S5-5/D8: lobePixel1（rgba32uint，NdotV/anisotropy/iridescenceFactor），顺延到 binding 10。
                 {
                     binding: 10,
                     resource: this.parent

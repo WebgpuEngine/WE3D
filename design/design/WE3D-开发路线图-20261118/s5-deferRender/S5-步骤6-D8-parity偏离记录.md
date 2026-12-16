@@ -1,6 +1,6 @@
 # S5 步骤 6 · D8 parity 偏离记录（anisotropy / iridescence）
 
-> **状态**：待人工复核再议（2026-12-15）。已生成与 S5-5 同形态的 `forwardRender` ↔ `deferRender` 双画布对比渲染；数值 parity 未通过，按用户裁决**不建 e2e / 不生成基线**，也不放宽容差。
+> **状态**：两项数值 parity 均已达标（2026-12-16），待用户人工复核后再转 e2e / 局部 GPU 基线；复核前**不建 e2e / 不生成基线**，不放宽容差。iridescence 修复见 [专项方案](./S5-步骤6-D8后续-iridescence-parity偏离专项方案.md)。
 > **归属**：[S5 步骤 6 三模式回归与收口](./S5-步骤6-三模式回归与收口.md) §6 D8；覆盖矩阵 M8 / M9。
 > **依据**：[S5 工作方案](./S5-工作方案.md) §2 D6；[AGENTS.md](../../../../AGENTS.md) §三.3 / §三.5；[S5-5 parity 工具](../../../../examples/deferRender/s5_step5_parity_common.ts)。
 
@@ -35,9 +35,9 @@
 | 项 | 初测 2026-12-15 | 修复后复测 2026-12-16 |
 | --- | --- | --- |
 | anisotropy | FAIL maxΔ=0.0149，4/6；`right-up ch0 S2=0.0265 S5=0.0414` | **PASS 6/6**，三轮稳定 maxΔ=0.0019 / tol=0.0026 |
-| iridescence | FAIL maxΔ=0.0044，5/6；`right ch0 S2=0.3940 S5=0.3984` | FAIL maxΔ=0.0044，5/6（D13 暂不修，保持不变） |
+| iridescence | FAIL maxΔ=0.0044，5/6；`right ch0 S2=0.3940 S5=0.3984` | **PASS 6/6**，三轮稳定 maxΔ=0.0005 / tol=0.0044（目标模型只有 factor 纹理，经 `lobePixel1.b` 透传逐像素 factor） |
 
-> anisotropy 修复后数值已达标，但按 `AGENTS.md` §三.5 仍需用户人工复核双画布示例，复核通过后才转 e2e / 生成局部 GPU 基线。
+> 两项修复后数值均已达标，但按 `AGENTS.md` §三.5 仍需用户人工复核双画布示例，复核通过后才转 e2e / 生成局部 GPU 基线。
 
 补充事实：
 
@@ -52,7 +52,7 @@
 | 项 | 已知数据缺口 | 影响 |
 | --- | --- | --- |
 | anisotropy | defer 缺 `vertexTangent` / 未扰动几何法线；当前用 per-material `mp.anisotropy` 近似 direction | 各向异性 D/G 与反射方向偏差被放大，6 探针中 2 点超差 |
-| iridescence | 逐像素 factor / thickness 未进 GBuffer；当前用 material table 常量近似 | 薄膜干涉高光随纹理 / 视角变化时无法与 forward 完全一致，`right` ch0 超差 |
+| iridescence | 初测：逐像素 factor 未进 GBuffer；现已在 `lobePixel1.b` 透传 factor。厚度纹理场景仍用 material table 常量 | 初测 `right` ch0 超差；目标模型无厚度纹理，修复后 6/6 PASS；带厚度纹理的模型仍是已知边界 |
 
 该归因与 [S5-5 执行方案](./S5-步骤5-defer接IBL与lobe-BRDF.md) §3.5 已裁决的「per-material 近似覆盖，超差则登记偏离」一致。不得通过放宽容差、改探针 UV 或改 S2 参考值来制造通过。
 
@@ -63,13 +63,13 @@
 **本次处置**
 
 1. anisotropy 已按 [D8 数据契约修复方案](./S5-步骤6-D8后续-anisotropy-iridescence数据契约修复方案.md) 实施：`lobePixel1` 扩为 `rgba32uint`，parity 6/6 PASS。
-2. iridescence 按 D13 暂不修，保留 0.0044 数值偏离。
-3. 当前仍未建 anisotropy e2e / 基线，等待用户人工复核；未改 D6 容差。
+2. iridescence 已按 [专项方案](./S5-步骤6-D8后续-iridescence-parity偏离专项方案.md) 实施：用户裁决使用 `b` 通道透传逐像素 factor，parity 6/6 PASS（0.0044 → 0.0005）；厚度纹理场景仍登记为已知边界。
+3. 两项都未建 e2e / 基线，等待用户人工复核；未改 D6 容差；`npm run ci` 全绿。
 
 **后续门槛**
 
-- 用户人工复核 `s5_step6_parity_anisotropy` 双画布通过后，新增 `defer_gltfPbr_anisotropy` e2e + 局部 GPU 基线。
-- iridescence 若后续要求数值 parity，另立 GBuffer/WGSL 变更；本批不扩范围。
+- 用户人工复核两个 parity 双画布通过后，分别新增 `defer_gltfPbr_anisotropy` / `defer_gltfPbr_iridescence` e2e + 局部 GPU 基线（并满足 `AGENTS.md` §三.5 的示例复核门槛）。
+- 带 `iridescenceThicknessTexture` 的模型若要数值 parity，另立 GBuffer/WGSL 变更；本批不扩范围。
 - 人工复核结论必须由用户明确给出；程序输出、软件渲染或官方截图定性一致不能替代。
 
 ---

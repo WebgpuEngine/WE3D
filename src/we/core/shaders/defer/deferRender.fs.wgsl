@@ -29,7 +29,7 @@ struct st_camera_invertvp_position {
 @group(1) @binding(8) var<uniform> u_camera_VP_position: st_camera_invertvp_position;
 // S5-5：S5-4 写入的逐像素 lobe 派生量（rgba32uint，group1 binding9）。
 @group(1) @binding(9) var u_lobePixel0: texture_2d<u32>;
-// S5-5/D8：rgba32uint（group1 binding10），r/g=NdotV/strength 位模式，b/a=octahedral ta/ba。
+// S5-5/D8：rgba32uint（group1 binding10），r=NdotV f32 位模式，g 低16=strength u16 + 高16=iridescenceFactor u16，b/a=ta/ba oct u16×2。
 @group(1) @binding(10) var u_lobePixel1: texture_2d<u32>;
 
 
@@ -241,8 +241,8 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
         p.ccNormal = normalize(normal.rgb);
         p.sheenColor = select(lobe.sheenColor, mp.sheenColor, (sheenTextureFlags & 1u) == 0u);
         p.sheenRoughness = select(lobe.sheenRoughness, mp.sheenRoughness, (sheenTextureFlags & 2u) == 0u);
-        p.iridescenceFactor = mp.iridescence.x; // 用户裁决：per-material 近似，无逐像素纹理
-        p.iridescenceThickness = mp.iridescence.w;
+        p.iridescenceFactor = lobe1.iridescenceFactor; // GBuffer b 通道：forward 同款逐像素 factor
+        p.iridescenceThickness = mp.iridescence.w; // 无厚度纹理模型与 forward 同口径
         p.hasTransmission = 0u;
         p.frontFacing = 1u;
         materialColor = gltfPbrLightShared(p);

@@ -332,9 +332,11 @@ fn encodeOctahedralToU8x2(dir : vec3f) -> vec2u {
 fn decodeU8x2ToOctahedral(a : u32, b : u32) -> vec3f {
     let p = vec2f(f32(a & 0xFFu), f32(b & 0xFFu)) / 255.0 * 2.0 - 1.0;
     var n = vec3f(p.x, p.y, 1.0 - abs(p.x) - abs(p.y));
+    // S5-6 D8：Cigol octahedral 逆折叠为 n.xy -= sign(n.xy)*t；
+    // 旧写法 += sign*t 会把 z<0 的切线解到错误方向（端面楔形根因）。
     let t = max(-n.z, 0.0);
-    n.x = n.x + select(-t, t, n.x >= 0.0);
-    n.y = n.y + select(-t, t, n.y >= 0.0);
+    n.x = n.x + select(t, -t, n.x >= 0.0);
+    n.y = n.y + select(t, -t, n.y >= 0.0);
     return normalize(n);
 }
 
@@ -352,9 +354,11 @@ fn encodeOctahedralToU16x2(dir : vec3f) -> vec2u {
 fn decodeU16x2ToOctahedral(a : u32, b : u32) -> vec3f {
     let p = vec2f(f32(a & 0xffffu), f32(b & 0xffffu)) / 65535.0 * 2.0 - 1.0;
     var n = vec3f(p.x, p.y, 1.0 - abs(p.x) - abs(p.y));
+    // S5-6 D8：Cigol octahedral 逆折叠为 n.xy -= sign(n.xy)*t；
+    // 旧写法 += sign*t 会把 z<0 的切线解到错误方向（端面楔形根因）。
     let t = max(-n.z, 0.0);
-    n.x = n.x + select(-t, t, n.x >= 0.0);
-    n.y = n.y + select(-t, t, n.y >= 0.0);
+    n.x = n.x + select(t, -t, n.x >= 0.0);
+    n.y = n.y + select(t, -t, n.y >= 0.0);
     return normalize(n);
 }
 
@@ -363,14 +367,23 @@ struct st_anisoLobe1Fields {
     strength : f32,
     ta : vec3f,
     tb : vec3f,
+    iridescenceFactor : f32,
 }
 
-fn packAnisoLobe1(ndotV : f32, strength : f32, ta : vec3f, tb : vec3f) -> vec4u {
+// S5-6 D8：rgba32uint = r(NdotV f32 位模式),
+// g(低16=anisoStrength u16 unorm, 高16=iridescenceFactor u16 unorm),
+// b(ta octahedral u16×2), a(tb octahedral u16×2)。
+// ta 从 u8×2 提升到 u16×2：端面切线绕圈旋转时 8bit oct 折叠边界会形成楔形接缝、
+// 单方向高光缺失（forward 用 f32 切线无此问题），16bit 与 tb 对齐后消除。
+// strength/iridescenceFactor 均为 [0,1]，压成 u16 unorm 腾出的 16bit 供 ta 使用；总预算不变。
+fn packAnisoLobe1(ndotV : f32, strength : f32, ta : vec3f, tb : vec3f, iridescenceFactor : f32) -> vec4u {
     let taOct = encodeOctahedralToU16x2(ta);
     let tbOct = encodeOctahedralToU16x2(tb);
+    let strengthBits = encode_unorm16(clamp(strength, 0.0, 1.0));
+    let iridBits = encode_unorm16(clamp(iridescenceFactor, 0.0, 1.0));
     return vec4u(
         bitcast<u32>(ndotV),
-        bitcast<u32>(strength),
+        (iridBits << 16u) | strengthBits,
         encode_u16x2_to_u32(taOct.x, taOct.y),
         encode_u16x2_to_u32(tbOct.x, tbOct.y),
     );
@@ -381,9 +394,10 @@ fn unpackAnisoLobe1(v : vec4u) -> st_anisoLobe1Fields {
     let tbOct = decode_u32_to_u16x2(v.a);
     return st_anisoLobe1Fields(
         bitcast<f32>(v.r),
-        bitcast<f32>(v.g),
+        decode_unorm16(v.g & 0xffffu),
         decodeU16x2ToOctahedral(taOct.x, taOct.y),
         decodeU16x2ToOctahedral(tbOct.x, tbOct.y),
+        decode_unorm16((v.g >> 16u) & 0xffffu),
     );
 }
 
