@@ -1,6 +1,6 @@
-# S7 · glTF VS buffer BOL 整合（P2，待制定方案）
+# S7 · glTF VS buffer BOL 整合（P2，已定稿）
 
-> 本目录尚无完整工作方案。启动时按 `../WE3D-下一步开发方向分析与建议-20261118.md` §六 S7 行制定；技术底稿见 `../../gltf/gltfTransform/p3-2-gltf-bol-plan.md` §4。
+> **工作方案**：`S7-工作方案.md`（2026-12-16 定稿，D1–D9 已拍板）；前置复核 `S7-P-BOL复核方案.md` / `S7-P-BOL复核记录.md`；技术底稿见 `../../gltf/gltfTransform/p3-2-gltf-bol-plan.md` §4；决策依据见 `../WE3D-下一步开发方向分析与建议-20261118.md` §六 S7 行。
 > **阶段调整（2026-12-16 四次重排）**：新增「glTF VS buffer BOL 整合」（当时编号 S8）；原 S8（glTF 扩展第二期）顺延为 S9，目录由 `s8-extensions-phase2/` 迁移为 `s9-extensions-phase2/`。原 S7（能力补齐）/ 原 S8（上层与生态）仍为独立项目草案。
 > **阶段调整（2026-12-16 五次重排，S7↔S8 对调）**：本阶段由 S8 对调为 S7，目录由 `s8-gltf-vs-bol/` 改名为 `s7-gltf-vs-bol/`；主题、优先级与交付内容不变。渲染竖向优化方向相应由 S7 改为 S8（目录 `s8-render-order/`）。
 
