@@ -294,8 +294,23 @@ describe('S2-B3 · GltfPBRMaterial 规范化描述 → group(2) uniform', () => 
         expect(f[24]).toBeCloseTo(1, 6); // specularColor.r
         expect(f[30]).toBeCloseTo(1, 6); // clearcoat.normalScale
         expect(f[44]).toBeCloseTo(0, 6); // transmission.factor
+        expect(f[45]).toBeCloseTo(1, 6); // S6-3: transmission.y = IBL intensity 默认值
+        expect(f[46]).toBeCloseTo(0, 6); // S6-3: transmission.z 恢复保留位
         expect(f[48]).toBeCloseTo(0, 6); // volume.thickness
         expect(f[52]).toBeCloseTo(1, 6); // volumeColor.r
+    });
+
+    it('S6-3：非 1 值 IBL 强度写入 transmission.y，旧 transmission.z 不再承载', () => {
+        const { material, buffer } = makeMaterial(createDefaultGltfMaterialDescription());
+        material.scene = {
+            pointers: { updatePointerWriteTime: () => undefined },
+            gltfPbrIblIntensity: 0.37,
+        } as unknown as GltfPBRMaterial['scene'];
+        material.writeUniformBuffer();
+
+        const f = new Float32Array(buffer);
+        expect(f[45]).toBeCloseTo(0.37, 6); // byte 180 = transmission.y
+        expect(f[46]).toBeCloseTo(0, 6); // byte 184 = transmission.z
     });
 
     it('P-02：clearcoat factor/roughness/flags 与三纹理 UV 写入 512..607', () => {

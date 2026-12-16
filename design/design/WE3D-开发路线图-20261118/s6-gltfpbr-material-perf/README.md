@@ -9,7 +9,8 @@
 - [S6-1-前测与可观测.md](./S6-1-前测与可观测.md)：S6-1 执行方案，S61-D1–D5 已拍板并落地（2026-12-16）。
 - [perf-baseline-before.md](./perf-baseline-before.md)：S6-1 四场景两轮前测结果，S6-5 / S6-6 的 before 基线。
 - [S6-2-变体治理.md](./S6-2-变体治理.md)：S6-2 VariantResolver 执行方案与结果（2026-12-16）。
-- [S6-3-uniform-ibl正规化.md](./S6-3-uniform-ibl正规化.md)：S6-3 IBL 借槽清理方案，S63-D1–D5 已拍板定稿（2026-12-16，待执行）。
+- [S6-3-uniform-ibl正规化.md](./S6-3-uniform-ibl正规化.md)：S6-3 IBL 借槽清理方案与拍板结果（2026-12-16）。
+- [S6-3-实施记录.md](./S6-3-实施记录.md)：S6-3 代码/测试变更清单、门禁与一次失败复盘（2026-12-16，已落地）。
 
 **目标**：在 S2 冻结的 lobe 语义与 S0 perf harness 之上，让 gltfPbr 主路径「可度量地更快」。
 **核心交付**：feature mask → 变体矩阵与上限 / fallback 复核；uniform 布局与上传量压缩；纹理链 / 采样数与 IBL 组合收敛；FS 分支与遗留 `materialKind` 分支清理；perf harness 前后对照报告。

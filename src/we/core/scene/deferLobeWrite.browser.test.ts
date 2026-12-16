@@ -8,10 +8,12 @@ import type { I_NormalizedMaterialDescription } from '../../model/gltf/gltfMater
 import { formatGltfMaskHex, gltfFeatureIdsToMask } from '../material/gltfPbr/variantKey';
 import { Scene } from './scene';
 import { getDeferLobeWriteDiagnostics } from './sceneDeferLobeDiagnostics';
+import { getDeferMaterialTable } from './sceneDeferDiagnostics';
 
 async function renderCase(
     configure: (d: I_NormalizedMaterialDescription) => void,
     shadingModel: 'pbr' | 'unlit' = 'pbr',
+    configureScene?: (scene: Scene) => void,
 ) {
     const canvas = document.createElement('canvas');
     canvas.id = 's54-lobe-write';
@@ -25,6 +27,7 @@ async function renderCase(
         backgroudColor: [0, 0, 0, 1],
     });
     await scene.init();
+    configureScene?.(scene);
     scene.device.pushErrorScope('validation');
     try {
         const camera = new PerspectiveCamera({
@@ -39,10 +42,11 @@ async function renderCase(
         d.shadingModel = shadingModel;
         configure(d);
         d.featureMask = formatGltfMaskHex(gltfFeatureIdsToMask(d.featureIds));
+        const material = new GltfPBRMaterial({ description: d });
         await scene.add(
             new Mesh({
                 position: [0, 0, 0],
-                material: new GltfPBRMaterial({ description: d }),
+                material,
                 attributes: { geometry: new PlaneGeometry({ width: 6, height: 6 }) },
             }),
         );
@@ -51,7 +55,7 @@ async function renderCase(
         scene.render();
         await scene.device.queue.onSubmittedWorkDone();
         const diag = await getDeferLobeWriteDiagnostics(scene, scene.defaultCamera.UUID);
-        return { diag, error: await scene.device.popErrorScope() };
+        return { diag, error: await scene.device.popErrorScope(), scene, material };
     } finally {
         canvas.remove();
     }
@@ -116,5 +120,20 @@ describe('S5-4 · 几何 pass 写 lobe 派生量（GPU 读回）', () => {
         expect(diag.slots.ccFactor).toBe(0);
         expect(diag.lobeFlags).toBe(0);
         expect(diag.id).toBeGreaterThan(0);
+    });
+
+    it('S6-3：defer 材质表登记与 forward 同源的 IBL 强度', async () => {
+        const { error, scene, material } = await renderCase(
+            () => {},
+            'pbr',
+            (s) => {
+                (s as unknown as { gltfPbrIblIntensity: number }).gltfPbrIblIntensity = 0.37;
+            },
+        );
+        expect(error?.message).toBeUndefined();
+        expect(getDeferMaterialTable(scene).getMaterialIblIntensity(material.UUID)).toBeCloseTo(
+            0.37,
+            6,
+        );
     });
 });

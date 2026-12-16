@@ -98,7 +98,7 @@ type T_GltfPbrUniformViews = {
     sheen: Float32Array; // [colorR, colorG, colorB, roughness]
     iridescence: Float32Array; // [factor, ior, thicknessMin, thicknessMax]
     anisotropy: Float32Array; // [strength, rotation, anisotropyTexture 启用, 0(保留)]
-    transmission: Float32Array; // [transmissionFactor, 保留, IBL 强度, 保留]
+    transmission: Float32Array; // [transmissionFactor, IBL 强度, 保留, 保留]
     volume: Float32Array; // [thickness, attenuationDistance, 0, 0]
     volumeColor: Float32Array; // [r, g, b, 0]
     // S2-C1：每纹理 2×vec4f = [offset.xy, scale.xy] + [cos, sin, texCoord, scale/strength]
@@ -490,11 +490,11 @@ export class GltfPBRMaterial extends BaseMaterial {
 
         // S2-D3：transmission + volume。
         views.transmission[0] = transmissionBlock?.transmissionFactor ?? 0;
-        views.transmission[1] = 0;
         // IBL 强度：场景可配置，默认 1×（对齐官方 u_EnvIntensity 口径）。
-        // 该值暂借 transmission.z 通道透传；后续按 IV_IBL.intensity 正规化为场景级参数。
-        views.transmission[2] =
+        // S6-3：正规化到 transmission.y；z 恢复保留位，shader 打包时再映射到 BRDF 的 .z。
+        views.transmission[1] =
             (this.scene as I_SceneWithGltfPbrIblIntensity).gltfPbrIblIntensity ?? 1;
+        views.transmission[2] = 0;
         views.transmission[3] = 0;
         views.volume[0] = Math.min(volumeBlock?.thicknessFactor ?? 0, V_MAX_FINITE_F32);
         const attenuationDistance = volumeBlock?.attenuationDistance ?? 0;

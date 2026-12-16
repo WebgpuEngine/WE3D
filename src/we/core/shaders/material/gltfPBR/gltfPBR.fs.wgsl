@@ -54,7 +54,7 @@ struct st_gltfPbr_Uniform {
     sheen : vec4f,             // rgb=sheenColorFactor, a=roughness
     iridescence : vec4f,       // x=factor, y=ior, z=thicknessMin, w=thicknessMax
     anisotropy : vec4f,        // x=strength, y=rotation(弧度), z=anisotropyTexture 启用, w=保留
-    transmission : vec4f,      // x=transmissionFactor, z=IBL 强度
+    transmission : vec4f,      // x=transmissionFactor, y=IBL 强度, z 保留
     volume : vec4f,            // x=thicknessFactor, y=attenuationDistance(0=+∞)
     volumeColor : vec4f,       // rgb=attenuationColor
 
@@ -405,7 +405,8 @@ fn gltfPbrLight(
     p.sheen = pbr.sheen;
     p.iridescence = pbr.iridescence;
     p.anisotropy = pbr.anisotropy;
-    p.transmission = pbr.transmission;
+    // S6-3：uniform 的 y 是正规化 IBL 强度；共享 BRDF 仍以 .z 消费，打包时映射。
+    p.transmission = vec4f(pbr.transmission.x, 0.0, pbr.transmission.y, 0.0);
     p.volume = pbr.volume;
     p.volumeColor = pbr.volumeColor.rgb;
     p.worldPosition = fsInput.worldPosition;

@@ -303,6 +303,16 @@ export class DeferMaterialTableManager {
         return this.slots.length;
     }
 
+    /** S6-3：读取已登记材质的 IBL 强度（slot0 byte 12），供同源数值断言。 */
+    getMaterialIblIntensity(materialInstanceId: string): number | undefined {
+        const materialId = this.instanceToSlot.get(materialInstanceId);
+        if (materialId === undefined) return undefined;
+        return new DataView(this.cpuMaterial).getFloat32(
+            materialId * ST_materialParam_Size + 12,
+            true,
+        );
+    }
+
     /** 登记实体所用材质并返回 materialId；同 materialInstanceId 复用槽位 */
     registerMaterial(
         entityID: number,

@@ -1,6 +1,6 @@
-# S6-3 · uniform / IBL 借槽清理方案（已定稿）
+# S6-3 · uniform / IBL 借槽清理方案（已执行）
 
-> **状态**：2026-12-16 定稿，S63-D1–D5 已由用户逐项拍板，尚未执行代码改动。上位依据 [S6-工作方案.md](./S6-工作方案.md) §3 S6-3；前测依据 [perf-baseline-before.md](./perf-baseline-before.md)。
+> **状态**：2026-12-16 执行完成，S63-D1–D5 已按拍板结果落地；`npm run ci` 全绿（含 123 GPU e2e），既有基线零漂移。上位依据 [S6-工作方案.md](./S6-工作方案.md) §3 S6-3；前测依据 [perf-baseline-before.md](./perf-baseline-before.md)；实施记录见 [S6-3-实施记录.md](./S6-3-实施记录.md)。
 > **定位**：只做「IBL intensity 数据来源正规化 + uniform 数值断言补全」，**不扩 800 B 布局、不改 lobe 语义、不改像素**。S6-1 已证明每帧 material uniform 写入为 0，因此本步不是带宽优化，而是移除遗留借槽与双口径。
 > **退出条件**：非 1 值 IBL intensity 在 forward / defer 上数值一致；默认 1× 行为与既有 e2e 零漂移；`npm run ci` 全绿。
 
@@ -109,3 +109,13 @@
 - 拍板结果：**S63-D1=A / D2=A / D3=A / D4=A / D5=A**。
 - 结果：借槽从 `transmission.z` 迁到同 800 B 内的保留位 `transmission.y`，共享 BRDF 与 defer 接口只改打包，不改 5 处乘数公式。
 - 本步完成后：normalize 数据来源、补数值断言、既有基线零漂移；不做 uniform 分片/扩布局/改 group3。
+
+---
+
+## 6. 执行结果
+
+- CPU：`GltfPBRMaterial.writeUniformBuffer()` 把 `scene.gltfPbrIblIntensity ?? 1` 写入 `views.transmission[1]`，`transmission[2]` 固定为 0；views 注释同步为「x=factor, y=IBL intensity」。
+- WGSL：`st_gltfPbr_Uniform.transmission` 注释同步为 y 槽；`gltfPbrLight()` 打包处把 `pbr.transmission.y` 映射到共享 BRDF 的 `p.transmission.z`，5 处 IBL 乘数公式未改。
+- defer：`entityBundleMaterialDC.ts` 从 `views.transmission[1]` 读取 intensity 登记材质表；defer 的独立 f32 槽与 `p.transmission.z` 打包保持不变。
+- 测试：`GltfPBRMaterial.browser.test.ts` 补默认 1× 与非 1 值（0.37）断言；`deferLobeWrite.browser.test.ts` 补 defer 材质表同源断言；`DeferMaterialTableManager.getMaterialIblIntensity()` 提供只读诊断取值。
+- 门禁：`npm run ci` 全绿，123 个 GPU e2e 通过，既有 GPU 基线零漂移；未新增 e2e、未执行 `test:baseline`，800 B 布局与 `calls×800` 统计口径不变。

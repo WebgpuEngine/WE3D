@@ -45,7 +45,7 @@ function registerDeferGltfPbrMaterial(
         featureMaskLow: views.featureMaskLow[0],
         featureMaskHigh: views.featureMaskHigh[0],
         textureFlags,
-        gltfPbrIblIntensity: views.transmission[2],
+        gltfPbrIblIntensity: views.transmission[1],
         specularColorFactor: [
             views.specularColor[0],
             views.specularColor[1],
