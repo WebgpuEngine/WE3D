@@ -144,7 +144,6 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
     let metallic:f32 = decode_unorm16(pbr_r.y);
     let ao:f32 = decode_unorm16(pbr_b.y);
     let materialKind:u32 = pbr_a.a & 3u;
-    let lobeFlags:u32 = pbr_a.a >> 2u;
     let albedo_pbr:vec3f = vec3f(decode_unorm16(pbr_g.x), decode_unorm16(pbr_g.y), decode_unorm16(pbr_b.x));
     let emissiveRGB:vec3f = vec3f(decode_u8_to_f32(pbr_a.r), decode_u8_to_f32(pbr_a.g), decode_u8_to_f32(pbr_a.b));
 
@@ -155,37 +154,7 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
     let shadowKind:u32 = (flagHigh >> 2u) & 7u;
     let emissiveIntensity:vec3f = vec3f(decode_u8_to_f32(((flagHigh >> 11u) & 0x1fu) * 8u));
 
-    // let defer_u32=bitcast<u32>(worldPosition.a);
-    // let defer_4xU8InF16 = decodeLightAndShadowFromU8bitToU8x4(defer_u32);
-    // let acceptShadow=defer_4xU8InF16.r;
-    // let shadowKind=defer_4xU8InF16.g;
-    // let acceptlight=defer_4xU8InF16.b;
-
-
     var materialColor = vec4f(.0);
-    // materialColor = calcLightAndShadowOfPBR(
-    //         worldPosition.rgb,
-    //         normal.rgb,
-    //         albedo.rgb,
-    //         metallic,
-    //         roughness,
-    //         ao,
-    //         color,//vec3f(1),albedo的颜色已经在color中，不需要再乘以albedo
-    //         emissiveRGB,
-    //         emissiveIntensity.rgb);
-
-
-    // materialColor = calcLightAndShadowOfPhong(
-    //         worldPosition.rgb,
-    //         normal.rgb,
-    //         albedo.rgb,
-    //         metallic,
-    //         roughness,
-    //         ao,
-    //         color,//vec3f(1),albedo的颜色已经在color中，不需要再乘以albedo
-    //         emissiveRGB,
-    //         emissiveIntensity,
-    //         );
 
     // S5-5：materialKind=0 先早退；gltfPbr（textureFlags 高位标记）走共享 lobe 光照；
     // 其余 legacy PBR/Phong 保持原 calcLightAndShadow 路径，像素零漂移。
@@ -262,17 +231,6 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
         );
     }
 
-    //测试阴影贴图
-    // let depthTest=textureLoad(u_shadowmap_depth_texture, vec2i(i32(pos.x),i32(pos.y)),1,0) ;//第一个方向光的阴影
-    // let depthTest=textureLoad(u_shadowmap_depth_texture, vec2i(i32(pos.x),i32(pos.y)),2,0) ;//第二个方向光的阴影
-    // materialColor = vec4f( depthTest,depthTest,depthTest,1);
-
-    // //测试可见性
-    //  var visibility = getVisibilityOflight(u_lights.lights[1],worldPosition.rgb,normal.rgb); 
-    //  materialColor =vec4f(visibility,visibility,visibility,1);
-
-    // let abc=f32(u_lights.lights[1].shadow_map_array_index);
-    // materialColor =vec4f(abc,abc,abc,1);
     return materialColor;
 }
 
@@ -354,9 +312,6 @@ fn calcLightAndShadow(
                 let inSpecularColor = albedo;
                 let shininess = ao;
                 var onelightPhongColor : array<vec3f, 2>;       //当前光源的漫反射，高光反射
-                var computeShadow = false;                      //是否计算阴影
-                var shadow_map_index = onelight.shadow_map_array_index;         //当前光源的阴影贴图索引
-                var inPointShadow = false;                      //是否为点光源的阴影
                 if (onelight.kind ==0)
                 {
                     onelightPhongColor = phongColorOfDirectionalLight(worldPosition, normal, onelight, default_camera_position,inSpecularColor,roughness,shininess,metallic);

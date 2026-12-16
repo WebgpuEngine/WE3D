@@ -12,6 +12,8 @@
 - [S6-3-uniform-ibl正规化.md](./S6-3-uniform-ibl正规化.md)：S6-3 IBL 借槽清理方案与拍板结果（2026-12-16）。
 - [S6-3-实施记录.md](./S6-3-实施记录.md)：S6-3 代码/测试变更清单、门禁与一次失败复盘（2026-12-16，已落地）。
 - [S6-4-纹理链采样清单.md](./S6-4-纹理链采样清单.md)：S6-4 纹理链 / 采样数 / IBL 组合清单（2026-12-16 已执行，S64-D1–D5 全 A；含权威清单与 D1 二次拍板结论：不进入 S6-5）。
+- [S6-5-编译期特化方案.md](./S6-5-编译期特化方案.md)：S6-5 编译期 feature 特化条件预案（2026-12-16 已制定，**未执行**；需 E1–E4 门槛 + 用户二次拍板才启用）。
+- [S6-6-defer-materialKind清理.md](./S6-6-defer-materialKind清理.md)：S6-6 defer `materialKind` 清理（2026-12-16 已执行，S66-D1=A/D2=否/D3=A/D4=A；仅删 3 项死代码、三路分派保留，`npm run ci` 全绿零漂移；删 legacy 另立拍板门）。
 
 **目标**：在 S2 冻结的 lobe 语义与 S0 perf harness 之上，让 gltfPbr 主路径「可度量地更快」。
 **核心交付**：feature mask → 变体矩阵与上限 / fallback 复核；uniform 布局与上传量压缩；纹理链 / 采样数与 IBL 组合收敛；FS 分支与遗留 `materialKind` 分支清理；perf harness 前后对照报告。
