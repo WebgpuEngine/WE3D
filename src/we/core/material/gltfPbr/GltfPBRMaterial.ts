@@ -15,6 +15,7 @@ import type { I_pointerCreateParams } from '../../bufferBlock/pointer';
 import { E_lifeState } from '../../base/coreDefine';
 import { E_shaderRegisterAlianName } from '../../SHR/include';
 import { Clock } from '../../scene/clock';
+import { gpuBufferStats } from '../../profile/gpuBufferStats';
 import { Texture } from '../../texture/texture';
 import type { E_renderPassName } from '../../scene/renderManager';
 import type {
@@ -277,6 +278,7 @@ export class GltfPBRMaterial extends BaseMaterial {
         this._activeExtraTextureSlots = V_GLTF_PBR_EXTRA_TEXTURE_SLOTS.filter(
             (slot) => input.textures?.[slot] !== undefined,
         );
+        gpuBufferStats.recordGltfPbrTextureSlots(this, this._activeExtraTextureSlots);
     }
 
     _writeUniformCommon(): void {}
@@ -610,6 +612,7 @@ export class GltfPBRMaterial extends BaseMaterial {
         );
 
         this.scene.pointers.updatePointerWriteTime(this.uniformPointer);
+        gpuBufferStats.addGltfPbrUniformWrite(this.uniformGPUBufferSize);
     }
 
     /** RFC-04 D5：仅新材质使用直 alpha over，legacy BaseMaterial 保持预乘口径。 */

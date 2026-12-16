@@ -153,6 +153,7 @@ export class PerfHarness {
     /** 生成当前聚合报告。 */
     report(): I_PerfHarnessReport {
         const cpu = frameStats.report(this.options.sampleFrames);
+        gpuBufferStats.setCacheHitMiss(cpu.average.cacheHits, cpu.average.cacheMisses);
         const passAvg = this.aggregatePassAvg();
         const totalAvgMS = this.totalHistory.length
             ? this.totalHistory.reduce((a, b) => a + b, 0) / this.totalHistory.length
@@ -238,6 +239,8 @@ export class PerfHarness {
         console.table(report.nonRender.gpu);
         console.table(report.nonRender.vram.bolByType);
         console.table(report.nonRender.bufferCount);
+        console.table(report.nonRender.diagnostics.cache);
+        console.table(report.nonRender.diagnostics.gltfPbr);
         console.groupEnd();
         console.groupEnd();
     }

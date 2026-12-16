@@ -4,6 +4,7 @@ import {
     CubeTextureMaterial,
     E_ToneMappingType,
     frameStats,
+    gpuBufferStats,
     GpuProfiler,
     IBL,
     IV_MeshEntity,
@@ -91,10 +92,12 @@ async function main(): Promise<void> {
         toneMapping: E_ToneMappingType.linear,
     });
     await scene.init();
+    (window as unknown as { scene: Scene }).scene = scene;
     scene.lightsManager.ambientLight.Intensity = 0;
 
     const profiler = new BenchmarkProfiler(scene.device);
     scene.perfHarness = profiler;
+    (window as unknown as { perfHarness: PerfHarness }).perfHarness = profiler;
 
     const errors: string[] = [];
     scene.device.addEventListener('uncapturederror', ({ error }) => errors.push(error.message));
@@ -156,6 +159,7 @@ async function main(): Promise<void> {
     async function drawFrame(frame: number): Promise<number> {
         const start = performance.now();
         frameStats.beginFrame(frame);
+        gpuBufferStats.beginFrame(scene.resourcesGPU.stats());
         profiler.beginFrame();
         scene.clock.update();
         await scene.onBeforeUpdate();

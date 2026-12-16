@@ -10,6 +10,7 @@
  * 不把容器穿透到各层构造函数。
  */
 import { E_BOLBufferType } from '../bufferBlock/base';
+import type { I_ResourcesGPUStats } from '../resources/gpu/resourcesGPU';
 
 /** 单个 BOL 类型的显存占用 */
 export interface I_GpuBufferStatsBolType {
@@ -40,6 +41,27 @@ export interface I_GpuBufferStats {
         total: number;
     };
     bufferCount: { bol: number; gltf: number; total: number };
+    /** S6-1 内部诊断：缓存/变体与 gltfPbr 材质路径统计，不参与渲染。 */
+    diagnostics: {
+        cache: {
+            hits: number;
+            misses: number;
+            hitRate: number;
+            variantCount: number;
+            variantCounts: Record<string, number>;
+            derivedSize: number;
+            derivedRefs: number;
+        };
+        gltfPbr: {
+            uniformWriteCalls: number;
+            uniformWriteBytes: number;
+            uniformWriteCallsTotal: number;
+            uniformWriteBytesTotal: number;
+            textureSlotHistogram: Record<string, number>;
+            slotEnabledCounts: Record<string, number>;
+            materialCount: number;
+        };
+    };
 }
 
 export class GpuBufferStats {
@@ -51,14 +73,32 @@ export class GpuBufferStats {
     private bolCount = 0;
     private gltfCount = 0;
 
-    /** 帧开始：重置 cpu / gpu 每帧计数（Scene.run 调用）。 */
-    beginFrame(): void {
+    private cache = {
+        hits: 0,
+        misses: 0,
+        variantCounts: {} as Record<string, number>,
+        derivedSize: 0,
+        derivedRefs: 0,
+    };
+    private gltfPbrUniform = {
+        calls: 0,
+        bytes: 0,
+        totalCalls: 0,
+        totalBytes: 0,
+    };
+    private gltfPbrSlotOwners = new Map<object, readonly string[]>();
+
+    /** 帧开始：重置 cpu / gpu 每帧计数（Scene.run 调用）；可选写入变体统计。 */
+    beginFrame(stats?: I_ResourcesGPUStats): void {
         this.cpu.writeBytes = 0;
         this.cpu.writeCalls = 0;
         this.gpu.uploadBytes = 0;
         this.gpu.uploadCalls = 0;
         this.gpu.rebuildCount = 0;
         this.gpu.rebuildBytes = 0;
+        this.gltfPbrUniform.calls = 0;
+        this.gltfPbrUniform.bytes = 0;
+        if (stats) this.setResourceCacheStats(stats);
     }
 
     /** CPU 侧写入：pointers.updatePointerData 写入 cpuBuffer。 */
@@ -114,8 +154,70 @@ export class GpuBufferStats {
         this.gltfCount += 1;
     }
 
+    /** S6-1：由 Scene 在有 perfHarness 时写入当前 GPU 资源统计。 */
+    setResourceCacheStats(stats: I_ResourcesGPUStats): void {
+        const derived = stats.derived;
+        this.cache.variantCounts = { ...(derived.variants ?? {}) };
+        this.cache.derivedSize = derived.size;
+        this.cache.derivedRefs = derived.totalRefs;
+    }
+
+    /** S6-1：由 PerfHarness 在 report() 时写入窗口平均命中/未命中。 */
+    setCacheHitMiss(hits: number, misses: number): void {
+        this.cache.hits = Math.max(0, hits);
+        this.cache.misses = Math.max(0, misses);
+    }
+
+    /** S6-1：gltfPbr 材质 uniform 写入计数，纯整数自增。 */
+    addGltfPbrUniformWrite(bytes: number): void {
+        if (bytes <= 0) return;
+        this.gltfPbrUniform.calls += 1;
+        this.gltfPbrUniform.bytes += bytes;
+        this.gltfPbrUniform.totalCalls += 1;
+        this.gltfPbrUniform.totalBytes += bytes;
+    }
+
+    /** S6-1：按材质实例记录 active texture slot，只读快照不参与绑定生成。 */
+    recordGltfPbrTextureSlots(owner: object, slots: readonly string[]): void {
+        this.gltfPbrSlotOwners.set(owner, [...slots]);
+    }
+
+    /** S6-1：清空累计诊断状态（测试与跨场景采集用）。 */
+    reset(): void {
+        this.beginFrame();
+        this.cpu = { writeBytes: 0, writeCalls: 0 };
+        this.gpu = { uploadBytes: 0, uploadCalls: 0, rebuildCount: 0, rebuildBytes: 0 };
+        this.bolByType.clear();
+        this.bolTotal = 0;
+        this.gltfBytes = 0;
+        this.bolCount = 0;
+        this.gltfCount = 0;
+        this.cache = {
+            hits: 0,
+            misses: 0,
+            variantCounts: {},
+            derivedSize: 0,
+            derivedRefs: 0,
+        };
+        this.gltfPbrUniform = { calls: 0, bytes: 0, totalCalls: 0, totalBytes: 0 };
+        this.gltfPbrSlotOwners = new Map<object, readonly string[]>();
+    }
+
     /** 当前快照（PerfHarness 报告时读取）。 */
     snapshot(): I_GpuBufferStats {
+        const textureSlotHistogram: Record<string, number> = {};
+        const slotEnabledCounts: Record<string, number> = {};
+        let materialCount = 0;
+        for (const slots of this.gltfPbrSlotOwners.values()) {
+            const key = String(slots.length);
+            textureSlotHistogram[key] = (textureSlotHistogram[key] ?? 0) + 1;
+            for (const slot of slots) {
+                slotEnabledCounts[slot] = (slotEnabledCounts[slot] ?? 0) + 1;
+            }
+            materialCount += 1;
+        }
+        const total = this.cache.hits + this.cache.misses;
+
         return {
             cpu: { ...this.cpu },
             gpu: { ...this.gpu },
@@ -129,6 +231,26 @@ export class GpuBufferStats {
                 bol: this.bolCount,
                 gltf: this.gltfCount,
                 total: this.bolCount + this.gltfCount,
+            },
+            diagnostics: {
+                cache: {
+                    hits: this.cache.hits,
+                    misses: this.cache.misses,
+                    hitRate: total > 0 ? this.cache.hits / total : 0,
+                    variantCount: Object.keys(this.cache.variantCounts).length,
+                    variantCounts: { ...this.cache.variantCounts },
+                    derivedSize: this.cache.derivedSize,
+                    derivedRefs: this.cache.derivedRefs,
+                },
+                gltfPbr: {
+                    uniformWriteCalls: this.gltfPbrUniform.calls,
+                    uniformWriteBytes: this.gltfPbrUniform.bytes,
+                    uniformWriteCallsTotal: this.gltfPbrUniform.totalCalls,
+                    uniformWriteBytesTotal: this.gltfPbrUniform.totalBytes,
+                    textureSlotHistogram,
+                    slotEnabledCounts,
+                    materialCount,
+                },
             },
         };
     }

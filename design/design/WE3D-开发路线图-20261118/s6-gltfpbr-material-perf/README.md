@@ -3,6 +3,12 @@
 > 工作方案见 [S6-工作方案.md](./S6-工作方案.md)；D1–D7 已于 2026-12-16 逐项拍板（D5=C，defer `materialKind` 清理纳入正式范围），按方案分步实施。上位依据 `../WE3D-下一步开发方向分析与建议-20261118.md` §六 S6 行。
 > **阶段调整（2026-12-10 三次重排）**：本阶段为新增，接在 S5 defer 兼容之后；原 S6（glTF 扩展第二期）后移为 S8，原 S7（能力补齐）/ S8（上层与生态）移出主路线并各自成为独立项目草案（见上级目录两份草案）。
 
+## 本阶段文档
+
+- [S6-工作方案.md](./S6-工作方案.md)：阶段总入口，D1–D7 拍板结果与 S6-0～S6-7 分步。
+- [S6-1-前测与可观测.md](./S6-1-前测与可观测.md)：S6-1 执行方案，S61-D1–D5 已拍板并落地（2026-12-16）。
+- [perf-baseline-before.md](./perf-baseline-before.md)：S6-1 四场景两轮前测结果，S6-5 / S6-6 的 before 基线。
+
 **目标**：在 S2 冻结的 lobe 语义与 S0 perf harness 之上，让 gltfPbr 主路径「可度量地更快」。
 **核心交付**：feature mask → 变体矩阵与上限 / fallback 复核；uniform 布局与上传量压缩；纹理链 / 采样数与 IBL 组合收敛；FS 分支与遗留 `materialKind` 分支清理；perf harness 前后对照报告。
 **退出条件**：同口径 GPU/CPU frame time、drawcall、带宽有可复现前后报告；变体数与 LRU 命中可观测；既有基线零漂移；`npm run ci` 全绿。

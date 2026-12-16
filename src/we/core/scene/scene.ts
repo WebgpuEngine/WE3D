@@ -864,7 +864,7 @@ export class Scene {
                 //时间更新
                 const timerNow = performance.now();
                 frameStats.beginFrame(this.clock.frame);
-                gpuBufferStats.beginFrame();
+                gpuBufferStats.beginFrame(this.perfHarness ? this.resourcesGPU.stats() : undefined);
                 this.perfHarness?.beginFrame();
                 this.clock.update();
                 await this.onBeforeUpdate();

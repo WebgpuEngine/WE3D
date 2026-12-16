@@ -4,6 +4,7 @@ import {
     CubeTextureMaterial,
     E_ToneMappingType,
     frameStats,
+    gpuBufferStats,
     GpuProfiler,
     IBL,
     IV_MeshEntity,
@@ -128,10 +129,12 @@ async function main(): Promise<void> {
         toneMapping: E_ToneMappingType.linear,
     });
     await scene.init();
+    (window as unknown as { scene: Scene }).scene = scene;
     scene.lightsManager.ambientLight.Intensity = 0;
 
     const profiler = new BenchmarkProfiler(scene.device);
     scene.perfHarness = profiler;
+    (window as unknown as { perfHarness: PerfHarness }).perfHarness = profiler;
     // 让簇表缓冲区带 COPY_SRC，HUD 才能回读簇统计（与 sponzaDiagnostics 一致）。
     scene.clusterLightManager.diagnostics = true;
 
@@ -242,6 +245,7 @@ async function main(): Promise<void> {
     async function drawFrame(index: number): Promise<number> {
         const start = performance.now();
         frameStats.beginFrame(index);
+        gpuBufferStats.beginFrame(scene.resourcesGPU.stats());
         profiler.beginFrame();
         scene.clock.update();
         await scene.onBeforeUpdate();
