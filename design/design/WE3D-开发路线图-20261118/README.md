@@ -16,7 +16,7 @@
 | `s3-clustered-forward/` | **S3 Clustered Forward 主线**（P1）— 继承 S2 forward，替换光源访问为 cluster light list | 🔵 方向草案已登记（见 `s3-clustered-forward/README.md`） |
 | `s4-transparent/` | **S4 透明独立补齐**（P1）— 三路径 / copy / snapshot / transmission / volume | ✅ 已收口（2026-12-14；能力由 S2 T1/T2+P-06/07/08 与 S3-5 落地，见 `s4-transparent/README.md`） |
 | `s5-deferRender/` | **S5 deferRender 兼容补齐**（P1，后移）— 与 forward / forward+ parity | 🔵 草案已登记（见 `s5-deferRender/README.md`） |
-| `s6-gltfpbr-material-perf/` | **S6 gltfPbr material 性能调优**（P1）— 变体 / uniform / 采样 / 分支收敛 | 🆕 方向草案已登记（见 `s6-gltfpbr-material-perf/README.md`） |
+| `s6-gltfpbr-material-perf/` | **S6 gltfPbr material 性能调优**（P1）— 变体 / uniform / 采样 / 分支收敛 | 🔵 工作方案已定稿（2026-12-16，见 `s6-gltfpbr-material-perf/S6-工作方案.md`） |
 | `s7-render-order/` | **S7 渲染竖向优化（不透明）**（P1）— BVH 裁剪 + 距离顺序提交 | 🆕 方向草案已登记（见 `s7-render-order/README.md`） |
 | `s8-extensions-phase2/` | **S8 glTF 扩展第二期补齐**（P2，原 S6）— O2 第二期 13 项 / 批 C 收口 | ⬜ 占位，待制定方案（目录由 `s6-extensions-phase2/` 迁移） |
 | `../WE3D-能力补齐独立项目草案-20261210.md` | 原 S7 能力补齐（Rapier / CPU 拾取 / 资源异步）— 已移出主路线 | 🆕 独立项目草案，未排期 |
