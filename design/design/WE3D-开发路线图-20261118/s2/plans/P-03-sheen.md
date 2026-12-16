@@ -1,6 +1,6 @@
 # P-03 · KHR_materials_sheen 实现方案
 
-> 状态：**已编码落地并随 S5-5 / S5-6 验证收口（2026-12-16）**——S5-6 D8 两项 parity 9/9 PASS，`npm run ci` 全绿（295 单测 / 134 browser / 123 GPU e2e），既有基线零改动；`lobePixel1` 通道表两套待归档裁决。历史实验与视觉复核记录已归档至 `../_archive/`，不作为实现依据。裁决结果见 §10。
+> 状态：**已编码落地并随 S5-5 / S5-6 验证收口（2026-12-16）**——S5-6 D8 两项 parity 9/9 PASS，`npm run ci` 全绿（295 单测 / 134 browser / 123 GPU e2e），既有基线零改动；`lobePixel1` 通道表已确认为确定方案并落地。历史实验与视觉复核记录已归档至 `../_archive/`，不作为实现依据。裁决结果见 §10。
 > 依赖顺序：见 `../S2-工作方案.md` §S2-D「8 项扩展实现顺序」（D2：clearcoat / sheen / iridescence / anisotropy 可并行；层覆盖序 clearcoat > sheen > base）。
 > 本轮只写本文件；未修改任何 `src/we/**/*.wgsl` / `*.ts`，未创建 / 更新 e2e 用例与基线。
 > 流程依据：`../WGSL编码硬性流程.md`（§强制步骤 1~4）；§2/§3 为编码前必填，§8/§9 为 GLB 裸数据 ↔ 公式双向论证闭环。

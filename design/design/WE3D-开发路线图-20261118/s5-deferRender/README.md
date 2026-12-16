@@ -15,7 +15,7 @@
 - [S5 步骤 3 · B+ 资源与 RPD](./S5-步骤3-B+资源与RPD.md)：已落地（2026-12-14）；material storage buffer + 映射、lobePixel0 target/52B、defer bindings/layout、slot 预算门禁、GPU map 读回；主验证手段为 console 自检示例。
 - [S5 步骤 4 · 几何 pass 写 lobe](./S5-步骤4-几何pass写lobe.md)：已落地（2026-12-14）；采样后派生量写入 lobePixel0 固定槽 + lobeFlags、octahedral 编解码；console 自检示例（4 用例解码逐槽对照，真实 GPU 4/4 PASS）。
 - [S5 步骤 5 · defer 全屏接 IBL + lobe BRDF](./S5-步骤5-defer接IBL与lobe-BRDF.md)：✅ 已落地（2026-12-15；共享 `gltfPbrLight` 解耦 uniform、defer 消费 material table + lobePixel0 + group3 IBL、全精度 NdotV 修复；600×600 真实 GPU parity 6/6 PASS，5 e2e/局部 GPU 基线已建）；步骤 6 已收口、人工复核通过。
-- [S5 步骤 6 · 三模式回归与收口](./S5-步骤6-三模式回归与收口.md)：✅ 已收口（2026-12-16）；D8 两项经 octahedral 解码符号修正后 9 探针 9/9 PASS（maxΔ=0.0006 / 0.0015），人工复核通过并已建 2 e2e + 局部基线；D10 双示例已落地；`lobePixel1` 两套通道契约待归档裁决。
+- [S5 步骤 6 · 三模式回归与收口](./S5-步骤6-三模式回归与收口.md)：✅ 已收口（2026-12-16）；D8 两项经 octahedral 解码符号修正后 9 探针 9/9 PASS（maxΔ=0.0006 / 0.0015），人工复核通过并已建 2 e2e + 局部基线；D10 双示例已落地；`lobePixel1` 通道契约已确认为确定方案并落地。
 - [S5 步骤 6 · D8 parity 偏离记录](./S5-步骤6-D8-parity偏离记录.md)：保留 anisotropy / iridescence 的 forward↔defer 双画布对比渲染、初测失败数值与复核入口；修复后已建 e2e / 局部基线，既有基线零改动。
 - [S5 步骤 6 · D8 后续数据契约修复方案](./S5-步骤6-D8后续-anisotropy-iridescence数据契约修复方案.md)：已实施扩展 `lobePixel1` 为 `rgba32uint` 承载 anisotropy frame/strength，不新增 `lobePixel2`；iridescence 已按 [专项方案](./S5-步骤6-D8后续-iridescence-parity偏离专项方案.md) 修复并建基线。
 - [S5 草案 · deferRender 聚合 gltfPbr lobe](./S5-草案-deferRender-gltfPbr-lobe聚合.md)：方向指引；具体槽位 / 精度以 GBuffer 方案与 S5 工作方案为准。

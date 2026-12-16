@@ -1,6 +1,6 @@
 # S5 步骤 6 · D8 后续 anisotropy 端面锯齿诊断记录
 
-> **状态**：**已修复并验证（2026-12-16）**。根因为 octahedral 解码折叠符号写反（`encodeAndDecode.wgsl` 两个 decode 函数），已按用户确认实施修正（§4.3 / §10）。真实 GPU parity：anisotropy 临时 9 探针（含 3 端面）`PASS 9/9 maxΔ=0.0006`，iridescence 同 9 探针 `PASS 9/9 maxΔ=0.0015`；`npm run ci` 全绿（295 单测 / 134 browser / 123 GPU e2e），既有基线零改动。临时探针与诊断脚本已删除；两处早期实验改动（ta 提 u16 + forward 复用 fs frame）保留。**人工复核已通过**，已新增 `defer_gltfPbr_anisotropy` / `defer_gltfPbr_iridescence` e2e + 局部 GPU 基线（既有基线零改动）。当前工作区通道契约与 iridescence 专项方案 §2.1 并存两套，待归档裁决（§6）。
+> **状态**：**已修复并收口（2026-12-16）**。根因为 octahedral 解码折叠符号写反（`encodeAndDecode.wgsl` 两个 decode 函数），已按用户确认实施修正（§4.3 / §10）。真实 GPU parity：anisotropy 临时 9 探针（含 3 端面）`PASS 9/9 maxΔ=0.0006`，iridescence 同 9 探针 `PASS 9/9 maxΔ=0.0015`；`npm run ci` 全绿（295 单测 / 134 browser / 123 GPU e2e），既有基线零改动。临时探针与诊断脚本已删除；两处早期实验改动（ta 提 u16 + forward 复用 fs frame）已并入确定方案。**人工复核已通过**，已新增 `defer_gltfPbr_anisotropy` / `defer_gltfPbr_iridescence` e2e + 局部 GPU 基线。`lobePixel1` 通道契约已由用户确认为确定方案并落地（§6），无遗留裁决项。
 > **归属**：[S5 步骤 6 三模式回归与收口](./S5-步骤6-三模式回归与收口.md) §6 D8；覆盖矩阵 M8。
 > **依据**：[D8 parity 偏离记录](./S5-步骤6-D8-parity偏离记录.md) §3–§5；[iridescence 专项方案](./S5-步骤6-D8后续-iridescence-parity偏离专项方案.md) §2.1（数据契约）；[S5-5 parity 工具](../../../../examples/deferRender/s5_step5_parity_common.ts)；[AGENTS.md](../../../../AGENTS.md) §三.3 / §三.5。
 
@@ -158,31 +158,28 @@ n.y = n.y + select(t, -t, n.y >= 0.0);   // = n.y - sign(n.y)*t
 
 ---
 
-## 6. 当前源码状态与契约分叉（待归档裁决）
+## 6. 源码状态与最终数据契约（已落地冻结）
 
-两处早期实验改动仍留在工作区未提交；本次 octahedral 修正**未改任何通道契约**。`lobePixel1` 目前存在两套均通过 parity 的契约：
+本次 octahedral 修正**未改任何通道契约**；早期两处实验改动（ta 提 u16、forward 复用 fs frame）已随修复提交并入。`lobePixel1` 契约已由用户确认为确定方案并落地，**唯一冻结通道表**如下：
 
-| 通道 | 已验证契约（iridescence 专项方案） | 当前工作区（候选修复 #1） |
+| 通道 | 类型 | 语义 |
 | --- | --- | --- |
-| `r` | NdotV f32 位模式 | 不变 |
-| `g` | strength f32 位模式 | 低 16 = strength u16 unorm；高 16 = iridescenceFactor u16 unorm |
-| `b` | 低 16 = ta octahedral u8×2；高 16 = iridescenceFactor u16 unorm | ta octahedral u16×2（无 iridescence 位） |
-| `a` | tb octahedral u16×2 | 不变 |
+| `r` | u32 | NdotV 的 f32 位模式 |
+| `g` | u32 | 低 16bit = anisotropyStrength u16 unorm；高 16bit = iridescenceFactor u16 unorm |
+| `b` | u32 | octahedral `ta`，u16×2（低 16=x、高 16=y） |
+| `a` | u32 | octahedral `ba`，u16×2（低 16=x、高 16=y） |
 
-风险与现状：
+该契约以 [iridescence 专项方案](./S5-步骤6-D8后续-iridescence-parity偏离专项方案.md) §2.1 与 [数据契约方案](./S5-步骤6-D8后续-anisotropy-iridescence数据契约修复方案.md) §2.1 为权威文档，源码以 [encodeAndDecode.wgsl](../../../../../src/we/core/shaders/function/encodeAndDecode.wgsl) 的 `packAnisoLobe1` / `unpackAnisoLobe1` 为准。历史上的 u8-ta + f32-strength 草案已废弃，不再作为可选方案。
 
-- 原「anisotropy 原 6 探针 / iridescence 未重跑」风险已消除：本次在当前工作区契约下重跑 anisotropy 9/9（含 3 端面）与 iridescence 9/9，均 PASS（§10）。
-- 契约与已归档文档不一致，若直接提交会造成代码 / 文档分叉。
-
-**待用户裁决**：两套契约均已验证可行，建议保留当前工作区（`ta` 提 u16，精度更高），并同步更新 iridescence 专项方案 §2.1 与数据契约方案 §2.1 的通道表；若选择回退，须连同 parity 与文档一起重做，不得只回退一半。本次 octahedral 修正对两套契约均适用。
+现状：anisotropy 9/9（含 3 端面）与 iridescence 9/9 均 PASS（§10），人工复核通过，两项 e2e + 局部 GPU 基线已建，既有基线零改动；本契约无遗留裁决项。
 
 ---
 
-## 7. 剩余收口动作（问题已修正）
+## 7. 收口结论（全部完成）
 
 1. **已完成**：octahedral decode 符号修正（§4.3 / §10）；anisotropy 与 iridescence parity 临时 9 探针全绿，`npm run ci` 全绿、既有基线零改动。
-2. **待用户人工复核**：双画布 orbit 多视角确认右球端面放射纹两侧一致；确认后才可新增 `e2e-cases/deferRender/defer_gltfPbr_anisotropy.*` 与局部 GPU 基线（`npm run e2e-index`），既有基线零改动。不可仅凭程序 PASS 建基线。
-3. **待归档裁决**：§6 的两套 `lobePixel1` 通道表择一同步到相关方案文档。
+2. **已完成**：用户人工复核通过，已新增 `e2e-cases/deferRender/defer_gltfPbr_anisotropy.*` / `defer_gltfPbr_iridescence.*` 与局部 GPU 基线（`npm run e2e-index`），既有基线零改动。
+3. **已完成**：`lobePixel1` 通道契约已确认为确定方案并落地（§6），两份方案文档 §2.1 同步为唯一冻结通道表。
 4. 任何情况下都**不得**放宽容差、改探针 UV 或改 S2 参考值来制造通过。
 
 ---
