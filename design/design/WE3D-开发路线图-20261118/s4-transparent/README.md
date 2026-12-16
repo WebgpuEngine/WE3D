@@ -34,7 +34,7 @@ S4 最初按「逐物体 copy / ping-pong snapshot × 2 / `renderTransParentDC` 
 
 ## 3. 遗留项（不阻塞本阶段收口）
 
-- **H7 · defer 相机快照回写复核**：✅ 基础回写已由 **S5 步骤 2**（2026-12-14）完成——所有 defer 相机都把 `finalRender.color` 回写到本相机 `gbuffers.color`，非默认相机快照可用（3 e2e + browser test 验证）；完整 IBL/lobe parity 由 **S5 步骤 5**（600×600 真实 GPU 6/6 PASS + 5 e2e/局部基线）完成，S5-6 已复核 `npm run ci` 全绿与既有基线零漂移，待人工复核归档。
+- **H7 · defer 相机快照回写复核**：✅ 基础回写已由 **S5 步骤 2**（2026-12-14）完成——所有 defer 相机都把 `finalRender.color` 回写到本相机 `gbuffers.color`，非默认相机快照可用（3 e2e + browser test 验证）；完整 IBL/lobe parity 由 **S5 步骤 5**（600×600 真实 GPU 6/6 PASS + 5 e2e/局部基线）完成，S5-6 已收口：`npm run ci` 全绿、既有基线零漂移、人工复核通过。
 - **CompareTransmission 官方示例人工复核**：P-06 §7 记为「用户逐项人工复核待确认」。既有 `examples/gltfPbr/extensions/ext_transmission.html` 与浏览器数值验证已就绪；是否单独建 gltfPbr e2e / 基线由用户拍板（受 `AGENTS.md` §三.5 门槛约束）。S3-5 已在 clusteredForward 侧提供全屏透射 e2e 覆盖。
 - **A-Buffer / OIT**：保持独立规划（`../transparent/abuffer-oit-plan.md`），不在 S4 范围。
 

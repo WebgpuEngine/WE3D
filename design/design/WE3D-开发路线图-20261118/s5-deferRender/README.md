@@ -1,6 +1,6 @@
 # S5 · deferRender 兼容补齐（P1，2026-12-14 工作方案定稿）
 
-> **状态**：工作方案已定稿、六项方向裁决已于 2026-12-14 由用户逐项拍板冻结（见 [S5 工作方案](./S5-工作方案.md) §2）；数字步骤 1–5 已落地，步骤 6 机器门禁已全绿（2026-12-16）。D8 anisotropy 经 `lobePixel1 rgba32uint` 修复后 parity 6/6 PASS，待人工复核后转 e2e / 基线；iridescence 按 D13 保留偏离；D9/D10/D11 已执行。本阶段从原 S3 后移，定位由“主实现路径”改为「与已验证 forward / forward+ 等价的兼容路径」。
+> **状态**：工作方案已定稿、六项方向裁决已于 2026-12-14 由用户逐项拍板冻结（见 [S5 工作方案](./S5-工作方案.md) §2）；数字步骤 1–6 已落地并收口（2026-12-16）。D8 anisotropy / iridescence 经 octahedral 解码符号修正后 9 探针 9/9 PASS，人工复核通过，已建 2 e2e + 局部 GPU 基线；D9/D10/D11 已执行。本阶段从原 S3 后移，定位由“主实现路径”改为「与已验证 forward / forward+ 等价的兼容路径」。
 > **阶段口径**：`22f984f` 曾把 defer 提前为 S3，现已被 2026-12-07 二次调整取代；阶段顺序以 `../README.md` 为准。
 > **目标**：让已有 defer 全屏光照 pass 消费 IBL 与 gltfPbr，但不再承担定义 lobe 语义的职责；transmission / volume 继续走 S4 透明链。
 > **上位依据**：`../README.md` 阶段表、`../WE3D-下一步开发方向分析与建议-20261118.md` §六 S5 行、`../gbuffer/README.md`、`../s4-transparent/README.md`。
@@ -14,10 +14,10 @@
 - [S5 步骤 2 · 非默认相机 defer 回写](./S5-步骤2-非默认相机defer回写.md)：✅ 已落地（2026-12-14，代码 + browser test + 双相机示例 + 3 e2e/基线，`npm run ci` 116 GPU e2e 全绿）；S4 H7 收口。
 - [S5 步骤 3 · B+ 资源与 RPD](./S5-步骤3-B+资源与RPD.md)：已落地（2026-12-14）；material storage buffer + 映射、lobePixel0 target/52B、defer bindings/layout、slot 预算门禁、GPU map 读回；主验证手段为 console 自检示例。
 - [S5 步骤 4 · 几何 pass 写 lobe](./S5-步骤4-几何pass写lobe.md)：已落地（2026-12-14）；采样后派生量写入 lobePixel0 固定槽 + lobeFlags、octahedral 编解码；console 自检示例（4 用例解码逐槽对照，真实 GPU 4/4 PASS）。
-- [S5 步骤 5 · defer 全屏接 IBL + lobe BRDF](./S5-步骤5-defer接IBL与lobe-BRDF.md)：✅ 已落地（2026-12-15；共享 `gltfPbrLight` 解耦 uniform、defer 消费 material table + lobePixel0 + group3 IBL、全精度 NdotV 修复；600×600 真实 GPU parity 6/6 PASS，5 e2e/局部 GPU 基线已建）；步骤 6 全门禁已复核通过，待人工复核。
-- [S5 步骤 6 · 三模式回归与收口](./S5-步骤6-三模式回归与收口.md)：执行中（2026-12-16）；D8 anisotropy 修复后 600×600 真实 GPU parity 三轮 6/6 PASS（maxΔ=0.0019），待人工复核后转 e2e / 基线；iridescence 保留 0.0044 偏离；D10 双示例已落地。
-- [S5 步骤 6 · D8 parity 偏离记录](./S5-步骤6-D8-parity偏离记录.md)：保留 anisotropy / iridescence 的 forward↔defer 双画布对比渲染、失败数值与复核入口；不建 e2e / 基线，复核再议。
-- [S5 步骤 6 · D8 后续数据契约修复方案](./S5-步骤6-D8后续-anisotropy-iridescence数据契约修复方案.md)：已裁决扩展 `lobePixel1` 为 `rgba32uint` 承载 anisotropy frame/strength，不新增 `lobePixel2`；iridescence 暂不修。
+- [S5 步骤 5 · defer 全屏接 IBL + lobe BRDF](./S5-步骤5-defer接IBL与lobe-BRDF.md)：✅ 已落地（2026-12-15；共享 `gltfPbrLight` 解耦 uniform、defer 消费 material table + lobePixel0 + group3 IBL、全精度 NdotV 修复；600×600 真实 GPU parity 6/6 PASS，5 e2e/局部 GPU 基线已建）；步骤 6 已收口、人工复核通过。
+- [S5 步骤 6 · 三模式回归与收口](./S5-步骤6-三模式回归与收口.md)：✅ 已收口（2026-12-16）；D8 两项经 octahedral 解码符号修正后 9 探针 9/9 PASS（maxΔ=0.0006 / 0.0015），人工复核通过并已建 2 e2e + 局部基线；D10 双示例已落地；`lobePixel1` 两套通道契约待归档裁决。
+- [S5 步骤 6 · D8 parity 偏离记录](./S5-步骤6-D8-parity偏离记录.md)：保留 anisotropy / iridescence 的 forward↔defer 双画布对比渲染、初测失败数值与复核入口；修复后已建 e2e / 局部基线，既有基线零改动。
+- [S5 步骤 6 · D8 后续数据契约修复方案](./S5-步骤6-D8后续-anisotropy-iridescence数据契约修复方案.md)：已实施扩展 `lobePixel1` 为 `rgba32uint` 承载 anisotropy frame/strength，不新增 `lobePixel2`；iridescence 已按 [专项方案](./S5-步骤6-D8后续-iridescence-parity偏离专项方案.md) 修复并建基线。
 - [S5 草案 · deferRender 聚合 gltfPbr lobe](./S5-草案-deferRender-gltfPbr-lobe聚合.md)：方向指引；具体槽位 / 精度以 GBuffer 方案与 S5 工作方案为准。
 
 ## 前置顺序（必须先做）

@@ -35,13 +35,13 @@ GBuffer 是延迟渲染（defer）与 MSAA 合成（MSAAinfo）的数据底座�
 | `normal` | `rgba16float` | 8 | 世界空间法线（float 以保留负值） | 是 |
 | `pbr` | `rgba32uint` | 16 | PBR 合并通道（RMAO/albedo/emissive 合一；`.b.a`=`shadow`、`.a.a`=`lobeFlags`） | 是 |
 | `lobePixel0` | `rgba32uint` | 16 | S5-3 新增：逐像素 lobe 派生量（16 个固定 8bit 槽），本步写默认值 0 | 是 |
-| `lobePixel1` | `rgba32uint` | 16 | S5-5 新增全精度 `NdotV`；S5-6 D8 扩为 rgba32uint：r/g 为 NdotV/strength 的 f32 位模式，b/a 为 octahedral `ta/tb`，供 defer 全屏 pass 消费 | 是 |
+| `lobePixel1` | `rgba32uint` | 16 | S5-5 新增全精度 `NdotV`；S5-6 D8 扩为 rgba32uint，承载 NdotV / anisotropy strength / iridescence factor / octahedral `ta`、`tb`，供 defer 全屏 pass 消费；通道表两套并存待归档裁决 | 是 |
 
 > normal 为什么是 `rgba16float` 而非当初的 `rgb10a2unorm`：详见 `design/gbuffer/normal-buffer-format.md`。结论——`rgb10a2unorm`（UNORM）写入时会 clamp 掉所有负法线分量，且 10 bit 量化在球面产生色阶；`rgba16float` 无损保留 [-1,1]。
 >
 > `lobePixel0` 的完整结构（location 顺序、8bit 槽位语义、per-material `st_materialParams` 96B、slot 预算门禁）与 `lobePixel1` 的 NdotV 链路见 `../design/WE3D-开发路线图-20261118/gbuffer/README.md` §1.1.1——本文件只记现状底座，不重复方案细节。
 >
-> `lobePixel1` 现用 `rgba32uint`（16B）：r/g 通过 `bitcast<u32/f32>` 稳定保存 f32 NdotV/anisotropyStrength，b/a 各用 u32 打包 octahedral u16 方向。S5-5 曾以 `r32float`（4B）只存 NdotV；S5-6 D8 为修 anisotropy parity 扩为 rgba32uint，不新增 attachment。`rgba16float` 不作为首版，因为 f16 NdotV 会在 DFG 陡峭区放大偏差。
+> `lobePixel1` 现用 `rgba32uint`（16B）：r 通过 `bitcast` 保存 f32 NdotV，其余通道承载 anisotropyStrength / iridescenceFactor / octahedral `ta`、`tb`；当前工作区为 u16 strength + u16 ta 版，与归档专项方案 §2.1（f32 strength + u8 ta）并存，待归档裁决。S5-5 曾以 `r32float`（4B）只存 NdotV；S5-6 D8 为修 anisotropy parity 扩为 rgba32uint，不新增 attachment。`rgba16float` 不作为首版，因为 f16 NdotV 会在 DFG 陡峭区放大偏差。
 
 ### 2.3 MSAA：`V_MsaaGBufferNames`（L43-58）
 

@@ -1,10 +1,10 @@
 # S5 步骤 5 · defer 全屏 pass 接 IBL + lobe BRDF（执行方案）
 
-> **状态**：已实施主体代码（2026-12-14）；**parity 6/6 PASS（回补全精度 NdotV 后，e2e 尺寸 600×600 三轮稳定全绿）；forward 零漂移、legacy/unlit/identity PASS。已按 §4.4 转 5 个 e2e 用例 + 5 张局部 GPU 基线，程序断言全绿；S5-6 已复核 `npm run ci` 全门禁全绿（295 单测 / 134 browser / 121 GPU e2e，基线零改动），待人工复核**。本文是 [S5 工作方案](./S5-工作方案.md) §3 数字步骤 5 的可执行细化。
+> **状态**：已实施主体代码（2026-12-14）；**parity 6/6 PASS（回补全精度 NdotV 后，e2e 尺寸 600×600 三轮稳定全绿）；forward 零漂移、legacy/unlit/identity PASS。已按 §4.4 转 5 个 e2e 用例 + 5 张局部 GPU 基线，程序断言全绿；S5-6 已收口：`npm run ci` 全门禁全绿（295 单测 / 134 browser / 123 GPU e2e，基线零改动），人工复核通过**。本文是 [S5 工作方案](./S5-工作方案.md) §3 数字步骤 5 的可执行细化。
 > **定位**：承上（S5-3 已建 material storage buffer + group3 layout 接线、S5-4 已把逐像素派生量写进 `lobePixel0` + `lobeFlags`）启下（步骤 6 三模式回归与收口）。本步让 defer 全屏 pass **消费**这些资源，按 `featureMask` 求 IBL + punctual，与 S2 forward 逐项 parity（D6）。
 > **依据**：[S5 工作方案](./S5-工作方案.md) §2（D1/D3/D6）、§3 步骤 5；[GBuffer 方案](../gbuffer/README.md) §1.1.1 / §2.4 / §6；[P-03 sheen §12.1/§12.2/§13](../s2/plans/P-03-sheen.md)；[S3-步骤5 透明与附件消费者](../s3-clustered-forward/S3-步骤5-透明与附件消费者.md) §5（D6 parity 口径来源）；[S2 WGSL 硬性流程](../s2/WGSL编码硬性流程.md)。
 > **前置阅读**：`design/shaders/shader-register-mechanism.md`、`design/shaders/wgsl-authoring-guide.md`（本步大改 WGSL，编码前必读）；S2 已冻结的 lobe 公式、feature 位表、层序**只读不改**。
-> **验证特色**：本步**有像素语义变化**（defer 从 legacy PBR/Phong 升级为 gltfPbr 全 lobe），但既有 6 张 deferRender 基线是 legacy 路径用例（无 lobe 材质），应零漂移；新增 parity 用 **S3-5 同款 HDR 探针逐通道 `≤ max(0.002, 0.005×|S2|)`**（D6），以 console 自检示例输出对照值，经用户人工复核后再建 e2e / 局部基线（`AGENTS.md` §三.5）。
+> **验证特色**：本步**有像素语义变化**（defer 从 legacy PBR/Phong 升级为 gltfPbr 全 lobe），但既有 6 张 deferRender 基线是 legacy 路径用例（无 lobe 材质），应零漂移；新增 parity 用 **S3-5 同款 HDR 探针逐通道 `≤ max(0.002, 0.005×|S2|)`**（D6），以 console 自检示例输出对照值，经用户人工复核通过后已建 5 个 e2e / 局部基线（`AGENTS.md` §三.5）。
 
 ## 实施记录（2026-12-14）
 

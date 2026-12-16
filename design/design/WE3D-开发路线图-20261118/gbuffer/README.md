@@ -1,6 +1,6 @@
 # gltfPbr GBuffer 方案（唯一入口）
 
-> **状态**：S2 定语义 / S5 defer 兼容实施；2026-12-07 二次重排后同步。
+> **状态**：S2 定语义 / S5 defer 兼容实施；2026-12-07 二次重排后同步；S5-6 已收口（2026-12-16）——D8 两项 9 探针 9/9 PASS，人工复核通过并已建 2 e2e + 局部基线；`lobePixel1` 通道表两套待归档裁决。
 > **本文件已合并**：此前 GBuffer 前置、契约预留、架构增补、缺陷补充中所有 GBuffer、defer、lobe 透传相关文档。旧分散文件已删除，**任何引用请只指向本文件**。
 > **关联**：`../s2/S2-工作方案.md`、`../s3-clustered-forward/README.md`、`../s4-transparent/README.md`、`../s5-deferRender/README.md`、`../transparent/README.md`、`../../../gbuffer/gbuffer-design.md`（项目级现状底座）、`../../../../src/we/core/gbuffers/base.ts`。
 > **阅读顺序**：路线图总 README → S2 工作方案 → S3 Clustered Forward → S4 透明 → 本文件（S5 defer 兼容投影）→ S5 README。
@@ -34,7 +34,7 @@
 
 #### 1.1.1 S5-6 D8 落地后的 68B 结构（现行唯一口径）
 
-B+ 主线：per-material 常量进 group2 storage buffer，per-pixel 派生量进最小 `lobePixel0`；S5-3 只建资源与占位默认值，`lobePixel0` 全 0 → 像素零变化，真实派生量在 S5-4 写入。S5-5 增 `lobePixel1 r32float`（4B）承载全精度 NdotV，修复 DFG LUT 采样偏差；S5-6 D8 将 `lobePixel1` 扩为 `rgba32uint`（16B），承载 NdotV/strength 位模式与 octahedral `ta/tb`，修复 anisotropy parity（6/6 PASS）。
+B+ 主线：per-material 常量进 group2 storage buffer，per-pixel 派生量进最小 `lobePixel0`；S5-3 只建资源与占位默认值，`lobePixel0` 全 0 → 像素零变化，真实派生量在 S5-4 写入。S5-5 增 `lobePixel1 r32float`（4B）承载全精度 NdotV，修复 DFG LUT 采样偏差；S5-6 D8 将 `lobePixel1` 扩为 `rgba32uint`（16B），承载 NdotV/strength 与 octahedral `ta/tb`，并经 octahedral 解码符号修正消除端面楔形，anisotropy / iridescence 9 探针 9/9 PASS。通道表两套并存待归档裁决。
 
 **forward / defer · 68 B / 6 attachments**（`base.ts` 的 `V_ForwardGBufferNames`，遍历顺序即 `@location` 顺序）：
 
@@ -45,14 +45,14 @@ B+ 主线：per-material 常量进 group2 storage buffer，per-pixel 派生量�
 | 2 | `normal` | `rgba16float` | 8 | 世界空间法线（float 保留负值） |
 | 3 | `pbr` | `rgba32uint` | 16 | 4×u32 合并通道，位表见 §1.2 / §3.1 |
 | 4 | `lobePixel0` | `rgba32uint` | 16 | 16 个固定 8bit 槽的逐像素 lobe 派生量 |
-| 5 | **`lobePixel1`** | **`rgba32uint`** | **16** | **S5-5/S5-6：r/g 为 NdotV/anisotropyStrength 的 f32 位模式；b/a 为 octahedral `ta/tb`；几何 pass 写 forward 同款值，defer 全屏 pass 读回** |
+| 5 | **`lobePixel1`** | **`rgba32uint`** | **16** | **S5-5/S5-6：承载 NdotV / anisotropyStrength / iridescenceFactor / octahedral `ta`、`tb`；几何 pass 写 forward 同款值，defer 全屏 pass 读回；具体通道表两套并存待归档裁决** |
 | — | `depth` | `depth32float` | — | depthStencil，不计入 68B |
 
 对应 WGSL 输出结构 `st_gbuffer.fs.wgsl`：`@location(0) color: vec4f` / `(1) id: u32` / `(2) normal: vec4f` / `(3) pbr: vec4u` / `(4) lobePixel0: vec4u` / **`(5) lobePixel1: vec4u`**。三个几何材质 fs（PBR / phong / gltfPBR）经 `#tag gbuffers_output` 注入 `replace_gbuffer_output.fs.wgsl`，后者写 `output.lobePixel0` 与 `output.lobePixel1 = packAnisoLobe1(...)`（gltfPBR 在法线扰动后赋真实值，其余材质留默认）。
 
 **MSAAinfo · 60 B / 5 attachments**（无 color）：`@location(0) id: u32` / `(1) normal: vec4f` / `(2) pbr: vec4u` / `(3) lobePixel0: vec4u` / **`(4) lobePixel1: vec4u`**（`st_MSAAinfo_gbuffer.fs.wgsl`；输出片段 `replace_MSAAinfo_gbuffer_output.fs.wgsl` 同步写同一打包结果）。
 
-**`lobePixel1` 消费链（S5-5/S5-6）**：defer 全屏 pass `deferRender.fs.wgsl` 用 `@group(1) @binding(10) var u_lobePixel1: texture_2d<u32>`（`sampleType: 'uint'`，只能 `textureLoad`），`unpackAnisoLobe1()` 解出 NdotV/strength/ta/tb；NdotV 写入 `st_gltfPbrLightParams.ndotvOverride`，共享函数 `gltfPbrLight.wgsl` 用 `select(max(dot(p.normal, wo), 0.0), p.ndotvOverride, p.ndotvOverride >= 0.0)` 取 NdotV——forward 薄包装传 `-1` 哨兵走原公式（零漂移）。anisotropy 分支用 `p.tbn=mat3x3f(ta,tb,n)` 与 `p.anisoAlphas=gltfPbrAnisoAlphas(roughness,strength)`，共享函数公式不变。
+**`lobePixel1` 消费链（S5-5/S5-6）**：defer 全屏 pass `deferRender.fs.wgsl` 用 `@group(1) @binding(10) var u_lobePixel1: texture_2d<u32>`（`sampleType: 'uint'`，只能 `textureLoad`），`unpackAnisoLobe1()` 解出 NdotV/strength/iridescenceFactor/ta/tb（具体通道表两套并存待归档裁决）；NdotV 写入 `st_gltfPbrLightParams.ndotvOverride`，共享函数 `gltfPbrLight.wgsl` 用 `select(max(dot(p.normal, wo), 0.0), p.ndotvOverride, p.ndotvOverride >= 0.0)` 取 NdotV——forward 薄包装传 `-1` 哨兵走原公式（零漂移）。anisotropy 分支用 `p.tbn=mat3x3f(ta,tb,n)` 与 `p.anisoAlphas=gltfPbrAnisoAlphas(roughness,strength)`，共享函数公式不变。
 
 **`lobePixel0` 固定槽位语义**（1×`rgba32uint` = 16 个 8bit 槽，不随 featureMask 组合改变含义，未启用 lobe 写默认值 0；D3 / lobePixel 扩展 §5.1）：
 
@@ -328,7 +328,7 @@ final = emissive * (1 - clearcoatFactor * clearcoatFresnel) + final
 
 | # | 缺陷 | 严重度 | 处置 | 状态 |
 | --- | --- | --- | --- | --- |
-| D-01 | deferRender 未纳入 gltfPbr 设计 | 阻断 | S5 defer 兼容补齐 + S2 契约预留 | ✅ S5-5 已消费 defer 聚合、S5-6 `npm run ci` 全绿；待人工复核归档 |
+| D-01 | deferRender 未纳入 gltfPbr 设计 | 阻断 | S5 defer 兼容补齐 + S2 契约预留 | ✅ S5-5 已消费 defer 聚合、S5-6 `npm run ci` 全绿、人工复核通过 |
 | D-04 | `pbr` GBuffer 容量口径错误（实为 128bit 全满） | 阻断 | 逐位复核 + 容量核算 + 选项 A/B/C/D | ✅ 已复核 |
 | D-05 | `acceptShadow` / `shadowKind` 各占 8bit 且零消费 | 中 | 合并为 1 字节 `shadow`（bit7=acceptShadow, bit6..4=shadowKind），`pbr.a` 低位改 `lobeFlags` | ✅ S5-1 已落地（像素零漂移，CI 全绿） |
 | D-06 | `featureMask` defer 全屏不可读 | 阻断 | 方案 B：按 `entityID → materialId` 查 `st_materialParams.featureMask` | ✅ S5-3 资源链路 + S5-5 WGSL 消费均已落地；S5-6 `npm run ci` 全绿 |
@@ -336,9 +336,9 @@ final = emissive * (1 - clearcoatFactor * clearcoatFresnel) + final
 | D-08 | `volumeAtten` 无条件乘 `direct` | 中 | 裁决为透射附属或透传 3 参数 | ✅ S4 已裁定透射附属、不进 GBuffer（P-08 §6） |
 | D-09 | iridescence / volume 厚度纹理链缺失 | 中 | 登记缺口，补齐后重登记透传项 | ⬜ S4/S8（原 S6，2026-12-10 三次重排后移） |
 | D-10 | lobe 参数复用关系未系统化 | 低 | 共享 / 派生 / 独立对照（§2.3） | ✅ 已补 |
-| D-11 | WebGPU 预算未前置 | 中 | 写清 32→128B 与 68B / 6 attachments | ✅ 已落地并逐步实测：S5-3 `maxColorAttachmentBytesPerSample` 36→52、S5-5 52→56（lobePixel1 r32float）、S5-6 D8 56→68（lobePixel1 扩为 rgba32uint），adapter 校验通过；browser 134 passed、既有 e2e 基线零改动，anisotropy parity 6/6 |
+| D-11 | WebGPU 预算未前置 | 中 | 写清 32→128B 与 68B / 6 attachments | ✅ 已落地并逐步实测：S5-3 `maxColorAttachmentBytesPerSample` 36→52、S5-5 52→56（lobePixel1 r32float）、S5-6 D8 56→68（lobePixel1 扩为 rgba32uint），adapter 校验通过；browser 134 passed、既有 e2e 基线零改动，anisotropy / iridescence parity 9/9 |
 | D-14 | GBuffer 编解码零回归保护 | 中 | 新增契约单测 | ✅ S5-1 已补（`gbufferEncoding.browser.test.ts`：真实 GPU 往返 / 默认 0x80 / 饱和 / 三材质 fs 与输出解包一致性） |
-| D-15 | forward / defer shader 分裂 | 阻断 | S5 对齐 forward/forward+ | ⬜ S5-6 机器门禁已通过、既有基线零漂移；待人工复核后关闭 |
+| D-15 | forward / defer shader 分裂 | 阻断 | S5 对齐 forward/forward+ | ✅ S5-6 已收口：机器门禁全绿、人工复核通过、既有基线零漂移、D8 两项已建 e2e / 局部基线 |
 | D-18 | P-01/02/03 无契约回填 | 中 | 三个 plan 补「契约预留回填」小节 | ✅ 已补 |
 
 透明路径相关缺陷 D-02 / D-12 / D-16 见 `../transparent/README.md`。

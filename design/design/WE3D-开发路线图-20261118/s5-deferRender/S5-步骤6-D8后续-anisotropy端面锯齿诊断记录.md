@@ -1,6 +1,6 @@
 # S5 步骤 6 · D8 后续 anisotropy 端面锯齿诊断记录
 
-> **状态**：**已修复并验证（2026-12-16）**。根因为 octahedral 解码折叠符号写反（`encodeAndDecode.wgsl` 两个 decode 函数），已按用户确认实施修正（§4.3 / §10）。真实 GPU parity：anisotropy 临时 9 探针（含 3 端面）`PASS 9/9 maxΔ=0.0006`，iridescence 同 9 探针 `PASS 9/9 maxΔ=0.0015`；`npm run ci` 全绿（295 单测 / 134 browser / 121 GPU e2e），既有基线零改动。临时探针与诊断脚本已删除；两处早期实验改动（ta 提 u16 + forward 复用 fs frame）保留，契约以 iridescence 专项方案 §2.1 为准。**待用户人工复核双画布后**方可转 e2e / 建局部 GPU 基线。
+> **状态**：**已修复并验证（2026-12-16）**。根因为 octahedral 解码折叠符号写反（`encodeAndDecode.wgsl` 两个 decode 函数），已按用户确认实施修正（§4.3 / §10）。真实 GPU parity：anisotropy 临时 9 探针（含 3 端面）`PASS 9/9 maxΔ=0.0006`，iridescence 同 9 探针 `PASS 9/9 maxΔ=0.0015`；`npm run ci` 全绿（295 单测 / 134 browser / 123 GPU e2e），既有基线零改动。临时探针与诊断脚本已删除；两处早期实验改动（ta 提 u16 + forward 复用 fs frame）保留。**人工复核已通过**，已新增 `defer_gltfPbr_anisotropy` / `defer_gltfPbr_iridescence` e2e + 局部 GPU 基线（既有基线零改动）。当前工作区通道契约与 iridescence 专项方案 §2.1 并存两套，待归档裁决（§6）。
 > **归属**：[S5 步骤 6 三模式回归与收口](./S5-步骤6-三模式回归与收口.md) §6 D8；覆盖矩阵 M8。
 > **依据**：[D8 parity 偏离记录](./S5-步骤6-D8-parity偏离记录.md) §3–§5；[iridescence 专项方案](./S5-步骤6-D8后续-iridescence-parity偏离专项方案.md) §2.1（数据契约）；[S5-5 parity 工具](../../../../examples/deferRender/s5_step5_parity_common.ts)；[AGENTS.md](../../../../AGENTS.md) §三.3 / §三.5。
 

@@ -1,6 +1,6 @@
 # S5 步骤 6 · D8 后续 iridescence parity 偏离专项修复方案
 
-> **状态**：方案 A 已实施（2026-12-16）。`lobePixel1` 的 `b` 通道承载逐像素 `iridescenceFactor`；600×600 真实 GPU `s5_step6_parity_iridescence` **三轮稳定 6/6 PASS（maxΔ=0.0005）**，`s5_step6_parity_anisotropy` 仍 6/6 PASS（maxΔ=0.0019）；`npm run ci` 全绿。待用户人工复核双画布后再转 e2e + 局部 GPU 基线。
+> **状态**：方案 A 已实施并收口（2026-12-16）。GBuffer 承载逐像素 `iridescenceFactor`；600×600 真实 GPU `s5_step6_parity_iridescence` 临时 9 探针 **PASS 9/9（maxΔ=0.0015）**，`s5_step6_parity_anisotropy` 同 9 探针 **PASS 9/9（maxΔ=0.0006）**；`npm run ci` 全绿。人工复核通过，已建 `defer_gltfPbr_iridescence` / `defer_gltfPbr_anisotropy` e2e + 局部 GPU 基线。§2.1 通道表与当前工作区并存两套，待归档裁决（见 anisotropy 端面锯齿诊断记录 §6）。
 > **来源**：[D8 数据契约修复方案](./S5-步骤6-D8后续-anisotropy-iridescence数据契约修复方案.md) §1.2 / §2 D13 / §6；[D8 parity 偏离记录](./S5-步骤6-D8-parity偏离记录.md) §3–§5；[S5-6 收口](./S5-步骤6-三模式回归与收口.md) §3 M9。
 > **用户补充裁决（2026-12-16）**：`lobePixel1` 已是 `rgba32uint`，`r/g` 已用，**使用 `b`**。据此把 `b` 作为 iridescence 通道；`r/g/a` 的 anisotropy 语义保持，feature 位表 / D6 容差 / 探针 / S2 参考值均不改。
 > **口径校正**：早期草案误按 `rg32uint`/8B 设计；实际源码已为 `rgba32uint`/16B、GBuffer 68B（forward）/60B（MSAAinfo），无需改格式、无需新增 binding，只改通道语义与读写。

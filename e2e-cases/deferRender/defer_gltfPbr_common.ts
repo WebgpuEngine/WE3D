@@ -58,6 +58,20 @@ const V_SKY_IBL = {
     prefilteredCubeMap: '/IBL/sky/ktx1/output_ibl.ktx',
 };
 
+// D8 iridescence 用 pine_attic_2k IBL（与 s5_step6_parity_iridescence 同配置）。
+const V_PINE_IBL = {
+    sh: [
+        0.892405390739441, 0.822372555732727, 0.742882370948792, 0.363260120153427,
+        0.287812232971191, 0.308403253555298, 0.402881264686584, 0.481065690517426,
+        0.550189137458801, -0.088714323937893, -0.093073576688766, -0.096587993204594,
+        -0.029264636337757, -0.042779047042131, -0.05032455176115, 0.168970569968224,
+        0.236878886818886, 0.300929397344589, 0.163660973310471, 0.184374451637268,
+        0.200629562139511, -0.203119948506355, -0.214579626917839, -0.220290645956993,
+        -0.009975957684219, -0.002223560353741, 0.01626948826015,
+    ],
+    prefilteredCubeMap: '/IBL/pine_attic_2k/ktx1/output_ibl.ktx',
+};
+
 /** 6×3 硬编码 S2(forward) 参考值，顺序同 V_PROBES。 */
 const V_S2_REFERENCE: Record<string, T_RGB[]> = {
     specular: [
@@ -99,6 +113,23 @@ const V_S2_REFERENCE: Record<string, T_RGB[]> = {
         [0.003998, 0.002888, 0.001222],
         [0.000016, 0.000011, 0.000005],
         [0.000016, 0.000011, 0.000005],
+    ],
+    // D8：来源 2026-12-16 真实 GPU s5_step6_parity_* forward 侧 6 探针 HDR 读回。
+    anisotropy: [
+        [0.220825, 0.528809, 0.060944],
+        [0.023483, 0.018402, 0.018936],
+        [0, 0, 0],
+        [0.026474, 0.014671, 0.004307],
+        [0.028244, 0.018555, 0.008286],
+        [0, 0, 0],
+    ],
+    iridescence: [
+        [0.000119, 0.000068, 0.000045],
+        [0.003567, 0.001643, 0.000607],
+        [0, 0, 0],
+        [0.161133, 0.02153, 0.006809],
+        [0.394043, 0.87793, 0.115906],
+        [0, 0, 0],
     ],
 };
 
@@ -210,14 +241,14 @@ async function settleFrames(scene: Scene, frames = 4): Promise<void> {
     await scene.device.queue.onSubmittedWorkDone();
 }
 
-async function addCamera(scene: Scene, cameraZ = 2.4): Promise<PerspectiveCamera> {
+async function addCamera(scene: Scene, cameraZ = 2.4, cameraY = 0): Promise<PerspectiveCamera> {
     const camera = new PerspectiveCamera({
         fov: (2 * Math.PI) / 7,
         aspect: scene.aspect,
         near: 0.01,
         far: 100,
-        position: [0, 0, cameraZ],
-        lookAt: [0, 0, 0],
+        position: [0, cameraY, cameraZ],
+        lookAt: [0, cameraY, 0],
     });
     await scene.add(camera);
     return camera;
@@ -225,6 +256,11 @@ async function addCamera(scene: Scene, cameraZ = 2.4): Promise<PerspectiveCamera
 
 async function addSkyIbl(scene: Scene): Promise<void> {
     const ibl = new IBL(scene, { enable: true, ibl: V_SKY_IBL, shAlreadyPreMultiplyConst: true });
+    await ibl.init();
+}
+
+async function addPineIbl(scene: Scene): Promise<void> {
+    const ibl = new IBL(scene, { enable: true, ibl: V_PINE_IBL, shAlreadyPreMultiplyConst: true });
     await ibl.init();
 }
 
@@ -376,5 +412,21 @@ export function runLegacyCase(): Promise<void> {
     return runCase('legacy', async (scene) => {
         await addLegacyMesh(scene);
         return addCamera(scene, 3);
+    });
+}
+
+export function runAnisotropyCase(): Promise<void> {
+    return runCase('anisotropy', async (scene) => {
+        await addSkyIbl(scene);
+        await addCompareModel(scene, 'CompareAnisotropy');
+        return addCamera(scene, 2.4, 0.5);
+    });
+}
+
+export function runIridescenceCase(): Promise<void> {
+    return runCase('iridescence', async (scene) => {
+        await addPineIbl(scene);
+        await addCompareModel(scene, 'CompareIridescence');
+        return addCamera(scene, 2.4);
     });
 }

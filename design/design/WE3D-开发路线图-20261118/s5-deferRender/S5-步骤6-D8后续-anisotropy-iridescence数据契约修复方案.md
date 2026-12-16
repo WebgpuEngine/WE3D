@@ -1,6 +1,6 @@
 # S5 步骤 6 · D8 后续 anisotropy / iridescence 数据契约修复方案
 
-> **状态**：主体已实施（2026-12-16）——`lobePixel1` 扩为 `rgba32uint`，anisotropy frame/strength 经几何 pass 写入并在 defer 全屏 pass 读回；anisotropy parity **三轮稳定 6/6 PASS（maxΔ=0.0019）**。iridescence 后续已按用户补充裁决实施，见 [iridescence 专项方案](./S5-步骤6-D8后续-iridescence-parity偏离专项方案.md)：`b` 通道承载逐像素 factor，parity **三轮 6/6 PASS（maxΔ=0.0005）**，anisotropy 仍 6/6。两项均待用户人工复核后转 e2e + 局部 GPU 基线。
+> **状态**：主体已实施并收口（2026-12-16）——`lobePixel1` 扩为 `rgba32uint`，anisotropy frame/strength 经几何 pass 写入并在 defer 全屏 pass 读回；octahedral 解码折叠符号修正后端面楔形消除，anisotropy 临时 9 探针 **PASS 9/9（maxΔ=0.0006）**。iridescence 见 [专项方案](./S5-步骤6-D8后续-iridescence-parity偏离专项方案.md)：GBuffer 承载逐像素 factor，同 9 探针 **PASS 9/9（maxΔ=0.0015）**。两项人工复核通过，已建 e2e + 局部 GPU 基线。§2.1 通道表与当前工作区并存两套，待归档裁决（见 anisotropy 端面锯齿诊断记录 §6）。
 > **来源**：[D8 parity 偏离记录](./S5-步骤6-D8-parity偏离记录.md) 与根因分析：anisotropy defer 用单位 `tbn` + per-material strength，iridescence defer 用 per-material factor/thickness。
 > **目标**：让 defer 全屏 pass 拿到 forward 同款各向异性切线基与逐像素强度；iridescence 的 D13「暂不修」已由后续专项方案替代（仅透传 factor，thickness 仍 per-material）。
 > **硬约束**：不改 S2 已冻结的 lobe 公式 / feature 位表 / 层序 / D6 容差；不放宽容差、不改探针；任何 WGSL 改动必须走 [WGSL 硬性流程](../s2/WGSL编码硬性流程.md)。
