@@ -147,6 +147,27 @@ export class GpuBufferStats {
         this.bolCount = Math.max(0, this.bolCount - 1);
     }
 
+    /** BOL 指针分配：已分配字节增加、空闲字节减少。 */
+    incBolUsed(type: E_BOLBufferType, bytes: number): void {
+        if (bytes <= 0) return;
+        let entry = this.bolByType.get(type);
+        if (!entry) {
+            entry = { type, total: 0, used: 0, free: 0, released: 0 };
+            this.bolByType.set(type, entry);
+        }
+        entry.used += bytes;
+        entry.free = Math.max(0, entry.free - bytes);
+    }
+
+    /** BOL 指针释放 / rebuild 重置：已分配字节减少、空闲字节回补。 */
+    decBolUsed(type: E_BOLBufferType, bytes: number): void {
+        if (bytes <= 0) return;
+        const entry = this.bolByType.get(type);
+        if (!entry) return;
+        entry.used = Math.max(0, entry.used - bytes);
+        entry.free = Math.min(entry.total, entry.free + bytes);
+    }
+
     /** gltf 创建 GPUBuffer：累加字节与数量。 */
     incGltf(bytes: number): void {
         if (bytes <= 0) return;

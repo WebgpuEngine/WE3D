@@ -121,6 +121,10 @@ function makeBOL(
     return new modBOL.BlockOffsetLength({ name: `test-${type}`, size, type, id }, bpc);
 }
 
+function usedOf(type: E_BOLBufferType): number {
+    return gpuBufferStats.snapshot().vram.bolByType.find((entry) => entry.type === type)?.used ?? 0;
+}
+
 beforeAll(async () => {
     installWebGPUGlobals();
     // GPUBufferUsage 在 BOL.ts 类字段/构造期读取，必须在动态 import 前装好全局 mock
@@ -205,6 +209,19 @@ describe('BOL · BlockOffsetLength 全场景', () => {
             bpc.pointers.releasePointer(p.pointerID);
             expect(bpc.pointers.getPointer(p.pointerID)).toBeUndefined();
         });
+
+        it('分配/释放同步更新 gpuBufferStats 的 used/free', () => {
+            const before = usedOf(modBase.E_BOLBufferType.VS);
+            const p = bpc.pointers.createPointer({
+                name: 'stats',
+                byteSize: 64,
+                type: modBase.E_BOLBufferType.VS,
+                viewType: 'u8',
+            });
+            expect(usedOf(modBase.E_BOLBufferType.VS)).toBe(before + 64);
+            bpc.pointers.releasePointer(p.pointerID);
+            expect(usedOf(modBase.E_BOLBufferType.VS)).toBe(before);
+        });
     });
 
     describe('checkUpdate / update / updateForce', () => {
@@ -284,6 +301,27 @@ describe('BOL · BlockOffsetLength 全场景', () => {
             expect(p2.offset).toBe(0); // 紧排到 0
             expect(bol.flagWriteAll).toBe(true);
             expect(bol.State).toBe(modBase.E_BOLState.open);
+        });
+
+        it('rebuild 重置后 used 统计不漂移', () => {
+            const p1 = bpc.pointers.createPointer({
+                name: 'a',
+                byteSize: 64,
+                type: modBase.E_BOLBufferType.VS,
+                viewType: 'u8',
+            });
+            const p2 = bpc.pointers.createPointer({
+                name: 'b',
+                byteSize: 64,
+                type: modBase.E_BOLBufferType.VS,
+                viewType: 'u8',
+            });
+            const bol = bpc.BOLs.all.get(p2.BolID)!;
+            bpc.pointers.releasePointer(p1.pointerID);
+            const beforeRebuild = usedOf(modBase.E_BOLBufferType.VS);
+            bol.rebuild();
+            expect(bol.size.used).toBe(64);
+            expect(usedOf(modBase.E_BOLBufferType.VS)).toBe(beforeRebuild);
         });
     });
 
@@ -398,6 +436,15 @@ describe('BOL · BlockOffsetLength 全场景', () => {
             bol.destroy();
             expect(gpuBufferStats.snapshot().vram.bolTotal).toBe(before - 256);
             expect(gpuBufferStats.snapshot().bufferCount.bol).toBe(beforeCount - 1);
+        });
+
+        it('destroy 先扣减本块未释放的 used 统计', () => {
+            const before = usedOf(modBase.E_BOLBufferType.VS);
+            const bol = makeBOL(bpc, modBase.E_BOLBufferType.VS, 256, 162);
+            bol.allocatePointer(1, 64);
+            expect(usedOf(modBase.E_BOLBufferType.VS)).toBe(before + 64);
+            bol.destroy();
+            expect(usedOf(modBase.E_BOLBufferType.VS)).toBe(before);
         });
     });
 });

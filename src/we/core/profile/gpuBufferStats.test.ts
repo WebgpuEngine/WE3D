@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { GpuBufferStats } from './gpuBufferStats';
+import { E_BOLBufferType } from '../bufferBlock/base';
 import type { I_ResourcesGPUStats } from '../resources/gpu/resourcesGPU';
 
 const resourcesStats = (): I_ResourcesGPUStats => ({
@@ -80,5 +81,28 @@ describe('S6-1 GpuBufferStats 诊断字段', () => {
         expect(snapshot.diagnostics.cache.variantCount).toBe(0);
         expect(snapshot.diagnostics.gltfPbr.uniformWriteCallsTotal).toBe(0);
         expect(snapshot.diagnostics.gltfPbr.materialCount).toBe(0);
+    });
+});
+
+describe('GpuBufferStats · BOL used 统计', () => {
+    it('分配增加 used 并减少 free，释放回补且不会出现负数', () => {
+        const stats = new GpuBufferStats();
+        stats.incBol(E_BOLBufferType.VS, 256);
+        stats.incBolUsed(E_BOLBufferType.VS, 64);
+        stats.incBolUsed(E_BOLBufferType.VS, 64);
+
+        let entry = stats.snapshot().vram.bolByType.find((e) => e.type === E_BOLBufferType.VS)!;
+        expect(entry.used).toBe(128);
+        expect(entry.free).toBe(128);
+
+        stats.decBolUsed(E_BOLBufferType.VS, 64);
+        entry = stats.snapshot().vram.bolByType.find((e) => e.type === E_BOLBufferType.VS)!;
+        expect(entry.used).toBe(64);
+        expect(entry.free).toBe(192);
+
+        stats.decBolUsed(E_BOLBufferType.VS, 1000);
+        entry = stats.snapshot().vram.bolByType.find((e) => e.type === E_BOLBufferType.VS)!;
+        expect(entry.used).toBe(0);
+        expect(entry.free).toBe(256);
     });
 });

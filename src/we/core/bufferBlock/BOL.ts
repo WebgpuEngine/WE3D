@@ -242,6 +242,9 @@ export class BlockOffsetLength implements I_UUID {
     }
 
     destroy(): boolean {
+        if (this.size.used > 0) {
+            gpuBufferStats.decBolUsed(this.type, this.size.used);
+        }
         gpuBufferStats.decBol(this.type, this.inputValues.size);
         this.gpuBuffer.destroy();
         this.cpuBuffer = null!;
@@ -296,6 +299,10 @@ export class BlockOffsetLength implements I_UUID {
         //1、设置flagWriteAll为true，以及size重置
         this.flagWriteAll = true;
         let offset = 0; //当前偏移量
+        // 重置本块占用前先扣减统计，随后循环内的 updateSizeOfUsed('add') 会逐指针重新累加。
+        if (this.size.used > 0) {
+            gpuBufferStats.decBolUsed(this.type, this.size.used);
+        }
         this.size.used = 0;
         this.size.free = this.size.total;
         this.size.released = 0;
@@ -532,6 +539,7 @@ export class BlockOffsetLength implements I_UUID {
                 this.size.released = 0;
                 this.size.lastFree = this.size.total;
             }
+            gpuBufferStats.decBolUsed(this.type, byteSize);
         } else {
             if (offset == undefined) {
                 throw new Error('offset or byteLength is undefined');
@@ -539,6 +547,7 @@ export class BlockOffsetLength implements I_UUID {
             this.size.used += byteSize;
             this.size.free -= byteSize;
             this.size.lastFree = this.size.total - (offset + byteSize);
+            gpuBufferStats.incBolUsed(this.type, byteSize);
         }
     }
     checkRebuild(): boolean {
