@@ -277,6 +277,7 @@ export class BlockPointerCoordinator {
                 this.BOLs.all.delete(id);
                 this.BOLs[E_BOLBufferType.static].delete(id);
                 this.BOLs[E_BOLBufferType.VS].delete(id);
+                this.BOLs[E_BOLBufferType.dynamicVS].delete(id);
                 this.BOLs[E_BOLBufferType.uniform].delete(id);
                 this.BOLs[E_BOLBufferType.storage].delete(id);
                 this.BOLid.delete(id);

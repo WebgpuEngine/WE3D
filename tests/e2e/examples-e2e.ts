@@ -24,11 +24,18 @@ export interface E2ETarget {
 // 相对本文件定位仓库根的 e2e-cases/ 目录（tests/e2e/examples-e2e.ts -> ../../e2e-cases）
 const E2E_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'e2e-cases');
 
+/**
+ * 由独立 spec 接管的目录：这些用例需要自定义等待信号（如 5s 动画后截图），
+ * 不走 examples.spec.ts 的固定 2000ms 等待。见 tests/e2e/bol.spec.ts。
+ */
+const DEDICATED_SPEC_DIRS = new Set(['bol']);
+
 function scan(root: string): E2ETarget[] {
     const targets: E2ETarget[] = [];
     for (const entry of readdirSync(root)) {
         const dirPath = join(root, entry);
         if (!statSync(dirPath).isDirectory()) continue;
+        if (DEDICATED_SPEC_DIRS.has(entry)) continue;
         // 仅一层：直接读该目录下的 *.html，不再递归子目录
         for (const file of readdirSync(dirPath)) {
             if (!file.endsWith('.html')) continue;

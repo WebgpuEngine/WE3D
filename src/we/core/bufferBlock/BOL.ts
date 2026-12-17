@@ -435,8 +435,17 @@ export class BlockOffsetLength implements I_UUID {
             } else {
                 this.generateUpdateOffsetAndLenght(clock);
                 for (const i of this.updateOffsetAndLenght) {
-                    this.device.queue.writeBuffer(this.gpuBuffer, i[0], this.cpuBuffer, i[0], i[1]);
-                    gpuBufferStats.addGpuUpload(i[1]);
+                    // i = [start, end]：writeBuffer 第 5 参数 size 与上传统计均应为区间长度(end-start)，
+                    // 而非区间终点 end（传 end 会导致多写数据 / 越界，见 S7-P 缺陷 B5/B6）。
+                    const byteLength = i[1] - i[0];
+                    this.device.queue.writeBuffer(
+                        this.gpuBuffer,
+                        i[0],
+                        this.cpuBuffer,
+                        i[0],
+                        byteLength,
+                    );
+                    gpuBufferStats.addGpuUpload(byteLength);
                     // console.log(this.type,i[0],i[1]);
                 }
             }
@@ -524,12 +533,11 @@ export class BlockOffsetLength implements I_UUID {
                 this.size.lastFree = this.size.total;
             }
         } else {
-            this.size.used += byteSize;
-            this.size.free -= byteSize;
             if (offset == undefined) {
                 throw new Error('offset or byteLength is undefined');
-                return;
             }
+            this.size.used += byteSize;
+            this.size.free -= byteSize;
             this.size.lastFree = this.size.total - (offset + byteSize);
         }
     }

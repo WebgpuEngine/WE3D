@@ -191,7 +191,9 @@ export class Pointers {
          */
         //1、创建pointerID；
         let pointerID: number;
-        if (params.pointerID) {
+        // pointerID=0 是合法 ID（createPointerID 从 0 起），不能用真值判断，
+        // 否则 resize 复用原 id=0 时会重新分配（缺陷 B2）。
+        if (params.pointerID !== undefined) {
             pointerID = params.pointerID;
         } else {
             pointerID = this.createPointerID();
@@ -535,8 +537,10 @@ export class Pointers {
             type: pointerOld.type,
             viewType: pointerOld.viewType,
             pointerID: pointerOld.pointerID,
+            // resize 是同一指针重建：保留旧 owner（D7 引用计数依赖，缺陷 B3）。
+            // 用 createPointer 的第二参数透传 owner，不放入 params（params 无 owner 字段）。
         };
         this.releasePointer(pointerID, true);
-        return this.createPointer(params);
+        return this.createPointer(params, pointerOld.owner);
     }
 }

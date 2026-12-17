@@ -48,6 +48,7 @@
    - `.github/workflows/release.yml`：打 `v*` tag 时跑 `build:lib` + `docs:build:force` 并回写 `docs/`（文档安全网）。
    - 注：workflow 里的 `run: npm ci` 是干净装依赖（clean install），**不是** `npm run ci`，不跑 e2e。
 5. **gltfPbr 开发 → e2e 用例创建硬门槛（必须，未通过不得创建）**：`e2e-cases/` 下任何 gltfPbr 相关用例（扩展 / 材质 / 纹理链 / IBL / 对照测试，含 `tests/e2e/gltfPbr.spec.ts` 这类非 examples 来源的 gltfPbr e2e 测试）**只有在 `examples/gltfPbr/` 下对应示例被用户逐项人工复核通过后才可以创建**；未通过不得新建用例、不得生成或提交对应 GPU 基线。对应关系按示例路径一一映射：`examples/gltfPbr/<分组>/<name>.html` ↔ `e2e-cases/gltfPbr/<name>.html`。已存在但未复核通过的 gltfPbr e2e 用例及其基线必须删除，避免 CI 因缺失 / 失配基线报错；增删后必须执行 `npm run e2e-index`。人工复核结论必须由用户明确给出，**不得以程序化截图、软件 SwiftShader 渲染或与官方截图定性一致替代**。
+6. **单元测试编写纪律（预测优先，缺陷不迁就）**：写断言前必须按「源码 + API 语义 / 注释」先推导**正确预期**，断言写正确预期而非「代码实际输出」。断言失败时**先分析原因**：① 我的预测错（如数据在别的块、getter 返回结构不符）→ 修正断言到正确预期并注释说明；② 代码缺陷（违反 API 语义）→ **保持正确预期的断言**，改用 vitest `it.fails` 标记并记录缺陷，**严禁把缺陷的实际输出写成期望值**（那等于用测试为 bug 背书）。`it.fails` 的测试体失败即套件通过；缺陷修复后断言全过会 unexpected-pass，须及时移除标记。纯 CPU 逻辑用 node 单测（`*.test.ts`）+ mock GPU；真实绑定/像素正确性用 browser 测试（`*.browser.test.ts`，真 GPU）。详见 `design/BOL/BOL-代码分析与测试.md` §1.3-B / §2.2（BOL 设计总览见 `design/BOL/BOL-设计说明.md`）。
 
 ## 四、发布约定（npm 包 `we3d`）
 
