@@ -45,7 +45,18 @@
                 * 加载 gltf（显存 / buffer 统计）<br>
                 * 每 60 帧聚合输出 console，并经 window.__WE3D_PERF__ 暴露<br>
             </a></li>
-        <li><a href=""></a></li>
+        <li>
+            <b>render-order（S8 渲染竖向优化基线，双布局：左透视 / 右俯视）</b>
+            <ul>
+                <li><a href="./render-order/renderOrder.html?mode=overlap">overlap · 高 overdraw（多层重叠 Box）</a></li>
+                <li><a href="./render-order/renderOrder.html?mode=sparse">sparse · 低 overdraw 对照（均匀铺开）</a></li>
+                <li><a href="./render-order/renderOrder.html?mode=culling&visibility=0">culling · 大量视锥外 entity（visibility=0 无优化）</a></li>
+                <li><a href="./render-order/renderOrder.html?mode=culling&visibility=1">culling · 大量视锥外 entity（visibility=1 BVH 优化预留）</a></li>
+            </ul>
+            * 左透视视图为 perf 度量场景，右俯视视图（2D canvas）展示全场景点位与视锥近似覆盖；<br>
+            * 每帧统计 entity / node / DC / 提交实例 / drawcall（window.s8SceneStats），perf 报告 window.__WE3D_PERF__；<br>
+            * visibility / sort 参数在 S8-2 / S8-3 接入后才生效，当前两版本均为无优化基线。
+        </li>
         <li><a href=""></a></li>
     </ul>
     <h1>...</h1>

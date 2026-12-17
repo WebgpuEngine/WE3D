@@ -466,6 +466,9 @@
   "性能测试 / perf-harness": [
     "performance/perf-harness/perfHarness"
   ],
+  "性能测试 / render-order": [
+    "performance/render-order/renderOrder"
+  ],
   "clusteredForward": [
     "clusteredForward/LittlestTokyo_glb",
     "clusteredForward/benchmark",

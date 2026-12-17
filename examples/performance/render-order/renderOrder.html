@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="data:,">
+    <title>render-order · S8 perf baseline（双布局）</title>
+    <style>
+        html,
+        body {
+            margin: 0;
+            height: 100%;
+            font-family: system-ui, sans-serif;
+            background: #1b1d22;
+            color: #e6e6e6;
+        }
+
+        #layout {
+            display: flex;
+            height: 100vh;
+        }
+
+        .pane {
+            flex: 1 1 50%;
+            display: flex;
+            flex-direction: column;
+            border-right: 1px solid #444;
+        }
+
+        .pane:last-child {
+            border-right: none;
+        }
+
+        .pane-label {
+            padding: 6px 10px;
+            font-size: 13px;
+            background: #262930;
+            border-bottom: 1px solid #444;
+        }
+
+        .pane-label b {
+            color: #7ecfff;
+        }
+
+        .canvas-wrap {
+            flex: 1 1 auto;
+            min-height: 0;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background-color: #404040;
+        }
+
+        #stats {
+            padding: 6px 10px;
+            font-size: 12px;
+            line-height: 1.5;
+            background: #262930;
+            border-top: 1px solid #444;
+            white-space: pre-wrap;
+        }
+    </style>
+    <script src="./main.ts" type="module"></script>
+</head>
+
+<body>
+    <div id="layout">
+        <div class="pane">
+            <div class="pane-label"><b>透视视图</b> · 相机所见（perf 度量场景）</div>
+            <div class="canvas-wrap"><canvas id="render"></canvas></div>
+            <div id="stats">加载中…</div>
+        </div>
+        <div class="pane">
+            <div class="pane-label"><b>俯视视图</b> · 全场景俯瞰（黄色网格=左侧相机真实视锥落地覆盖，随相机每帧联动；不参与 perf 度量）</div>
+            <div class="canvas-wrap"><canvas id="renderOverhead"></canvas></div>
+            <div id="statsOverhead">加载中…</div>
+        </div>
+    </div>
+</body>
+
+</html>

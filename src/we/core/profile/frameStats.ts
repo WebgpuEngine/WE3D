@@ -24,6 +24,12 @@ export interface I_FrameStatsSnapshot {
     lightsUploadBytes: number;
     /** 本帧阴影 uniform 上传字节数 */
     shadowUploadBytes: number;
+    /** 本帧可见实例数（S8：BVH 裁剪后，S8-2 接入前恒 0） */
+    visibleInstances: number;
+    /** 本帧被剔除实例数（S8：BVH 裁剪，S8-2 接入前恒 0） */
+    culledInstances: number;
+    /** 本帧参与距离排序的 command 数（S8：S8-3 接入前恒 0） */
+    sortedCommands: number;
 }
 
 export interface I_FrameStatsReport {
@@ -43,6 +49,9 @@ const emptySnapshot = (): I_FrameStatsSnapshot => ({
     wgslMD5Count: 0,
     lightsUploadBytes: 0,
     shadowUploadBytes: 0,
+    visibleInstances: 0,
+    culledInstances: 0,
+    sortedCommands: 0,
 });
 
 const MAX_HISTORY = 120;
@@ -92,6 +101,21 @@ export class FrameStats {
         this.current.shadowUploadBytes += bytes;
     }
 
+    /** S8：可见实例计数（S8-2 BVH 接入后由可见性入口调用）。 */
+    incVisible(count: number = 1): void {
+        this.current.visibleInstances += Math.max(0, count);
+    }
+
+    /** S8：被 BVH 剔除的实例计数（S8-2 接入后调用）。 */
+    incCulled(count: number = 1): void {
+        this.current.culledInstances += Math.max(0, count);
+    }
+
+    /** S8：参与距离排序的 command 计数（S8-3 接入后调用）。 */
+    incSorted(count: number = 1): void {
+        this.current.sortedCommands += Math.max(0, count);
+    }
+
     snapshot(): I_FrameStatsSnapshot {
         return { ...this.current };
     }
@@ -110,6 +134,9 @@ export class FrameStats {
             acc.wgslMD5Count += s.wgslMD5Count;
             acc.lightsUploadBytes += s.lightsUploadBytes;
             acc.shadowUploadBytes += s.shadowUploadBytes;
+            acc.visibleInstances += s.visibleInstances;
+            acc.culledInstances += s.culledInstances;
+            acc.sortedCommands += s.sortedCommands;
         }
         const n = samples.length || 1;
         const average: I_FrameStatsSnapshot = {
@@ -122,6 +149,9 @@ export class FrameStats {
             wgslMD5Count: acc.wgslMD5Count / n,
             lightsUploadBytes: acc.lightsUploadBytes / n,
             shadowUploadBytes: acc.shadowUploadBytes / n,
+            visibleInstances: acc.visibleInstances / n,
+            culledInstances: acc.culledInstances / n,
+            sortedCommands: acc.sortedCommands / n,
         };
         return { latest, sampleCount: samples.length, average };
     }
