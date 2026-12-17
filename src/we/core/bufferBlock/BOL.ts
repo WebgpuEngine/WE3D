@@ -66,6 +66,8 @@ export interface IV_BOL {
      * 2、staticVS 没有重建触发阈值。
      */
     rebuildPecent?: number;
+    /** 可选资源归属；glTF static BOL 指向拥有者模型，供 pointer / 释放链透传。 */
+    owner?: unknown;
 }
 /**
  * BOL偏移量和长度映射类

@@ -2,6 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Clock } from '../scene/clock';
 import type { Scene } from '../scene/scene';
 import type { E_BOLBufferType } from './base';
+import type { IV_BOL } from './BOL';
 import { gpuBufferStats } from '../profile/gpuBufferStats';
 import { installWebGPUGlobals } from '../resources/gpu/__tests__/helpers';
 
@@ -175,6 +176,21 @@ describe('BOL · BlockOffsetLength 全场景', () => {
             );
             expect(stub.writes.length).toBeGreaterThanOrEqual(1);
             expect(stub.writes[0].bufferOffset).toBe(0);
+        });
+
+        it('IV_BOL.owner 原样保存，无指针 static 块可 deleteBolByID 释放', () => {
+            const owner = { name: 'gltf-owner' };
+            const params: IV_BOL = {
+                name: 'gltf-vertex',
+                size: 256,
+                type: modBase.E_BOLBufferType.static,
+                id: -1,
+                owner,
+            };
+            const bol = bpc.createBOL(params);
+            expect(bol.inputValues.owner).toBe(owner);
+            expect(bpc.deleteBolByID(bol.ID)).toBe(true);
+            expect(bpc.BOLs[modBase.E_BOLBufferType.static].has(bol.ID)).toBe(false);
         });
     });
 

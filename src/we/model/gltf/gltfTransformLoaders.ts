@@ -43,6 +43,14 @@ import {
 } from './extensionDependencies';
 import { predecodeDracoViaWorker } from './dracoPredecode';
 import { getRuntimeAssetsConfig } from '../../core/config/runtimeAssets';
+import { E_BOLBufferType } from '../../core/bufferBlock/base';
+import type { BlockPointerCoordinator } from '../../core/bufferBlock/BPC';
+import type { Pointers } from '../../core/bufferBlock/pointer';
+import {
+    collectStaticJobs,
+    packStaticJobs,
+    type I_GltfStaticEntry,
+} from '../../export/gltfStaticBol';
 
 /**
  * glTF 2.0 §3.6.2.2：normalized 整数 accessor 的缩放除数。
@@ -78,17 +86,31 @@ export class GltfDataAtTransform extends ModelDataLoader {
     private arrayCache = new Map<number, Uint32Array | Int32Array | Float32Array>();
     private imageCache = new Map<string, Promise<ImageBitmap | undefined>>();
 
+    /** S7-1：显式注入的 BOL/Pointer 管理器；裸 loader 无注入时保持旧路径。 */
+    bpc?: BlockPointerCoordinator;
+    pointers?: Pointers;
+    /** S7-1：预建 static BOL id 与 offset 契约，S7-2 复用。 */
+    gltfStaticBolIds: { vertex?: number; index?: number } = {};
+    gltfStaticBolEntries: {
+        vertex?: Map<string, I_GltfStaticEntry>;
+        index?: Map<string, I_GltfStaticEntry>;
+    } = {};
+
     constructor(
         url: string,
         device: GPUDevice,
         parent?: GLTFModel,
         dependencyOverrides?: T_ExtensionDependencyProviders,
+        bpc?: BlockPointerCoordinator,
+        pointers?: Pointers,
     ) {
         super();
         this.url = url;
         this.device = device;
         this.parent = parent;
         this.dependencyOverrides = dependencyOverrides;
+        this.bpc = bpc;
+        this.pointers = pointers;
         if (parent) {
             this.GPUBuffers = parent.modelRes['GPUBuffers'];
             this.accessor = parent.modelRes['accessor'];
@@ -146,7 +168,38 @@ export class GltfDataAtTransform extends ModelDataLoader {
         this.root = this.document.getRoot();
         this.accessors = this.root.listAccessors();
         this.textures = this.root.listTextures();
+        this.ensureStaticBols();
         return this.document;
+    }
+
+    /**
+     * S7-1：按用途预建 static BOL 块（仅注入 BPC/Pointers 时生效）。
+     * 本步仍由 generateAccessor 创建独立 GPUBuffer 渲染，块中为 S7-2 预备数据。
+     */
+    private ensureStaticBols(): void {
+        if (!this.bpc || !this.pointers || !this.parent) return;
+        const jobs = collectStaticJobs(this);
+        if (jobs.length === 0) return;
+        const packs = [
+            packStaticJobs(jobs.filter((job) => job.useFor === E_accessorUseFor.vertex)),
+            packStaticJobs(jobs.filter((job) => job.useFor !== E_accessorUseFor.vertex)),
+        ].filter((pack) => pack.jobs.length > 0);
+
+        for (const pack of packs) {
+            const kind = pack.jobs[0].useFor === E_accessorUseFor.vertex ? 'vertex' : 'index';
+            const name = kind === 'vertex' ? 'gltf-vertex' : 'gltf-index';
+            const bol = this.bpc.createBOL({
+                name,
+                size: Math.max(64 * 1024, pack.packed.byteLength),
+                type: E_BOLBufferType.static,
+                id: -1,
+                data: { buffer: pack.packed.buffer as ArrayBuffer, released: true },
+                owner: this.parent,
+            });
+            this.gltfStaticBolIds[kind] = bol.ID;
+            this.gltfStaticBolEntries[kind] = pack.entries;
+            this.parent.gltfStaticBolIds[kind] = bol.ID;
+        }
     }
 
     /** 是否走 Draco Worker 预解码路径：仅 Draco 资产 + Worker 可用 + 未被禁用 */

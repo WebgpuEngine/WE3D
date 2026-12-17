@@ -1,7 +1,7 @@
 import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { GltfDataAtTransform } from './gltfTransformLoaders';
 import { E_accessorUseFor } from './base';
-import * as BaseFunction from './function';
+import { collectStaticJobs, packStaticJobs } from '../../export/gltfStaticBol';
 import { gpuBufferStats } from '../../core/profile/gpuBufferStats';
 import { E_BOLBufferType } from '../../core/bufferBlock/base';
 import { BlockPointerCoordinator } from '../../core/bufferBlock/BPC';
@@ -11,108 +11,10 @@ import type { Scene } from '../../core/scene/scene';
 
 const MODEL_URL = '/models/gltf/model/Fox/glTF-Binary/Fox.glb';
 
-interface T_SpikeJob {
-    key: string;
-    accessorID: number;
-    useFor: E_accessorUseFor;
-    semantic: string;
-    source: Uint8Array;
-    logicalBytes: number;
-    alignedBytes: number;
-}
-
 interface T_BundleLike {
     buffer: GPUBuffer;
     byteSize?: number;
     count: number;
-}
-
-function align4(bytes: number): number {
-    return bytes % 4 === 0 ? bytes : bytes + (4 - (bytes % 4));
-}
-
-function bytesOf(view: ArrayBufferView): Uint8Array {
-    return new Uint8Array(view.buffer as ArrayBuffer, view.byteOffset, view.byteLength);
-}
-
-function modeToUseFor(mode: number): E_accessorUseFor {
-    switch (mode) {
-        case 0:
-            return E_accessorUseFor.indexPointList;
-        case 1:
-            return E_accessorUseFor.indexLineList;
-        case 2:
-            return E_accessorUseFor.indexLineLoop;
-        case 3:
-            return E_accessorUseFor.indexLineStrip;
-        case 5:
-            return E_accessorUseFor.indexTriangleStrip;
-        case 6:
-            return E_accessorUseFor.indexTriangleFan;
-        default:
-            return E_accessorUseFor.indexTriangleList;
-    }
-}
-
-function collectJobs(loader: GltfDataAtTransform): T_SpikeJob[] {
-    const jobs = new Map<string, T_SpikeJob>();
-    const json = loader.gltfJSON();
-    for (const mesh of json.meshes ?? []) {
-        for (const primitive of mesh.primitives ?? []) {
-            for (const [semantic, accessorID] of Object.entries(primitive.attributes ?? {})) {
-                const id = accessorID as number;
-                const useFor = E_accessorUseFor.vertex;
-                const key = `${id}:${useFor}`;
-                if (jobs.has(key)) continue;
-                const source = bytesOf(loader.getAccessorVertexArray(id));
-                jobs.set(key, {
-                    key,
-                    accessorID: id,
-                    useFor,
-                    semantic,
-                    source,
-                    logicalBytes: source.byteLength,
-                    alignedBytes: align4(source.byteLength),
-                });
-            }
-            if (primitive.indices !== undefined) {
-                const id = primitive.indices as number;
-                const useFor = modeToUseFor(primitive.mode ?? 4);
-                const key = `${id}:${useFor}`;
-                if (jobs.has(key)) continue;
-                const accessor = loader.getAccessorOfSource(id);
-                if (!accessor) throw new Error(`accessor ${id} not found`);
-                let source: Uint8Array;
-                if (useFor === E_accessorUseFor.indexLineLoop) {
-                    source = bytesOf(
-                        BaseFunction.convertLineIndexLoopToList(
-                            loader.getAccessorForByte(id) as Uint32Array,
-                            accessor.count,
-                        ),
-                    );
-                } else if (useFor === E_accessorUseFor.indexTriangleFan) {
-                    source = bytesOf(
-                        BaseFunction.convertTriangleIndexFanToList(
-                            loader.getAccessorForByte(id) as Uint32Array,
-                            accessor.count,
-                        ),
-                    );
-                } else {
-                    source = bytesOf(loader.getAccessorForByte(id));
-                }
-                jobs.set(key, {
-                    key,
-                    accessorID: id,
-                    useFor,
-                    semantic: 'indices',
-                    source,
-                    logicalBytes: source.byteLength,
-                    alignedBytes: align4(source.byteLength),
-                });
-            }
-        }
-    }
-    return [...jobs.values()];
 }
 
 function makeSpikeBPC(device: GPUDevice): {
@@ -152,26 +54,6 @@ function makeSpikeBPC(device: GPUDevice): {
     return { bpc: new BlockPointerCoordinator(scene), scene };
 }
 
-interface T_PackedBlock {
-    jobs: T_SpikeJob[];
-    packed: Uint8Array;
-    entries: Map<string, { offset: number; byteLength: number }>;
-}
-
-function packJobs(jobs: T_SpikeJob[]): T_PackedBlock {
-    let total = 0;
-    for (const job of jobs) total += job.alignedBytes;
-    const packed = new Uint8Array(total);
-    const entries = new Map<string, { offset: number; byteLength: number }>();
-    let cursor = 0;
-    for (const job of jobs) {
-        packed.set(job.source, cursor);
-        entries.set(job.key, { offset: cursor, byteLength: job.alignedBytes });
-        cursor += job.alignedBytes;
-    }
-    return { jobs, packed, entries };
-}
-
 function firstMismatch(a: Uint8Array, b: Uint8Array, byteLength: number): number {
     for (let i = 0; i < byteLength; i++) {
         if (a[i] !== b[i]) return i;
@@ -204,7 +86,7 @@ describe('S7-0 · 单静态 glTF 灌入 static BOL', () => {
     it('fox_glb 全 accessor 逐字节等价，buffer 数 / 写调用 / used 达到 D5 口径', async () => {
         const loader = new GltfDataAtTransform(MODEL_URL, device);
         await loader.init();
-        const jobs = collectJobs(loader);
+        const jobs = collectStaticJobs(loader);
         expect(jobs.length, '代表性模型至少 3 个唯一 accessor').toBeGreaterThanOrEqual(3);
 
         // ---- 基线：createGPUBuffer → 独立 GPUBuffer ----
@@ -236,8 +118,12 @@ describe('S7-0 · 单静态 glTF 灌入 static BOL', () => {
         const afterBPC = gpuBufferStats.snapshot();
         const bolWriteSpy = vi.spyOn(device.queue, 'writeBuffer');
         const bolT0 = performance.now();
-        const vertexPack = packJobs(jobs.filter((job) => job.useFor === E_accessorUseFor.vertex));
-        const indexPack = packJobs(jobs.filter((job) => job.useFor !== E_accessorUseFor.vertex));
+        const vertexPack = packStaticJobs(
+            jobs.filter((job) => job.useFor === E_accessorUseFor.vertex),
+        );
+        const indexPack = packStaticJobs(
+            jobs.filter((job) => job.useFor !== E_accessorUseFor.vertex),
+        );
         const packs = [vertexPack, indexPack].filter((pack) => pack.jobs.length > 0);
         const blocks = packs.map((pack) => ({
             pack,

@@ -59,6 +59,8 @@ import { SkinsEntity } from '../../core/entity/animationEntity/skinsEntity';
 import * as gltfTextures from './gltfTextures';
 import * as gltfMaterials from './gltfMaterials';
 import * as gltfPrimitive from './gltfPrimitive';
+import type { BlockPointerCoordinator } from '../../core/bufferBlock/BPC';
+import type { Pointers } from '../../core/bufferBlock/pointer';
 
 /** glTF 插值字符串 → 引擎枚举：大小写不敏感的显式映射（不改动枚举值） */
 const INTERPOLATION_MODES = new Map<string, E_InterpolationModes>([
@@ -106,6 +108,8 @@ export async function createGLTFModel(
         input.scene.device,
         gltf,
         dependencyOverrides,
+        gltf.BPC,
+        gltf.pointers,
     );
     await DataLoader.init();
     // S2-C1/C2：资产级扩展校验先于任何材质语义消费；required 拒载优先于视觉 fallback。
@@ -121,6 +125,11 @@ export async function createGLTFModel(
 
 export class GLTFModel extends BaseModel {
     DataLoader!: ModelDataLoader;
+    /** S7-1：从 scene 显式捕获的 BOL/Pointer 管理器，供 loader 与 S7-2 使用。 */
+    BPC?: BlockPointerCoordinator;
+    pointers?: Pointers;
+    /** S7-1：本模型预建的 static BOL id；S7-4 升级为引用计数释放。 */
+    gltfStaticBolIds: { vertex?: number; index?: number } = {};
     url: string;
     dataTypeOfAttribute: 'BOL' | 'inModel' = 'inModel';
     /** S2-B4/D5：材质路径开关；批次 3 仍默认 legacy，待 C1 纹理链与 C5 morph/skin 验收后翻转。 */
@@ -171,6 +180,8 @@ export class GLTFModel extends BaseModel {
         // this.modelData = input.data;
         this.scene = input.scene;
         this.device = input.scene.device;
+        this.BPC = input.scene.BPC;
+        this.pointers = input.scene.pointers;
         this.debug = input.debug || false;
         if (input.dataTypeOfAttribute != undefined) {
             this.dataTypeOfAttribute = input.dataTypeOfAttribute;
@@ -578,7 +589,19 @@ export class GLTFModel extends BaseModel {
      * 1、在场景切换时，注销当前场景的所有实体和camera
      * 2、不适用在gltf的销毁时，gltf的注销有RootGPU的destroy方法实现
      */
+    /** S7-1：释放本模型预建且尚无 pointer 的 static BOL；S7-4 将升级为引用计数释放。 */
+    releaseGltfStaticBols(): void {
+        if (!this.BPC) return;
+        for (const kind of ['vertex', 'index'] as const) {
+            const id = this.gltfStaticBolIds[kind];
+            if (id === undefined) continue;
+            this.BPC.deleteBolByID(id);
+            delete this.gltfStaticBolIds[kind];
+        }
+    }
+
     destroyScene() {
+        this.releaseGltfStaticBols();
         for (const child of this.children) {
             if (child instanceof RootGPU) {
                 //scene中的camera,也会被注销
