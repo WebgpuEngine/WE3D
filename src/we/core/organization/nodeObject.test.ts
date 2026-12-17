@@ -74,6 +74,54 @@ describe('NodeObject.update — P0-7 DirectInWorldSpace 节点进 scene.Box3s', 
     });
 });
 
+describe('NodeObject.update — S8-1-a BVH owner 映射（WeakMap）', () => {
+    const makeNode = async () => {
+        const { NodeObject } = await import('./nodeObject');
+        const node = new NodeObject();
+        node.DirectInWorldSpace = true;
+        node.Entity = {
+            boundingBox: { min: [-1, -1, -1], max: [1, 1, 1] },
+        } as unknown as BaseEntity;
+        const scene = { Box3s: [] as boundingBox[] } as unknown as Scene;
+        node.scene = scene;
+        return { node, scene };
+    };
+
+    it('默认未启用时零副作用，不抛错', async () => {
+        const { node, scene } = await makeNode();
+        node.update({ now: 1 } as unknown as Clock);
+        expect(scene.Box3s.length).toBe(1);
+    });
+
+    it('启用后写入 node→worldAABB，移动后随 matrixWorld 更新', async () => {
+        const { enableBvhOwnerBounds, getBvhOwnerBounds } = await import('./bvhOwnerBounds');
+        const { node, scene } = await makeNode();
+        const map = enableBvhOwnerBounds(scene);
+        expect(getBvhOwnerBounds(scene)).toBe(map);
+
+        node.update({ now: 1 } as unknown as Clock);
+        expect(map.get(node)).toEqual({ min: [-1, -1, -1], max: [1, 1, 1] });
+
+        node.Position = [0, 0, 5] as [number, number, number];
+        node.update({ now: 2 } as unknown as Clock);
+        const box = map.get(node)!;
+        expect(box.min[2]).toBeCloseTo(4);
+        expect(box.max[2]).toBeCloseTo(6);
+    });
+
+    it('destroy 后从 owner 映射移除', async () => {
+        const { enableBvhOwnerBounds } = await import('./bvhOwnerBounds');
+        const { node, scene } = await makeNode();
+        const map = enableBvhOwnerBounds(scene);
+        node.update({ now: 1 } as unknown as Clock);
+        expect(map.has(node)).toBe(true);
+        // destroy 依赖 scene.entityManager 等，用 stub 避免完整 scene
+        (scene as unknown as { entityManager: unknown }).entityManager = { remove: () => {} };
+        node.destroy();
+        expect(map.has(node)).toBe(false);
+    });
+});
+
 describe('newNode(parent, NodeObject) — DI 工厂创建新节点并继承父场景', () => {
     it('返回新 NodeObject 实例，Parent 指向 parent，scene 继承 parent.scene', async () => {
         const { NodeObject, newNode } = await import('./nodeObject');

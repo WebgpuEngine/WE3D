@@ -17,6 +17,19 @@ export { NodeSpace } from './core/organization/nodeSpace';
 export type { IV_NodeSpace, T_worldRelationTransmit } from './core/organization/nodeSpace';
 export { NodeObject, newNode } from './core/organization/nodeObject';
 export type { NodeObjectJSON, IV_Node } from './core/organization/nodeObject';
+export {
+    enableBvhOwnerBounds,
+    getBvhOwnerBounds,
+    removeBvhOwnerBounds,
+} from './core/organization/bvhOwnerBounds';
+
+// bvh (S8)
+export { BvhTree } from './core/bvh/BvhTree';
+export { buildBvhNodes, expandBoxByMargin, unionBox, containsBox } from './core/bvh/bvhBuilder';
+export { E_FrustumTest, E_BvhMargin } from './core/bvh/bvhTypes';
+export type { I_BvhLeaf, I_BvhNode, IV_BvhBuild } from './core/bvh/bvhTypes';
+export { computeFrustumPlanes, testBoxFrustum, queryFrustum } from './core/bvh/frustum';
+export type { I_FrustumPlanes } from './core/bvh/frustum';
 
 // animation
 export { AnimationGroup } from './core/animation/animationGroup';

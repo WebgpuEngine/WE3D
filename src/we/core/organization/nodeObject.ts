@@ -20,6 +20,7 @@ import { IV_NodeSpace, NodeSpace } from './nodeSpace';
 import { PhysicBody } from '../physics/physicBody';
 import { E_BVHSpaceType } from './nodeObjectTypes';
 import type { IV_Node } from './nodeObjectTypes';
+import { getBvhOwnerBounds, removeBvhOwnerBounds } from './bvhOwnerBounds';
 
 // 再导出（保持 nodeObject.ts 对外可见，barrel 兼容）
 export { newNode } from './nodeObjectFactory';
@@ -379,6 +380,8 @@ export class NodeObject extends NodeSpace {
         //     });
         //     this._particle = undefined;
         // }
+        // 注销 S8 BVH owner 映射（默认未启用时 no-op）
+        removeBvhOwnerBounds(this.scene, this);
         //注销BVH和物理引擎中的相关数据
         // if (this.BVH) {
         //     this.BVH.destroy();
@@ -705,10 +708,13 @@ export class NodeObject extends NodeSpace {
             const box = this.Entity.boundingBox;
             const min = vec3.transformMat4(box.min, this.matrixWorld);
             const max = vec3.transformMat4(box.max, this.matrixWorld);
-            this.scene.Box3s.push({
-                min: [min[0], min[1], min[2]],
-                max: [max[0], max[1], max[2]],
-            }); //更新scene的包围盒数组
+            const worldBox = {
+                min: [min[0], min[1], min[2]] as [number, number, number],
+                max: [max[0], max[1], max[2]] as [number, number, number],
+            };
+            this.scene.Box3s.push(worldBox); //更新scene的包围盒数组
+            // S8 BVH owner 映射：仅在外部启用时写入（WeakMap，默认零副作用）
+            getBvhOwnerBounds(this.scene)?.set(this, worldBox);
         }
     }
     /**
