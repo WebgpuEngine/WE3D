@@ -13,6 +13,7 @@ import {
 import { BlockOffsetLength, I_pointerInfoInBOL, IV_BOL } from './BOL';
 import { MemoryBlockManager } from './MBM';
 import { I_pointerCreateParams, Pointers } from './pointer';
+import { GltfStaticBolRegistry } from '../../export/gltfStaticBolRegistry';
 
 /**
  * BPC（BOL Pointer Coordinator） 是BOL和pointer的协作管理器
@@ -49,6 +50,8 @@ export class BlockPointerCoordinator {
 
     /** 指针管理器 */
     pointers: Pointers;
+    /** S7-4：glTF static BOL/pointer 共享注册表（owner + 引用计数） */
+    gltfStaticBolRegistry: GltfStaticBolRegistry;
     /** BOL集合，key为BOLID，value为BOL实例 */
     // BOLs: Map<number, BlockOffsetLength> = new Map();
     BOLs: {
@@ -137,6 +140,7 @@ export class BlockPointerCoordinator {
         }
 
         this.pointers = new Pointers(this);
+        this.gltfStaticBolRegistry = new GltfStaticBolRegistry(this, this.pointers);
         this.init();
     }
     init() {

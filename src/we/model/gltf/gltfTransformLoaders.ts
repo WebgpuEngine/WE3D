@@ -45,7 +45,11 @@ import { predecodeDracoViaWorker } from './dracoPredecode';
 import { getRuntimeAssetsConfig } from '../../core/config/runtimeAssets';
 import { E_BOLBufferType } from '../../core/bufferBlock/base';
 import type { BlockPointerCoordinator } from '../../core/bufferBlock/BPC';
-import type { I_pointerStruct, Pointers } from '../../core/bufferBlock/pointer';
+import {
+    isI_pointerStruct,
+    type I_pointerStruct,
+    type Pointers,
+} from '../../core/bufferBlock/pointer';
 import {
     collectStaticJobs,
     packStaticJobs,
@@ -97,6 +101,8 @@ export class GltfDataAtTransform extends ModelDataLoader {
     } = {};
     /** S7-2：static entry key → 已注册 pointer；与 GPUBuffers 共享 key 分开。 */
     gltfStaticPointers: Map<string, I_pointerStruct> = new Map();
+    /** S7-4：本 loader 持有的共享资源 key，用于按 owner 释放。 */
+    gltfStaticResourceKeys: { vertex?: string; index?: string } = {};
 
     constructor(
         url: string,
@@ -175,11 +181,14 @@ export class GltfDataAtTransform extends ModelDataLoader {
     }
 
     /**
-     * S7-1/S7-2：按用途预建 static BOL 块并 eager 分配全部 pointer。
+     * S7-1/S7-2/S7-4：按用途预建或复用 static BOL，并 eager 注册全部 pointer。
      * 顺序必须与 pack.jobs / entries 一致，否则 pointer offset 与预灌数据错位。
      */
     private ensureStaticBols(): void {
-        if (!this.bpc || !this.pointers || !this.parent) return;
+        const bpc = this.bpc;
+        const pointers = this.pointers;
+        const owner = this.parent;
+        if (!bpc || !pointers || !owner) return;
         const jobs = collectStaticJobs(this);
         if (jobs.length === 0) return;
         const packs = [
@@ -189,45 +198,69 @@ export class GltfDataAtTransform extends ModelDataLoader {
 
         for (const pack of packs) {
             const kind = pack.jobs[0].useFor === E_accessorUseFor.vertex ? 'vertex' : 'index';
-            const name = kind === 'vertex' ? 'gltf-vertex' : 'gltf-index';
-            const bol = this.bpc.createBOL({
-                name,
-                size: Math.max(64 * 1024, pack.packed.byteLength),
-                type: E_BOLBufferType.static,
-                id: -1,
-                data: { buffer: pack.packed.buffer as ArrayBuffer, released: true },
-                owner: this.parent,
-            });
-            this.gltfStaticBolIds[kind] = bol.ID;
-            this.gltfStaticBolEntries[kind] = pack.entries;
-            this.parent.gltfStaticBolIds[kind] = bol.ID;
-
-            for (const job of pack.jobs) {
-                const entry = pack.entries.get(job.key);
-                if (!entry) throw new Error(`GltfDataAtTransform: static entry ${job.key} 缺失`);
-                const pointerID = this.pointers.createPointerID();
-                const info = bol.allocatePointer(pointerID, entry.byteLength);
-                if (info.offset !== entry.offset) {
-                    throw new Error(
-                        `GltfDataAtTransform: static pointer offset 漂移 ${job.key}: ${info.offset} != ${entry.offset}`,
+            const key = `${this.url}|${kind}`;
+            const resource = bpc.gltfStaticBolRegistry.acquire(key, owner, () => {
+                const name = kind === 'vertex' ? 'gltf-vertex' : 'gltf-index';
+                const bol = bpc.createBOL({
+                    name,
+                    size: Math.max(64 * 1024, pack.packed.byteLength),
+                    type: E_BOLBufferType.static,
+                    id: -1,
+                    data: { buffer: pack.packed.buffer as ArrayBuffer, released: true },
+                    owner,
+                });
+                const ownedPointers = new Map<string, I_pointerStruct>();
+                for (const job of pack.jobs) {
+                    const entry = pack.entries.get(job.key);
+                    if (!entry) throw new Error(`static entry ${job.key} 缺失`);
+                    const pointerID = pointers.createPointerID();
+                    const info = bol.allocatePointer(pointerID, entry.byteLength);
+                    if (info.offset !== entry.offset) {
+                        throw new Error(
+                            `static pointer offset 漂移 ${job.key}: ${info.offset} != ${entry.offset}`,
+                        );
+                    }
+                    ownedPointers.set(
+                        job.key,
+                        pointers.createStaticPointerFromBOL(info, {
+                            name: job.key,
+                            viewType: job.useFor === E_accessorUseFor.vertex ? 'f32' : 'u32',
+                            owner: bol.inputValues.owner,
+                        }),
                     );
                 }
-                const pointer = this.pointers.createStaticPointerFromBOL(info, {
-                    name: job.key,
-                    viewType: job.useFor === E_accessorUseFor.vertex ? 'f32' : 'u32',
-                    owner: bol.inputValues.owner,
-                });
+                return { bolId: bol.ID, entries: pack.entries, pointers: ownedPointers };
+            });
+
+            this.gltfStaticBolIds[kind] = resource.bolId;
+            this.gltfStaticBolEntries[kind] = resource.entries;
+            this.gltfStaticResourceKeys[kind] = key;
+            owner.gltfStaticBolIds[kind] = resource.bolId;
+            for (const job of pack.jobs) {
+                const pointer = resource.pointers.get(job.key);
+                if (!pointer) throw new Error(`shared static pointer ${job.key} 缺失`);
                 this.gltfStaticPointers.set(job.key, pointer);
                 this.GPUBuffers.set(this.getGPUBufferKey(job.accessorID, job.useFor), pointer);
             }
         }
     }
 
-    /** S7-2：释放本 loader 注册的全部 static pointer；S7-4 将升级为引用计数。 */
+    /** S7-4：按 owner 释放共享资源，并清掉本 loader 的陈旧引用。 */
     releaseStaticPointers(): void {
-        if (!this.pointers) return;
-        for (const pointer of this.gltfStaticPointers.values()) {
-            this.pointers.releasePointer(pointer.pointerID);
+        const bpc = this.bpc;
+        const owner = this.parent;
+        if (!bpc || !owner) return;
+        for (const kind of ['vertex', 'index'] as const) {
+            const key = this.gltfStaticResourceKeys[kind];
+            if (key === undefined) continue;
+            bpc.gltfStaticBolRegistry.release(key, owner);
+            delete this.gltfStaticResourceKeys[kind];
+            delete this.gltfStaticBolIds[kind];
+            delete this.gltfStaticBolEntries[kind];
+            delete owner.gltfStaticBolIds[kind];
+        }
+        for (const [key, value] of [...this.GPUBuffers]) {
+            if (isI_pointerStruct(value)) this.GPUBuffers.delete(key);
         }
         this.gltfStaticPointers.clear();
     }

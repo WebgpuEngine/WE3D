@@ -125,11 +125,11 @@ export async function createGLTFModel(
 
 export class GLTFModel extends BaseModel {
     DataLoader!: ModelDataLoader;
-    /** S7-1：从 scene 显式捕获的 BOL/Pointer 管理器，供 loader 与 S7-2 使用。 */
     BPC?: BlockPointerCoordinator;
     pointers?: Pointers;
-    /** S7-1：本模型预建的 static BOL id；S7-4 升级为引用计数释放。 */
     gltfStaticBolIds: { vertex?: number; index?: number } = {};
+    private _detached: boolean = false;
+    private _activeInstances: Set<NodeObject> = new Set();
     url: string;
     dataTypeOfAttribute: 'BOL' | 'inModel' = 'inModel';
     /** S2-B4/D5：材质路径开关；批次 3 仍默认 legacy，待 C1 纹理链与 C5 morph/skin 验收后翻转。 */
@@ -220,6 +220,7 @@ export class GLTFModel extends BaseModel {
             await this.scene.add(light);
         }
         await this.initCamerasForInstance(nodeOfScene);
+        this._activeInstances.add(nodeOfScene);
         if (this.debug === false) {
             this.instanceNodes.delete(nodeOfScene); //必须，否则map的资源不会被GC（在instance注销的情况）。debug模式时开启
         }
@@ -536,9 +537,9 @@ export class GLTFModel extends BaseModel {
         }
     }
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////
-    // 继承BaseModel的方法
-    ////////////////////////////////////////////////////////////////////////////////////////////////////////////
-    _destroy(): void {}
+    _destroy(): void {
+        this.detachData();
+    }
 
     async readyForGPU(): Promise<void> {
         //已经在new时传入了GPUDevice，不需要再进行ready工作。
@@ -549,9 +550,17 @@ export class GLTFModel extends BaseModel {
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////
     //init part
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////
-    /** 释放模型原始资源  */
     detachData(): void {
-        throw new Error('Method not implemented.');
+        if (this._detached) return;
+        this._detached = true;
+        this.releaseGltfStaticBols();
+        this.DataLoader?.detachData();
+        for (const map of Object.values(this.modelRes)) map.clear();
+    }
+
+    releaseInstance(node: NodeObject): void {
+        if (this._activeInstances.delete(node) && this._activeInstances.size === 0)
+            this.detachData();
     }
     /**初始化模型数据,
      * 1. 解析模型数据,GPUBuffer(attributes),GPUTexture,image,
@@ -589,16 +598,10 @@ export class GLTFModel extends BaseModel {
      * 1、在场景切换时，注销当前场景的所有实体和camera
      * 2、不适用在gltf的销毁时，gltf的注销有RootGPU的destroy方法实现
      */
-    /** S7-1/S7-2：释放本模型的 static pointer 与预建 BOL；S7-4 将升级为引用计数释放。 */
+    /** S7-4：委托 loader 按 owner 引用计数释放共享 BOL/pointer。 */
     releaseGltfStaticBols(): void {
-        if (!this.BPC) return;
         (this.DataLoader as GltfDataAtTransform | undefined)?.releaseStaticPointers();
-        for (const kind of ['vertex', 'index'] as const) {
-            const id = this.gltfStaticBolIds[kind];
-            if (id === undefined) continue;
-            this.BPC.deleteBolByID(id);
-            delete this.gltfStaticBolIds[kind];
-        }
+        this.gltfStaticBolIds = {};
     }
 
     destroyScene() {

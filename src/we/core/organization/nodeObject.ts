@@ -387,6 +387,9 @@ export class NodeObject extends NodeSpace {
         //     this.PhysicsBody.destroy();
         // }
 
+        const origin = this._modelOrigin as
+            { releaseInstance?: (node: NodeObject) => void } | undefined;
+        origin?.releaseInstance?.(this);
         super.destroy();
     }
     // _destroy(): void {
