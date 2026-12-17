@@ -45,7 +45,7 @@ import { predecodeDracoViaWorker } from './dracoPredecode';
 import { getRuntimeAssetsConfig } from '../../core/config/runtimeAssets';
 import { E_BOLBufferType } from '../../core/bufferBlock/base';
 import type { BlockPointerCoordinator } from '../../core/bufferBlock/BPC';
-import type { Pointers } from '../../core/bufferBlock/pointer';
+import type { I_pointerStruct, Pointers } from '../../core/bufferBlock/pointer';
 import {
     collectStaticJobs,
     packStaticJobs,
@@ -81,7 +81,7 @@ export class GltfDataAtTransform extends ModelDataLoader {
     private textures: Texture[] = [];
 
     /** 与 parent.modelRes 共享（GPU 阶段使用） */
-    GPUBuffers: Map<unknown, GPUBuffer> = new Map();
+    GPUBuffers: Map<unknown, GPUBuffer | I_pointerStruct> = new Map();
     accessor: Map<unknown, unknown> = new Map();
     private arrayCache = new Map<number, Uint32Array | Int32Array | Float32Array>();
     private imageCache = new Map<string, Promise<ImageBitmap | undefined>>();
@@ -95,6 +95,8 @@ export class GltfDataAtTransform extends ModelDataLoader {
         vertex?: Map<string, I_GltfStaticEntry>;
         index?: Map<string, I_GltfStaticEntry>;
     } = {};
+    /** S7-2：static entry key → 已注册 pointer；与 GPUBuffers 共享 key 分开。 */
+    gltfStaticPointers: Map<string, I_pointerStruct> = new Map();
 
     constructor(
         url: string,
@@ -173,8 +175,8 @@ export class GltfDataAtTransform extends ModelDataLoader {
     }
 
     /**
-     * S7-1：按用途预建 static BOL 块（仅注入 BPC/Pointers 时生效）。
-     * 本步仍由 generateAccessor 创建独立 GPUBuffer 渲染，块中为 S7-2 预备数据。
+     * S7-1/S7-2：按用途预建 static BOL 块并 eager 分配全部 pointer。
+     * 顺序必须与 pack.jobs / entries 一致，否则 pointer offset 与预灌数据错位。
      */
     private ensureStaticBols(): void {
         if (!this.bpc || !this.pointers || !this.parent) return;
@@ -199,7 +201,35 @@ export class GltfDataAtTransform extends ModelDataLoader {
             this.gltfStaticBolIds[kind] = bol.ID;
             this.gltfStaticBolEntries[kind] = pack.entries;
             this.parent.gltfStaticBolIds[kind] = bol.ID;
+
+            for (const job of pack.jobs) {
+                const entry = pack.entries.get(job.key);
+                if (!entry) throw new Error(`GltfDataAtTransform: static entry ${job.key} 缺失`);
+                const pointerID = this.pointers.createPointerID();
+                const info = bol.allocatePointer(pointerID, entry.byteLength);
+                if (info.offset !== entry.offset) {
+                    throw new Error(
+                        `GltfDataAtTransform: static pointer offset 漂移 ${job.key}: ${info.offset} != ${entry.offset}`,
+                    );
+                }
+                const pointer = this.pointers.createStaticPointerFromBOL(info, {
+                    name: job.key,
+                    viewType: job.useFor === E_accessorUseFor.vertex ? 'f32' : 'u32',
+                    owner: bol.inputValues.owner,
+                });
+                this.gltfStaticPointers.set(job.key, pointer);
+                this.GPUBuffers.set(this.getGPUBufferKey(job.accessorID, job.useFor), pointer);
+            }
         }
+    }
+
+    /** S7-2：释放本 loader 注册的全部 static pointer；S7-4 将升级为引用计数。 */
+    releaseStaticPointers(): void {
+        if (!this.pointers) return;
+        for (const pointer of this.gltfStaticPointers.values()) {
+            this.pointers.releasePointer(pointer.pointerID);
+        }
+        this.gltfStaticPointers.clear();
     }
 
     /** 是否走 Draco Worker 预解码路径：仅 Draco 资产 + Worker 可用 + 未被禁用 */
@@ -379,20 +409,35 @@ export class GltfDataAtTransform extends ModelDataLoader {
         return accessorID;
     }
 
+    /** S7-2：static entry 的 key 空间与 GPUBuffers 共享 key 不同，需显式转换。 */
+    private getStaticEntryKey(accessorID: number, useFor?: E_accessorUseFor): string {
+        return `${accessorID}:${useFor ?? E_accessorUseFor.vertex}`;
+    }
+
     /**
-     * 获取 accessor 对应的 GPUBuffer
+     * 获取 accessor 对应的 GPUBuffer 或 static pointer
      */
-    getGPUBuffer(accessorID: number, useFor?: E_accessorUseFor): GPUBuffer | undefined {
+    getGPUBuffer(
+        accessorID: number,
+        useFor?: E_accessorUseFor,
+    ): GPUBuffer | I_pointerStruct | undefined {
         return this.GPUBuffers.get(this.getGPUBufferKey(accessorID, useFor));
     }
 
     /**
-     * 创建 accessor 对应的 GPUBuffer
+     * 创建 accessor 对应的 GPUBuffer；注入 static BOL 时直接返回已注册 pointer。
      * @param accessorID accessor 索引
      * @param Buffer 可选，指定要上传的 ArrayBuffer；默认使用 accessor 对应的 ArrayBuffer
      * @param useFor 可选，转换类索引用途使用独立缓存 key
      */
-    createGPUBuffer(accessorID: number, Buffer?: TypedArray, useFor?: E_accessorUseFor): GPUBuffer {
+    createGPUBuffer(
+        accessorID: number,
+        Buffer?: TypedArray,
+        useFor?: E_accessorUseFor,
+    ): GPUBuffer | I_pointerStruct {
+        const pointer = this.gltfStaticPointers.get(this.getStaticEntryKey(accessorID, useFor));
+        if (pointer) return pointer;
+
         let gpuBuffer: GPUBuffer;
         let bytes = 0;
         const accessor = this.getAccessorOfSource(accessorID);

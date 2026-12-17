@@ -408,6 +408,34 @@ describe('BPC / MBM 协同全场景', () => {
         );
     });
 
+    it('createStaticPointerFromBOL 复用分配 ID 并注册 static pointer', () => {
+        const owner = { name: 'gltf' };
+        const bol = bpc.createBOL({
+            name: 's2',
+            size: 256,
+            type: modBase.E_BOLBufferType.static,
+            id: -1,
+            owner,
+        });
+        const pointerID = bpc.pointers.createPointerID();
+        const info = bol.allocatePointer(pointerID, 64);
+        const pointer = bpc.pointers.createStaticPointerFromBOL(info, {
+            name: 'POSITION',
+            viewType: 'f32',
+            owner,
+        });
+        expect(pointer.pointerID).toBe(pointerID);
+        expect(pointer.owner).toBe(owner);
+        expect(pointer.type).toBe(modBase.E_BOLBufferType.static);
+        expect(pointer.gpuBufferView).toEqual({
+            buffer: info.gpuBuffer,
+            offset: info.offset,
+            size: info.byteLength,
+        });
+        expect(bpc.pointers.getPointer(pointerID)).toBe(pointer);
+        expect(bol.hasPointerInBOL(pointerID)).toBe(true);
+    });
+
     it('createStaticBolWithData 建 static 块且不入 MBM', () => {
         const countBefore = mbm.count();
         const id = bpc.createStaticBolWithData({

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGLTFModel, GltfDataAtTransform, initScene, PerspectiveCamera } from '../../index';
 import { E_BOLBufferType } from '../../core/bufferBlock/base';
+import { isI_pointerStruct } from '../../core/bufferBlock/pointer';
 import { gpuBufferStats } from '../../core/profile/gpuBufferStats';
 import type { Scene } from '../../core/scene/scene';
 import { E_accessorUseFor } from './base';
@@ -75,18 +76,22 @@ describe('S7-1 · BPC/Pointers 显式注入与 static BOL 建块', () => {
             const staticEntry = afterLoad.vram.bolByType.find(
                 (entry) => entry.type === E_BOLBufferType.static,
             );
+            const expectedUsed = [...(loader.gltfStaticBolEntries.vertex?.values() ?? [])].reduce(
+                (sum, entry) => sum + entry.byteLength,
+                0,
+            );
             expect(afterLoad.bufferCount.bol).toBe(1);
-            expect(staticEntry?.used ?? 0).toBe(0);
+            expect(staticEntry?.used ?? 0).toBe(expectedUsed);
             expect(afterLoad.vram.bolTotal).toBeGreaterThanOrEqual(64 * 1024);
 
-            // 渲染路径未改：仍返回独立 GPUBuffer，bundle 不消费 pointer。
+            // S7-2：注入路径返回 static pointer，bundle/守卫已原子放宽。
             const bundle = (await loader.generateAccessor(
                 0,
                 'POSITION',
                 E_accessorUseFor.vertex,
             )) as { buffer: unknown };
-            expect(bundle.buffer).toBeInstanceOf(GPUBuffer);
-            expect(loader.getGPUBuffer(0, E_accessorUseFor.vertex)).toBeInstanceOf(GPUBuffer);
+            expect(isI_pointerStruct(bundle.buffer)).toBe(true);
+            expect(isI_pointerStruct(loader.getGPUBuffer(0, E_accessorUseFor.vertex))).toBe(true);
 
             await scene.add(gltf);
             scene.device.pushErrorScope('validation');

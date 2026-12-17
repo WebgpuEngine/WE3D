@@ -4,6 +4,7 @@ import { Clock } from '../scene/clock';
 import { gpuBufferStats } from '../profile/gpuBufferStats';
 import { E_BOLBufferType } from './base';
 import { BlockPointerCoordinator } from './BPC';
+import type { I_pointerInfoInBOL } from './BOL';
 
 /** 指针数据视图类型 */
 export type T_pointerDataView = TypedArray; // Uint8Array | Int8Array | Uint16Array | Int16Array | Uint32Array | Int32Array | Float32Array;
@@ -301,6 +302,70 @@ export class Pointers {
         }
         //5、返回指针信息；
         return perOnePointer;
+    }
+
+    /**
+     * S7-2：由 BOL.allocatePointer 的结果构造并注册 static pointer。
+     * static 不能走 createPointer（BPC.getBOLsByType 对 static 抛错），但分配仍由 BOL 完成。
+     */
+    createStaticPointerFromBOL(
+        info: I_pointerInfoInBOL,
+        params: { name: string; viewType: T_pointerDataType; owner?: unknown },
+    ): I_pointerStruct {
+        // pointerID 由调用方先经 createPointerID() 取得并传给 BOL.allocatePointer，
+        // 这里复用同一个 ID；如调用方自带 ID 则补登记，保证 releasePointer 行为一致。
+        const pointerID = info.pointerID;
+        if (!this.pointerID.has(pointerID)) this.pointerID.add(pointerID);
+        let cpuBufferView: T_pointerDataView;
+        switch (params.viewType) {
+            case 'i8':
+                cpuBufferView = new Int8Array(info.cpuBuffer, info.offset, info.byteLength);
+                break;
+            case 'u8':
+                cpuBufferView = new Uint8Array(info.cpuBuffer, info.offset, info.byteLength);
+                break;
+            case 'i16':
+                cpuBufferView = new Int16Array(info.cpuBuffer, info.offset, info.byteLength / 2);
+                break;
+            case 'u16':
+                cpuBufferView = new Uint16Array(info.cpuBuffer, info.offset, info.byteLength / 2);
+                break;
+            case 'i32':
+                cpuBufferView = new Int32Array(info.cpuBuffer, info.offset, info.byteLength / 4);
+                break;
+            case 'u32':
+                cpuBufferView = new Uint32Array(info.cpuBuffer, info.offset, info.byteLength / 4);
+                break;
+            case 'f32':
+                cpuBufferView = new Float32Array(info.cpuBuffer, info.offset, info.byteLength / 4);
+                break;
+            default:
+                cpuBufferView = new Uint8Array(info.cpuBuffer, info.offset, info.byteLength);
+                break;
+        }
+        const gpuBufferView: GPUBufferBinding = {
+            buffer: info.gpuBuffer,
+            offset: info.offset,
+            size: info.byteLength,
+        };
+        const pointer: I_pointerStruct = {
+            pointerID,
+            name: params.name,
+            type: E_BOLBufferType.static,
+            viewType: params.viewType,
+            cpuBufferView,
+            gpuBufferView,
+            byteLength: info.byteLength,
+            offset: info.offset,
+            BolID: info.BolID,
+            writeTime: 0,
+            cpuBuffer: info.cpuBuffer,
+            gpuBuffer: info.gpuBuffer,
+            rebuildTime: 0,
+        };
+        if (params.owner !== undefined) pointer.owner = params.owner;
+        this.pointers.set(pointerID, pointer);
+        return pointer;
     }
     /** 更新指针数据 */
     updatePointerData(pointer: I_pointerStruct, params: I_pointerDataParams) {

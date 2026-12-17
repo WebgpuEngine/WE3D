@@ -60,7 +60,7 @@ import * as gltfTextures from './gltfTextures';
 import * as gltfMaterials from './gltfMaterials';
 import * as gltfPrimitive from './gltfPrimitive';
 import type { BlockPointerCoordinator } from '../../core/bufferBlock/BPC';
-import type { Pointers } from '../../core/bufferBlock/pointer';
+import type { I_pointerStruct, Pointers } from '../../core/bufferBlock/pointer';
 
 /** glTF 插值字符串 → 引擎枚举：大小写不敏感的显式映射（不改动枚举值） */
 const INTERPOLATION_MODES = new Map<string, E_InterpolationModes>([
@@ -141,7 +141,7 @@ export class GLTFModel extends BaseModel {
     override modelRes: {
         [key: string]: Map<any, any>;
     } = {
-        GPUBuffers: new Map<any, GPUBuffer>(),
+        GPUBuffers: new Map<any, GPUBuffer | I_pointerStruct>(),
         /**
          * 采样器
          */
@@ -589,9 +589,10 @@ export class GLTFModel extends BaseModel {
      * 1、在场景切换时，注销当前场景的所有实体和camera
      * 2、不适用在gltf的销毁时，gltf的注销有RootGPU的destroy方法实现
      */
-    /** S7-1：释放本模型预建且尚无 pointer 的 static BOL；S7-4 将升级为引用计数释放。 */
+    /** S7-1/S7-2：释放本模型的 static pointer 与预建 BOL；S7-4 将升级为引用计数释放。 */
     releaseGltfStaticBols(): void {
         if (!this.BPC) return;
+        (this.DataLoader as GltfDataAtTransform | undefined)?.releaseStaticPointers();
         for (const kind of ['vertex', 'index'] as const) {
             const id = this.gltfStaticBolIds[kind];
             if (id === undefined) continue;

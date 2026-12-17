@@ -1,5 +1,10 @@
 import { E_BOLBufferType } from '../bufferBlock/base';
-import { I_pointerCreateParams, I_pointerStruct, T_pointerDataType } from '../bufferBlock/pointer';
+import {
+    I_pointerCreateParams,
+    I_pointerStruct,
+    isI_pointerStruct,
+    T_pointerDataType,
+} from '../bufferBlock/pointer';
 import { createVerticesBuffer, getTypedArrayType } from './baseFunction';
 import type { I_VertexBufferEntry } from './BaseDrawCommand';
 import { isI_vsAttributeMerge, isVSGPUBufferBundle } from './drawCommandGeneratorTypes';
@@ -404,12 +409,16 @@ export function initVertexPart(
 
                 // vertexBuffer = value.buffer;
                 //GPUBuffer属性暂时不支持动态更新vertex GPUBuffer。（可以支持，但需要重新绑定GPUBuffer，GPUBuffer内部还有stride组合的比较复杂，不考虑）
-                vertexBufferEntry = {
-                    name: lowKey,
-                    buffer: value.buffer, //GPUBuffer
-                    offset: value.offset, //当前vertex 数据在GPUBuffer的offset，默认从0开始读取
-                    byteSize: value.byteSize, //当前vertex 数据在GPUBuffer的size，默认是全部
-                };
+                if (isI_pointerStruct(value.buffer)) {
+                    vertexBufferEntry = value.buffer;
+                } else {
+                    vertexBufferEntry = {
+                        name: lowKey,
+                        buffer: value.buffer, //GPUBuffer
+                        offset: value.offset, //当前vertex 数据在GPUBuffer的offset，默认从0开始读取
+                        byteSize: value.byteSize, //当前vertex 数据在GPUBuffer的size，默认是全部
+                    };
+                }
                 _GPUVertexBufferLayout = {
                     arrayStride: arrayStride,
                     attributes: [
@@ -507,12 +516,14 @@ export function initVertexPart(
             else {
                 const indexBundle = values.data.indices as I_indexGPUBufferBundle;
                 if (indexBundle) {
-                    DC_indexBuffer = {
-                        name: indexBundle.name,
-                        buffer: indexBundle.buffer,
-                        // offset:,
-                        // offset: indexBundle.buffer.size,
-                    };
+                    DC_indexBuffer = isI_pointerStruct(indexBundle.buffer)
+                        ? indexBundle.buffer
+                        : {
+                              name: indexBundle.name,
+                              buffer: indexBundle.buffer,
+                              // offset:,
+                              // offset: indexBundle.buffer.size,
+                          };
                     if (values.system?.parent)
                         values.system.parent.vertexPointers.index = { gpuBuffer: indexBundle };
                 }
