@@ -36,8 +36,8 @@ fn uniformDiskSamples(randomSeed: vec2f) -> array<vec2f,NUM_SAMPLES> {
     return poissonDisk;
 }
 //查找阴影遮挡块
-fn findBlocker(uv: vec2f, zReceiver: f32, depth_texture: texture_depth_2d_array, array_index: i32) -> f32 {
-    let disk = poissonDiskSamples(uv);
+// S8-5 P0：disk 由调用方 shadowMapVisibilityPCSS 生成一次并传入（原先本函数内重复生成一份相同泊松盘）。
+fn findBlocker(uv: vec2f, zReceiver: f32, depth_texture: texture_depth_2d_array, array_index: i32, disk: array<vec2f, NUM_SAMPLES>) -> f32 {
     var blockerNum = 0;
     var blockDepth = 0.;
     let  NEAR_PLANE = 0.01;
@@ -46,7 +46,8 @@ fn findBlocker(uv: vec2f, zReceiver: f32, depth_texture: texture_depth_2d_array,
     let  LIGHT_SIZE_UV = LIGHT_WORLD_SIZE / FRUSTUM_SIZE;
     let searchRadius = LIGHT_SIZE_UV * (zReceiver - NEAR_PLANE) / zReceiver;    //约等于1/80
     let searchRadius2 = 50.0 / shadowDepthTextureSize;                            //约等于1/40
-    for (var i = 0 ; i <= NUM_SAMPLES; i++) {
+    // S8-5 P0：原 i <= NUM_SAMPLES 越界访问 disk[100]（数组大小 100），改为 i < NUM_SAMPLES。
+    for (var i = 0 ; i < NUM_SAMPLES; i++) {
         let offset = disk[i] * searchRadius;
         let depth = textureLoad(depth_texture, vec2i(floor((uv + offset) * shadowDepthTextureSize)), array_index, 0);//uv转成vec2i,因为使用textureLoad，uv必须是vec2i
         if(u_mvp.reversedZ == 1){
@@ -89,7 +90,9 @@ fn shadowMapVisibilityPCSS(onelight:  st_light, shadow_map_index:i32,position: v
     //Convert XY to (0, 1)    //Y is flipped because texture coords are Y-down.
     let shadowPos = vec3(posFromLight.xy * vec2(0.5, -0.5) + vec2(0.5), posFromLight.z);  //这里的z是深度数据,xy是UV在光源depth texture中的位置
     let zReceiver = posFromLight.z;
-    let avgBlockerDepth = findBlocker(vec2f(shadowPos.x, shadowPos.y), zReceiver, u_shadowmap_depth_texture, shadow_map_index);
+    // S8-5 P0：泊松盘只生成一次，findBlocker 与 PCF 循环共用（原两处各生成一份相同盘）。
+    let disk = poissonDiskSamples(vec2f(shadowPos.x, shadowPos.y));
+    let avgBlockerDepth = findBlocker(vec2f(shadowPos.x, shadowPos.y), zReceiver, u_shadowmap_depth_texture, shadow_map_index, disk);
     let EPS = 1e-6;    
     //半影
     let  LIGHT_SIZE_UV = 05. / 400.;
@@ -97,8 +100,7 @@ fn shadowMapVisibilityPCSS(onelight:  st_light, shadow_map_index:i32,position: v
     let  pcfBiasC = .08;    // 有PCF时的Shadow Bias
     let oneOverShadowDepthTextureSize = FILTER_RADIUS / shadowDepthTextureSize;
     var bias = getShadowBias(biasC, oneOverShadowDepthTextureSize, normal, onelight.direction);
-    // let disk = uniformDiskSamples(vec2f(shadowPos.x, shadowPos.y));//todo，改成从findBlocker中获取的结构体
-    let disk = poissonDiskSamples(vec2f(shadowPos.x, shadowPos.y));//todo，改成从findBlocker中获取的结构体
+    // S8-5 P0：disk 已在上方生成一次并复用，删除此处的第二次生成。
     var visibility = 0.0;
     if avgBlockerDepth < -EPS {
         penumbra = oneOverShadowDepthTextureSize;
@@ -108,7 +110,8 @@ fn shadowMapVisibilityPCSS(onelight:  st_light, shadow_map_index:i32,position: v
     if(u_mvp.reversedZ == 1){
         bias = -bias;
     }
-    for (var i = 0 ; i <= NUM_SAMPLES; i++) {
+    // S8-5 P0：原 i <= NUM_SAMPLES 越界访问 disk[100]，改为 i < NUM_SAMPLES（与除数 NUM_SAMPLES 一致）。
+    for (var i = 0 ; i < NUM_SAMPLES; i++) {
          var offset = disk[i] * oneOverShadowDepthTextureSize;
         if(any((shadowPos.xy + offset )< vec2(0.0)) || any ((shadowPos.xy + offset )> vec2(1.0))){
              offset = vec2(0.0);
@@ -153,7 +156,8 @@ fn shadowMapVisibilityPCF(onelight:  st_light,shadow_map_index:i32, position: ve
     if(u_mvp.reversedZ == 1){
         bias = -bias;
     }
-    for (var i = 0 ; i <= NUM_SAMPLES; i++) {
+    // S8-5 P0：同样修正 i <= NUM_SAMPLES 越界（disk 数组大小 NUM_SAMPLES）。
+    for (var i = 0 ; i < NUM_SAMPLES; i++) {
         var offset = disk[i] * oneOverShadowDepthTextureSize;
         visibility += textureSampleCompareLevel(
             u_shadowmap_depth_texture,                  //t: texture_depth_2d_array

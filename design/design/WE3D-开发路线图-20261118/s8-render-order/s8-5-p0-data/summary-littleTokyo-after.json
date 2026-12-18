@@ -1,0 +1,572 @@
+{
+  "raw": [
+    {
+      "scene": "littleTokyo-forward",
+      "round": 1,
+      "prepass": 0,
+      "samples": [
+        {
+          "frame": 180,
+          "cpuFrameMS": 2.038333334028721,
+          "drawcalls": 73.83333333333333,
+          "gpuTotalMS": 7.744221999999999,
+          "prepassMS": 0,
+          "geometryMS": 7.65605
+        },
+        {
+          "frame": 240,
+          "cpuFrameMS": 1.7733333326876164,
+          "drawcalls": 73.6,
+          "gpuTotalMS": 7.869392666666665,
+          "prepassMS": 0,
+          "geometryMS": 7.779087333333332
+        },
+        {
+          "frame": 300,
+          "cpuFrameMS": 1.7300000014404455,
+          "drawcalls": 73.9,
+          "gpuTotalMS": 7.777940666666666,
+          "prepassMS": 0,
+          "geometryMS": 7.689986666666664
+        },
+        {
+          "frame": 360,
+          "cpuFrameMS": 1.6883333335320154,
+          "drawcalls": 73.6,
+          "gpuTotalMS": 7.75311066666667,
+          "prepassMS": 0,
+          "geometryMS": 7.664026000000002
+        },
+        {
+          "frame": 420,
+          "cpuFrameMS": 2.53833333303531,
+          "drawcalls": 73.9,
+          "gpuTotalMS": 7.650245333333335,
+          "prepassMS": 0,
+          "geometryMS": 7.561248000000001
+        },
+        {
+          "frame": 480,
+          "cpuFrameMS": 2.3966666676104067,
+          "drawcalls": 73.6,
+          "gpuTotalMS": 7.637260000000001,
+          "prepassMS": 0,
+          "geometryMS": 7.5493613333333345
+        }
+      ]
+    },
+    {
+      "scene": "littleTokyo-forward",
+      "round": 1,
+      "prepass": 1,
+      "samples": [
+        {
+          "frame": 600,
+          "cpuFrameMS": 2.575000000993411,
+          "drawcalls": 133.33333333333334,
+          "gpuTotalMS": 7.905588,
+          "prepassMS": 0.17430266666666663,
+          "geometryMS": 7.641553333333333
+        },
+        {
+          "frame": 660,
+          "cpuFrameMS": 2.5149999996026358,
+          "drawcalls": 133.6,
+          "gpuTotalMS": 7.765045423728814,
+          "prepassMS": 0.17470915254237293,
+          "geometryMS": 7.502133559322034
+        },
+        {
+          "frame": 720,
+          "cpuFrameMS": 2.340000000844399,
+          "drawcalls": 133.33333333333334,
+          "gpuTotalMS": 7.8934093333333335,
+          "prepassMS": 0.17375466666666664,
+          "geometryMS": 7.630448666666666
+        },
+        {
+          "frame": 780,
+          "cpuFrameMS": 2.2950000000496704,
+          "drawcalls": 133.6,
+          "gpuTotalMS": 7.892566000000002,
+          "prepassMS": 0.173132,
+          "geometryMS": 7.63157
+        },
+        {
+          "frame": 840,
+          "cpuFrameMS": 2.461666665971279,
+          "drawcalls": 133.2,
+          "gpuTotalMS": 8.057859333333335,
+          "prepassMS": 0.17442666666666673,
+          "geometryMS": 7.791584000000003
+        },
+        {
+          "frame": 900,
+          "cpuFrameMS": 2.421666668355465,
+          "drawcalls": 133.73333333333332,
+          "gpuTotalMS": 7.952616666666663,
+          "prepassMS": 0.17342199999999997,
+          "geometryMS": 7.689727333333335
+        }
+      ]
+    },
+    {
+      "scene": "littleTokyo-forward",
+      "round": 2,
+      "prepass": 1,
+      "samples": [
+        {
+          "frame": 1020,
+          "cpuFrameMS": 2.4749999987582365,
+          "drawcalls": 133.73333333333332,
+          "gpuTotalMS": 7.788565333333332,
+          "prepassMS": 0.17453666666666667,
+          "geometryMS": 7.525186666666667
+        },
+        {
+          "frame": 1080,
+          "cpuFrameMS": 2.4399999998509885,
+          "drawcalls": 133.2,
+          "gpuTotalMS": 7.826848666666666,
+          "prepassMS": 0.17415000000000003,
+          "geometryMS": 7.5636746666666665
+        },
+        {
+          "frame": 1140,
+          "cpuFrameMS": 2.34833333392938,
+          "drawcalls": 133.73333333333332,
+          "gpuTotalMS": 7.843153333333334,
+          "prepassMS": 0.17434266666666665,
+          "geometryMS": 7.579439333333334
+        },
+        {
+          "frame": 1200,
+          "cpuFrameMS": 2.4033333331346514,
+          "drawcalls": 133.4,
+          "gpuTotalMS": 7.864331333333335,
+          "prepassMS": 0.17414066666666664,
+          "geometryMS": 7.600147333333333
+        },
+        {
+          "frame": 1260,
+          "cpuFrameMS": 2.3700000000496706,
+          "drawcalls": 133.53333333333333,
+          "gpuTotalMS": 7.868062666666666,
+          "prepassMS": 0.17483600000000007,
+          "geometryMS": 7.604234666666666
+        },
+        {
+          "frame": 1320,
+          "cpuFrameMS": 2.2916666666666665,
+          "drawcalls": 133.4,
+          "gpuTotalMS": 7.886224000000001,
+          "prepassMS": 0.17502800000000002,
+          "geometryMS": 7.621306666666668
+        }
+      ]
+    },
+    {
+      "scene": "littleTokyo-forward",
+      "round": 2,
+      "prepass": 0,
+      "samples": [
+        {
+          "frame": 1440,
+          "cpuFrameMS": 2.181666667262713,
+          "drawcalls": 73.63333333333334,
+          "gpuTotalMS": 7.878207999999996,
+          "prepassMS": 0,
+          "geometryMS": 7.786896666666666
+        },
+        {
+          "frame": 1500,
+          "cpuFrameMS": 2.3099999989072484,
+          "drawcalls": 73.83333333333333,
+          "gpuTotalMS": 7.790869333333336,
+          "prepassMS": 0,
+          "geometryMS": 7.702125333333332
+        },
+        {
+          "frame": 1560,
+          "cpuFrameMS": 2.2266666668156785,
+          "drawcalls": 73.63333333333334,
+          "gpuTotalMS": 7.759628666666667,
+          "prepassMS": 0,
+          "geometryMS": 7.671774000000002
+        },
+        {
+          "frame": 1620,
+          "cpuFrameMS": 2.236666667709748,
+          "drawcalls": 73.83333333333333,
+          "gpuTotalMS": 7.713117333333333,
+          "prepassMS": 0,
+          "geometryMS": 7.623062000000001
+        },
+        {
+          "frame": 1680,
+          "cpuFrameMS": 2.3649999988575776,
+          "drawcalls": 73.63333333333334,
+          "gpuTotalMS": 7.680632,
+          "prepassMS": 0,
+          "geometryMS": 7.590518666666665
+        },
+        {
+          "frame": 1740,
+          "cpuFrameMS": 2.2366666657229266,
+          "drawcalls": 73.83333333333333,
+          "gpuTotalMS": 7.677533333333333,
+          "prepassMS": 0,
+          "geometryMS": 7.588018000000002
+        }
+      ]
+    },
+    {
+      "scene": "littleTokyo-forward",
+      "round": 3,
+      "prepass": 0,
+      "samples": [
+        {
+          "frame": 1860,
+          "cpuFrameMS": 2.496666666865349,
+          "drawcalls": 73.76666666666667,
+          "gpuTotalMS": 7.686673333333334,
+          "prepassMS": 0,
+          "geometryMS": 7.596704
+        },
+        {
+          "frame": 1920,
+          "cpuFrameMS": 2.493333333482345,
+          "drawcalls": 73.7,
+          "gpuTotalMS": 7.7386659999999985,
+          "prepassMS": 0,
+          "geometryMS": 7.649949333333333
+        },
+        {
+          "frame": 1980,
+          "cpuFrameMS": 2.5266666653255623,
+          "drawcalls": 73.76666666666667,
+          "gpuTotalMS": 7.753191333333334,
+          "prepassMS": 0,
+          "geometryMS": 7.664722
+        },
+        {
+          "frame": 2040,
+          "cpuFrameMS": 2.7600000001490117,
+          "drawcalls": 73.63333333333334,
+          "gpuTotalMS": 7.8435966666666666,
+          "prepassMS": 0,
+          "geometryMS": 7.761423999999999
+        },
+        {
+          "frame": 2100,
+          "cpuFrameMS": 2.7849999996523063,
+          "drawcalls": 73.83333333333333,
+          "gpuTotalMS": 7.8701213333333335,
+          "prepassMS": 0,
+          "geometryMS": 7.781557333333334
+        },
+        {
+          "frame": 2160,
+          "cpuFrameMS": 2.7416666659216085,
+          "drawcalls": 73.63333333333334,
+          "gpuTotalMS": 7.594935593220339,
+          "prepassMS": 0,
+          "geometryMS": 7.509538983050848
+        }
+      ]
+    },
+    {
+      "scene": "littleTokyo-forward",
+      "round": 3,
+      "prepass": 1,
+      "samples": [
+        {
+          "frame": 2280,
+          "cpuFrameMS": 2.713333334525426,
+          "drawcalls": 133.26666666666668,
+          "gpuTotalMS": 7.848244666666667,
+          "prepassMS": 0.17444800000000002,
+          "geometryMS": 7.584975999999998
+        },
+        {
+          "frame": 2340,
+          "cpuFrameMS": 2.706666666517655,
+          "drawcalls": 133.66666666666666,
+          "gpuTotalMS": 7.854300666666668,
+          "prepassMS": 0.17435466666666663,
+          "geometryMS": 7.589969333333332
+        },
+        {
+          "frame": 2400,
+          "cpuFrameMS": 2.6016666668156785,
+          "drawcalls": 133.46666666666667,
+          "gpuTotalMS": 7.860238666666667,
+          "prepassMS": 0.17413666666666672,
+          "geometryMS": 7.595947333333331
+        },
+        {
+          "frame": 2460,
+          "cpuFrameMS": 2.584999999652306,
+          "drawcalls": 133.46666666666667,
+          "gpuTotalMS": 7.864409333333336,
+          "prepassMS": 0.17471,
+          "geometryMS": 7.5999853333333345
+        },
+        {
+          "frame": 2520,
+          "cpuFrameMS": 2.550000000496705,
+          "drawcalls": 133.46666666666667,
+          "gpuTotalMS": 7.892877333333333,
+          "prepassMS": 0.17489133333333332,
+          "geometryMS": 7.628628666666663
+        },
+        {
+          "frame": 2580,
+          "cpuFrameMS": 2.675000000496705,
+          "drawcalls": 133.46666666666667,
+          "gpuTotalMS": 7.977455333333331,
+          "prepassMS": 0.17560333333333328,
+          "geometryMS": 7.711986666666665
+        }
+      ]
+    },
+    {
+      "scene": "littleTokyo-forward",
+      "round": 4,
+      "prepass": 1,
+      "samples": [
+        {
+          "frame": 2700,
+          "cpuFrameMS": 2.596666665871938,
+          "drawcalls": 133.6,
+          "gpuTotalMS": 8.008944406779662,
+          "prepassMS": 0.17518711864406777,
+          "geometryMS": 7.743966101694916
+        },
+        {
+          "frame": 2760,
+          "cpuFrameMS": 2.691666664928198,
+          "drawcalls": 133.33333333333334,
+          "gpuTotalMS": 7.962681333333334,
+          "prepassMS": 0.17498399999999995,
+          "geometryMS": 7.698767999999998
+        },
+        {
+          "frame": 2820,
+          "cpuFrameMS": 2.673333334426085,
+          "drawcalls": 133.6,
+          "gpuTotalMS": 7.910730666666665,
+          "prepassMS": 0.1749173333333334,
+          "geometryMS": 7.644227333333333
+        },
+        {
+          "frame": 2880,
+          "cpuFrameMS": 2.6166666684051356,
+          "drawcalls": 133.33333333333334,
+          "gpuTotalMS": 7.870776666666668,
+          "prepassMS": 0.17435,
+          "geometryMS": 7.607174
+        },
+        {
+          "frame": 2940,
+          "cpuFrameMS": 2.6283333338797092,
+          "drawcalls": 133.6,
+          "gpuTotalMS": 7.868437333333334,
+          "prepassMS": 0.174464,
+          "geometryMS": 7.604021333333333
+        },
+        {
+          "frame": 3000,
+          "cpuFrameMS": 2.719999999801318,
+          "drawcalls": 133.53333333333333,
+          "gpuTotalMS": 7.885289,
+          "prepassMS": 0.1742193333333334,
+          "geometryMS": 7.602552000000001
+        }
+      ]
+    },
+    {
+      "scene": "littleTokyo-forward",
+      "round": 4,
+      "prepass": 0,
+      "samples": [
+        {
+          "frame": 3120,
+          "cpuFrameMS": 2.4083333330849808,
+          "drawcalls": 73.76666666666667,
+          "gpuTotalMS": 7.730917333333335,
+          "prepassMS": 0,
+          "geometryMS": 7.642033999999999
+        },
+        {
+          "frame": 3180,
+          "cpuFrameMS": 2.4849999979138375,
+          "drawcalls": 73.7,
+          "gpuTotalMS": 7.6655146666666685,
+          "prepassMS": 0,
+          "geometryMS": 7.5783853333333315
+        },
+        {
+          "frame": 3240,
+          "cpuFrameMS": 2.5766666648288568,
+          "drawcalls": 73.7,
+          "gpuTotalMS": 7.863894,
+          "prepassMS": 0,
+          "geometryMS": 7.772614666666665
+        },
+        {
+          "frame": 3300,
+          "cpuFrameMS": 2.471666667362054,
+          "drawcalls": 73.76666666666667,
+          "gpuTotalMS": 7.8568673333333345,
+          "prepassMS": 0,
+          "geometryMS": 7.765946666666666
+        },
+        {
+          "frame": 3360,
+          "cpuFrameMS": 2.4316666662693023,
+          "drawcalls": 73.7,
+          "gpuTotalMS": 7.766420000000001,
+          "prepassMS": 0,
+          "geometryMS": 7.677624000000001
+        },
+        {
+          "frame": 3420,
+          "cpuFrameMS": 2.52666666607062,
+          "drawcalls": 73.76666666666667,
+          "gpuTotalMS": 7.725672666666665,
+          "prepassMS": 0,
+          "geometryMS": 7.634954000000001
+        }
+      ]
+    },
+    {
+      "scene": "littleTokyo-forward",
+      "round": 5,
+      "prepass": 0,
+      "samples": [
+        {
+          "frame": 3540,
+          "cpuFrameMS": 2.503333334128062,
+          "drawcalls": 73.76666666666667,
+          "gpuTotalMS": 7.680102000000001,
+          "prepassMS": 0,
+          "geometryMS": 7.590869333333336
+        },
+        {
+          "frame": 3600,
+          "cpuFrameMS": 2.396666668355465,
+          "drawcalls": 73.8,
+          "gpuTotalMS": 7.691760666666669,
+          "prepassMS": 0,
+          "geometryMS": 7.601588666666663
+        },
+        {
+          "frame": 3660,
+          "cpuFrameMS": 2.4933333324889344,
+          "drawcalls": 73.66666666666667,
+          "gpuTotalMS": 7.693214000000001,
+          "prepassMS": 0,
+          "geometryMS": 7.603193333333333
+        },
+        {
+          "frame": 3720,
+          "cpuFrameMS": 2.389999999850988,
+          "drawcalls": 73.8,
+          "gpuTotalMS": 7.739641999999998,
+          "prepassMS": 0,
+          "geometryMS": 7.650015999999999
+        },
+        {
+          "frame": 3780,
+          "cpuFrameMS": 2.5083333323399226,
+          "drawcalls": 73.66666666666667,
+          "gpuTotalMS": 7.798114000000002,
+          "prepassMS": 0,
+          "geometryMS": 7.709458
+        },
+        {
+          "frame": 3840,
+          "cpuFrameMS": 2.7600000001490117,
+          "drawcalls": 73.73333333333333,
+          "gpuTotalMS": 7.849991864406778,
+          "prepassMS": 0,
+          "geometryMS": 7.75837084745763
+        }
+      ]
+    },
+    {
+      "scene": "littleTokyo-forward",
+      "round": 5,
+      "prepass": 1,
+      "samples": [
+        {
+          "frame": 3960,
+          "cpuFrameMS": 2.5883333335320153,
+          "drawcalls": 133.46666666666667,
+          "gpuTotalMS": 7.951028666666669,
+          "prepassMS": 0.17503600000000002,
+          "geometryMS": 7.687
+        },
+        {
+          "frame": 4020,
+          "cpuFrameMS": 2.9066666682561237,
+          "drawcalls": 133.46666666666667,
+          "gpuTotalMS": 7.671618,
+          "prepassMS": 0.1739326666666666,
+          "geometryMS": 7.422958666666665
+        },
+        {
+          "frame": 4080,
+          "cpuFrameMS": 2.900000000248353,
+          "drawcalls": 133.46666666666667,
+          "gpuTotalMS": 7.713883333333334,
+          "prepassMS": 0.17439333333333337,
+          "geometryMS": 7.462751333333332
+        },
+        {
+          "frame": 4140,
+          "cpuFrameMS": 2.9999999995032947,
+          "drawcalls": 133.46666666666667,
+          "gpuTotalMS": 7.7546686666666655,
+          "prepassMS": 0.17461933333333327,
+          "geometryMS": 7.500862
+        },
+        {
+          "frame": 4200,
+          "cpuFrameMS": 3.0033333343764146,
+          "drawcalls": 133.6,
+          "gpuTotalMS": 7.733374499999999,
+          "prepassMS": 0.17321666666666666,
+          "geometryMS": 7.452732666666669
+        },
+        {
+          "frame": 4260,
+          "cpuFrameMS": 2.998333334426085,
+          "drawcalls": 133.33333333333334,
+          "gpuTotalMS": 7.870530666666666,
+          "prepassMS": 0.17468866666666666,
+          "geometryMS": 7.607880666666669
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "littleTokyo-forward::prepass=0": {
+      "count": 30,
+      "cpuFrameMS": 2.451666666815678,
+      "gpuTotalMS": 7.7419319999999985,
+      "prepassMS": 0,
+      "geometryMS": 7.653032999999999,
+      "drawcalls": 73.75
+    },
+    "littleTokyo-forward::prepass=1": {
+      "count": 30,
+      "cpuFrameMS": 2.5924999997019764,
+      "gpuTotalMS": 7.869484,
+      "prepassMS": 0.1744373333333334,
+      "geometryMS": 7.604127999999999,
+      "drawcalls": 133.46666666666667
+    }
+  }
+}
