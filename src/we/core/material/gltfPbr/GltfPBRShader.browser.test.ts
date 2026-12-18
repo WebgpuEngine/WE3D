@@ -76,6 +76,33 @@ describe('S2-B2 · glTF PBR FS 渲染模式编译', () => {
     });
 });
 
+describe('S8-5 · defer geometry 未消费采样裁剪', () => {
+    it('defer 模式裁掉四处 GBuffer 未消费采样，forward 保留', () => {
+        const register = new ShaderRegister();
+        const forward = register.getAliasShaderName('material.gltfPbr.forward');
+        const defer = register.getAliasShaderName('material.gltfPbr.defer');
+        // 四处白采样：transmission / volumeThickness / clearcoatNormal / iridescenceThickness
+        const skipped = [
+            'u_texture_transmission, u_sampler_transmission',
+            'u_texture_volumeThickness, u_sampler_volumeThickness',
+            'u_texture_clearcoatNormal, u_sampler_clearcoatNormal',
+            'u_texture_iridescenceThickness, u_sampler_iridescenceThickness',
+        ];
+        for (const token of skipped) {
+            expect(forward, `forward 应保留 ${token}`).toContain(token);
+            expect(defer, `defer 应裁掉 ${token}`).not.toContain(token);
+        }
+        // 被 GBuffer 消费的采样不得裁掉
+        for (const token of [
+            'u_texture_baseColor, u_sampler_baseColor',
+            'u_texture_metallicRoughness, u_sampler_metallicRoughness',
+            'u_texture_normal, u_sampler_normal',
+        ]) {
+            expect(defer, `defer 应保留 ${token}`).toContain(token);
+        }
+    });
+});
+
 describe('S5-5 · shared gltfPbrLight source contract', () => {
     it('defer 全屏 pass 可编译且无 error', async () => {
         const device = await getDevice();

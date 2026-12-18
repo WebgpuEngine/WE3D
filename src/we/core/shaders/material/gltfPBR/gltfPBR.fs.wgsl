@@ -491,6 +491,8 @@ fn gltfPbrLight(
     let transmissionFactor = pbr.transmission.x;
     let hasTransmission = gltfPbrHasFeature(V_BIT_TRANSMISSION) && transmissionFactor > 0.0;
     var transmissionTex = 1.0;
+    #weStart
+    #renderMode forward Msaa blend transmission clusteredForward clusteredForwardPicking MsaaInfo
     //#ifTexture transmission
     if (hasTransmission) {
         let uvT = gltfPbrTransformUv(
@@ -499,11 +501,16 @@ fn gltfPbrLight(
         transmissionTex = textureSample(u_texture_transmission, u_sampler_transmission, uvT).r;
     }
     //#endif
+    #renderMode defer
+    // S8-5 #2：defer 的 transmissionT 恒 0（deferRender 置零），透射纹理白采样，跳过。
+    #weEnd
     let transmissionT = gltfPbrTransmissionFactor(transmissionFactor, transmissionTex);
     let hasVolumeBoundary = hasTransmission && gltfPbrHasFeature(V_BIT_VOLUME) && pbr.volume.x > 0.0;
     let volumeFrontFacing = frontFacing != (fsInput.modelScaleAndOrientation.w < 0.0);
     let materialFrontFacing = select(frontFacing, volumeFrontFacing, hasVolumeBoundary);
     var volumeThickness = select(0.0, pbr.volume.x, hasVolumeBoundary);
+    #weStart
+    #renderMode forward Msaa blend transmission clusteredForward clusteredForwardPicking MsaaInfo
     //#ifTexture volumeThickness
     if (hasVolumeBoundary && pbr.specularIor.z < 0.5) {
         let uvT = gltfPbrTransformUv(
@@ -512,6 +519,9 @@ fn gltfPbrLight(
         volumeThickness *= textureSample(u_texture_volumeThickness, u_sampler_volumeThickness, uvT).g;
     }
     //#endif
+    #renderMode defer
+    // S8-5 #2：defer 的 p.volumeThickness 恒 0（deferRender 置零），厚度纹理白采样，跳过。
+    #weEnd
     if (hasTransmission) {
         metallic = clamp(metallic, 0.0, 1.0);
         rawRoughness = clamp(rawRoughness, 0.0, 1.0);
@@ -545,6 +555,8 @@ fn gltfPbrLight(
     // D5：清漆粗糙度独立 clamp[0,1]，不套基础层 max(...,1e-4)。
     let ccRoughness = clamp(ccRough, 0.0, 1.0);
     var ccNormal = geometricNormal;
+    #weStart
+    #renderMode forward Msaa blend transmission clusteredForward clusteredForwardPicking MsaaInfo
     //#ifTexture clearcoatNormal
     if ((ccFlags & V_CLEARCOAT_NORMAL_TEXTURE_FLAG) != 0u) {
         let uvT = gltfPbrTransformUv(
@@ -555,6 +567,9 @@ fn gltfPbrLight(
         ccNormal = normalize(tbn * normalize(vec3f(mapNormal.xy * pbr.clearcoat.z, mapNormal.z)));
     }
     //#endif
+    #renderMode defer
+    // S8-5 #2：defer 的 ccNormal 用几何法线（deferRender:215 固定 normalizedN），packLobePixel0 忽略该值。
+    #weEnd
     if (!hasVolumeBoundary && pbr.doubleSided == 1u && !frontFacing) {
         ccNormal = -ccNormal;
     }
@@ -597,6 +612,8 @@ fn gltfPbrLight(
             * textureSample(u_texture_iridescence, u_sampler_iridescence, uvT).r;
     }
     //#endif
+    #weStart
+    #renderMode forward Msaa blend transmission clusteredForward clusteredForwardPicking MsaaInfo
     //#ifTexture iridescenceThickness
     if ((iridFlags & V_IRIDESCENCE_THICKNESS_TEXTURE_FLAG) != 0u) {
         let uvT = gltfPbrTransformUv(
@@ -606,6 +623,9 @@ fn gltfPbrLight(
             textureSample(u_texture_iridescenceThickness, u_sampler_iridescenceThickness, uvT).g);
     }
     //#endif
+    #renderMode defer
+    // S8-5 #2：defer 的 iridescenceThickness 用常量 iridescenceMax（deferRender:219 用 iridParams.w）。
+    #weEnd
     // S5-6 D8 iridescence：采样后的逐像素 factor 写入 GBuffer b 通道；defer 直接消费。
     // thickness 无纹理时为 pbr.iridescence.w 常量，与 forward 同口径；有纹理场景另需通道。
     deferIridescenceFactor = iridescenceFactor;

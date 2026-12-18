@@ -112,19 +112,20 @@
 
 ## 5. WGSL 可优化点评估（按收益/风险分级）
 
-> 用户当前已拍板暂停 S8，以下为**评估建议、不实施**。标注"纯 WGSL"即只改 shader，不动渲染架构。
+> 用户当前已拍板暂停 S8，以下各项的**阶段规划见 `S8-5-WGSL可优化点实施方案.md`（待拍板）**。标注"纯 WGSL"即只改 shader，不动渲染架构。
+> **阶段归属（2026-12-18 用户拍板）**：本节整体规划为 **S8-5**；其中 #4 depth prepass 独立为 **S8-6**（`S8-6-depth-prepass方案.md`），原全量收口顺延 **S8-7**。
 
-| # | 优化点 | 依据与位置 | 预期收益 | 风险 / 前提 | 分类 |
-| --- | --- | --- | --- | --- | --- |
-| 1 | **alphaTest 早退**：把 MASK discard 从 `:671` 上移到 baseColor 采样（`:433`）之后、后续采样之前 | `gltfPBR.fs.wgsl:428-673`；7 个 BLEND/MASK 材质中 MASK 部分受益 | 中（丢弃片元省 10+ 次采样） | 需保证 alpha 计算不依赖后续采样；对 OPAQUE 材质（`getTransparentMode===0`，排序对象）无效 | 纯 WGSL，可控 |
-| 2 | **defer geometry 裁剪 GBuffer 未消费的采样/派生量**：为 GBuffer 变体去掉只用于最终着色的计算 | `gltfPBR.fs.wgsl:428-701` 全采样链仍执行；GBuffer 只取 `RMAO/lobe0/lobe1`（`replace_gbuffer_output.fs.wgsl:16-28`） | 中（defer geometry 1.394ms 的一部分） | 需保证 lighting pass 能从 GBuffer/lobe 恢复等价信息；参考 `S6-5-编译期特化方案.md` 的特化工具 | 纯 WGSL + 特化，可控 |
-| 3 | **deps: 关闭非必要 doubleSided**：14/15 材质 doubleSided 改为按需 | `entityBundleMaterial.ts:163-165`；`S8-性能对照...:59` | **高**（背面片元直接不进 FS） | 属资产/渲染状态改动；需逐材质确认视觉正确（建筑内部/双面薄片），不是纯 shader 微调 | 架构/资产，需拍板 |
-| 4 | **depth prepass**： forward 前加深度 pass，让昂贵 FS 前 early-Z 生效 | `S8-性能对照...:60`；`S3...:151-158` 列为不做 | **最高**（front 的 4.10ms overdraw 部分） | 多一遍几何提交；S3 已明确不做；改动入队/pass 链，影响面大 | 架构，另立决策 |
-| 5 | **VS joint matrix 打包/量化**：4 骨 mat4x4 storage 读改紧凑格式 | `skins.vs.wgsl:31-37`；`skinsEntity.ts:111-145` CPU 上传 | 低（VS 本场景非瓶颈） | 与 CPU 更新成本联动；精度风险 | 纯 WGSL + TS，收益存疑 |
-| 6 | **多灯场景 PCSS 降采样**：`NUM_SAMPLES=100` → 每灯约 202 次采样 | `fn_pcss.wgsl:2,49,111` | 高（**仅多灯投影场景**） | 本场景 0 灯不触发；降采样有阴影质量代价 | 纯 WGSL，另场景 |
-| 7 | **IBL 采样 optimization**：prefiltered + DFG 已 2 次采样接近下限 | `gltfPbrLight.wgsl:303,306` | 低 | 继续压缩会有质量损失；现有 LUT 合并已做（`:118-129`） | 不建议 |
+| # | 优化点 | 依据与位置 | 预期收益 | 风险 / 前提 | 分类 | 阶段归属 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | **alphaTest 早退**：把 MASK discard 从 `:671` 上移到 baseColor 采样（`:433`）之后、后续采样之前 | `gltfPBR.fs.wgsl:428-673`；7 个 BLEND/MASK 材质中 MASK 部分受益 | 中（丢弃片元省 10+ 次采样） | **S8-5 执行前复核否决**：17 处隐式导数 `textureSample` 的 uniformity 风险，前移 discard 会触发 WGSL 编译错误；需先改显式 LOD，属独立大改造 | 纯 WGSL，**需前置改造** | **S8-5 降级不实施** |
+| 2 | **defer geometry 裁剪 GBuffer 未消费的采样/派生量**：为 GBuffer 变体去掉只用于最终着色的计算 | `gltfPBR.fs.wgsl:428-701`；GBuffer 只取 `RMAO/lobe0/lobe1`（`replace_gbuffer_output.fs.wgsl:16-28`） | 中（defer geometry 1.394ms 的一部分）；**现有资产下实测 0**（无对应扩展纹理） | 已用 `#weStart/#renderMode` 裁掉 4 处（transmission/volume/clearcoatNormal/iridescenceThickness），契约测试 + e2e 零漂移 | 纯 WGSL + 特化，可控 | **S8-5 已实施** |
+| 3 | **deps: 关闭非必要 doubleSided**：14/15 材质 doubleSided 改为按需 | `entityBundleMaterial.ts:163-165`；`S8-性能对照...:59` | **高**（背面片元直接不进 FS） | 属资产/渲染状态改动；需逐材质确认视觉正确（建筑内部/双面薄片），不是纯 shader 微调 | 架构/资产，需拍板 | **S8-5**（单独拍板，需人工复核） |
+| 4 | **depth prepass**： forward 前加深度 pass，让昂贵 FS 前 early-Z 生效 | `S8-性能对照...:60`；`S3...:151-158` 原列为不做，S8-4 实测后前提改写 | **最高**（front 的 4.10ms overdraw 部分） | 多一遍几何提交；改动入队/pass 链，影响面大 | 架构，独立实施 | **S8-6**（`S8-6-depth-prepass方案.md`，待拍板） |
+| 5 | **VS joint matrix 打包/量化**：4 骨 mat4x4 storage 读改紧凑格式 | `skins.vs.wgsl:31-37`；`skinsEntity.ts:111-145` CPU 上传 | 低（VS 本场景非瓶颈） | 与 CPU 更新成本联动；精度风险 | 纯 WGSL + TS，收益存疑 | **不做**（S8-5 备选） |
+| 6 | **多灯场景 PCSS 降采样**：`NUM_SAMPLES=100` → 每灯约 202 次采样 | `fn_pcss.wgsl:2,49,111` | 高（**仅多灯投影场景**） | 本场景 0 灯不触发；降采样有阴影质量代价 | 纯 WGSL，另场景 | **S8-5**（条件纳入：仅出方案与单测） |
+| 7 | **IBL 采样 optimization**：prefiltered + DFG 已 2 次采样接近下限 | `gltfPbrLight.wgsl:303,306` | 低 | 继续压缩会有质量损失；现有 LUT 合并已做（`:118-129`） | 不建议 | **不做** |
 
-**优先级建议**：若仅允许纯 shader 微调 → 先做 #1（alphaTest 早退）与 #2（defer 采样裁剪），风险可控且能直接量化；若允许架构/资产改动 → #3（关 doubleSided）收益最高且比 depth prepass 侵入小，但需资产视觉复核；#4 需另立决策，S3 已否决；#6 仅对多灯场景有意义。
+**优先级建议**：若仅允许纯 shader 微调 → 先做 #1（alphaTest 早退）与 #2（defer 采样裁剪），风险可控且能直接量化；若允许架构/资产改动 → #3（关 doubleSided）收益最高且比 depth prepass 侵入小，但需资产视觉复核；#4 已独立为 **S8-6**（待拍板，见 `S8-6-depth-prepass方案.md`）；#6 仅对多灯场景有意义。整体阶段规划见 `S8-5-WGSL可优化点实施方案.md`。
 
 ---
 
@@ -148,3 +149,4 @@
 | 日期 | 事件 |
 | --- | --- |
 | 2026-12-18 | 只读深度分析：确认 geometry phase 归组口径；用 forward/defer 差值实验（同 VS/同采样链、差 4.10ms）判定 FS 主导而非 VS；逐段核对 skinning VS（每顶点 4×mat4）、gltfPBR FS（18 次采样上限、IBL 2 次、alphaTest 晚 discard）与 GBuffer 链；给出 7 项 WGSL/架构优化分级评估与 VS/FS 分离实测建议。未改代码，S8 保持暂停 |
+| 2026-12-18 | 用户拍把本节 §5 整体规划为 S8-5（方案 `S8-5-WGSL可优化点实施方案.md`）；#4 depth prepass 独立为 S8-6、全量收口为 S8-7；本节表格加「阶段归属」列 |

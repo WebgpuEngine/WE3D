@@ -21,7 +21,7 @@
 - 不新增 e2e / GPU 基线；不改 `test:baseline`。
 - 不做深度 prepass / TAA / OIT（S3 §7.4 E 项，另立）。
 - 不因"GPU 占用率"下结论；**一律以 pass/phase 耗时为判据**（上位文档已否定占用率口径）。
-- 不实现 S8-5 全量收口（另一步）。
+- 不实现全量收口（现 S8-7，另一步）；S8-4 的 E 档（depth prepass）由用户 2026-12-18 拍板移入新增 S8-6；WGSL 可优化点整体规划为 S8-5。
 
 ---
 
@@ -163,14 +163,14 @@ I_PerfHarnessReport.render.gpu.totalAvgMS                   // 不变（已 stam
 
 ### S8-4-d · 报告、决策门与收口（D6 / D7）—— **已执行 PASS（2026-12-18）**
 
-> 报告见 `S8-性能收益分析.md`。**用户已逐项拍板（2026-12-18）**：BVH 可见性保留、不透明排序保留（不宣称性能收益）、后续动作暂停 S8（暂不执行 S8-5）。决策依据：culling 场景 BVH 收益 -13.5%/-8.9%，排序零收益但不劣化聚合，无需技术回退；分阶段数据修正此前定性推测——GPU 占用主因是 forward 几何 overdraw（98.5%）而非全屏 pass。
+> 报告见 `S8-性能收益分析.md`。**用户已逐项拍板（2026-12-18）**：BVH 可见性保留、不透明排序保留（不宣称性能收益）、后续动作暂停 S8（暂不执行全量收口，现 S8-7）。决策依据：culling 场景 BVH 收益 -13.5%/-8.9%，排序零收益但不劣化聚合，无需技术回退；分阶段数据修正此前定性推测——GPU 占用主因是 forward 几何 overdraw（98.5%）而非全屏 pass，并成为新增 S8-5（WGSL 优化点）/ S8-6（depth prepass）的触发依据。
 
 - 出 `S8-性能收益分析.md`：
   - 四档前后表（A/B/C/D × 指标）、分阶段耗时表与占比、负收益情形（物体少 / 剔除率低 / 动态重建 / 硬件 early-Z / 固定全屏成本）如实记录。
   - 把 threejs 19% vs WE3D 33% 的讨论转为每阶段耗时表，回答"33% 花在哪个阶段"。
   - 明确 `copyResidualMS` 为墙钟估算，不作硬结论。
 - **决策门**：用户据 D 档数据决定是否保留可见性+排序；若负收益，显式关闭开关或回退 D5=B（pipeline 内排序），记录数据与结论。
-- 更新 `S8-工作方案.md` §4 / §9 与本方案状态；进入 S8-5 时确认排序链路已冻结。
+- 更新 `S8-工作方案.md` §4 / §9 与本方案状态；进入 S8-5（WGSL 优化点）/ S8-6（depth prepass）时确认排序链路已冻结。
 
 ---
 
@@ -221,4 +221,5 @@ I_PerfHarnessReport.render.gpu.totalAvgMS                   // 不变（已 stam
 | 2026-12-18 | **S8-4-b 执行 PASS**：littleTokyo 示例（forward/defer 双模式）HUD 增 CPU top3 / GPU phaseAvg / copyResidual，`window.s8TokyoStats` 增 `cpuPhases`/`gpuPhases`/`copyResidualMS`，perf 开启 copyProbe；render-order 面板增 CPU top / GPU phase 摘要；`ci:no-e2e` 全绿 |
 | 2026-12-18 | **S8-4-c 执行 PASS**：新增 `scripts/s8-perf-sample.mjs`（同会话蛇形交替采样），littleTokyo perf 增 `exposeGlobal`；实采 5 场景 × 5 轮 × 4 档 = 100 组 × 6 窗口，adapter `amd/rdna-2`；原始数据落 `perf-abcd-raw.md` + `perf-abcd-data/*.json`；关键读数：BVH 收益仅在 culling 场景成立（CPU -13.5% / GPU -8.9%），排序 GPU 收益在窗口噪声内、pipelineSwitches 四档相同（聚合未退化） |
 | 2026-12-18 | **S8-4-d 执行 PASS**：出 `S8-性能收益分析.md`——四档表 + CPU/GPU 分阶段与占比 + 负收益情形 + 决策门；结论：保留 BVH+排序双开、无需技术回退；分阶段数据把"33% 占用"定位到 forward 几何 overdraw（98.5%）而非全屏 pass，修正 `S8-性能对照-threejs差异分析.md` 的定性推测 |
-| 2026-12-18 | **决策门用户逐项拍板**：BVH 可见性保留、不透明排序保留（不宣称性能收益）、后续动作**暂停 S8**；默认态维持双开、不关闭不回退 D5=B；S8-5 全量收口暂不执行，作为待办保留 |
+| 2026-12-18 | **决策门用户逐项拍板**：BVH 可见性保留、不透明排序保留（不宣称性能收益）、后续动作暂停 S8；默认态维持双开不回退 D5=B；全量收口暂不执行（现 S8-7） |
+| 2026-12-18 | 用户新增 S8-5 WGSL 可优化点、S8-6 depth prepass（原全量收口顺延 S8-7）；本方案 E 档数据/geometry 深度分析成为 S8-5/S8-6 触发依据 |
