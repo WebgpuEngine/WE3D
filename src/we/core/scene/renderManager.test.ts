@@ -43,6 +43,7 @@ describe('RenderManager — 渲染阶段特征基线（C0）', () => {
         'renderTarget',
         'shadowmapOpaque',
         'shadowmapTransparent',
+        'depthPrepass',
         'MSAA',
         'forward',
         'clusteredForward',
@@ -83,7 +84,7 @@ describe('RenderManager — 渲染阶段特征基线（C0）', () => {
         'ndc',
     ];
 
-    it('E_renderPassName 的枚举值与声明顺序固定（22 项）', async () => {
+    it('E_renderPassName 的枚举值与声明顺序固定（23 项）', async () => {
         const { E_renderPassName } = await import('./renderManager');
         expect(Object.values(E_renderPassName)).toEqual(EXPECTED_ENUM_VALUES);
         expect(E_renderPassName.stage1).toBe('stage2');

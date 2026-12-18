@@ -92,6 +92,8 @@ export class BaseDrawCommand extends BaseCommand {
     _isDestroy: boolean = false;
 
     pipeline: GPURenderPipeline;
+    /** S8-6：depth-only pipeline（同 VS/layout/primitive/depthStencil，无 fragment），供 depth prepass 复用。 */
+    depthOnlyPipeline?: GPURenderPipeline;
     vertexBuffers: (I_pointerStruct | I_VertexBufferEntry)[] = [];
     indexBuffer: I_pointerStruct | I_VertexBufferEntry | undefined;
     indexFormat: GPUIndexFormat = 'uint32';

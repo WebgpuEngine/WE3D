@@ -29,6 +29,13 @@ export enum E_renderPassName {
     //  */
     // depth = "depth",
     /**
+     * S8-6：不透明几何 pass 之前的 depth-only 预通道（VS-only，无 FS、不采样纹理）。
+     * 1、只写硬件深度，正式 forward/CF/MSAA pass 以 depthLoadOp='load' 复用，靠 Early-Z 跳过被遮挡片元。
+     * 2、仅 sortable OPAQUE 参与（MASK 的 discard 会破坏 Early-Z）；defer/shadow/transparent 不作用。
+     * 3、与已淘汰的旧 depth（defer 用途）语义不同，不复活旧成员。
+     */
+    depthPrepass = 'depthPrepass',
+    /**
      * 方式：FS  
      * 用途：
      *      MSAA通道，用于MSAA抗锯齿。

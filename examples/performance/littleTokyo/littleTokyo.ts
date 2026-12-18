@@ -51,6 +51,8 @@ interface I_TokyoStats {
     gpuPhases: { phase: string; avgMS: number; ratio: number }[];
     /** S8-4-b：canvas copy 墙钟残差估算（非 timestamp）。 */
     copyResidualMS?: number;
+    /** S8-6：depth prepass 开关状态（0/1）。 */
+    prepass: number;
 }
 
 declare global {
@@ -67,7 +69,9 @@ const renderMode = params.get('renderMode') === 'deferRender' ? 'deferRender' : 
 // 收口后默认双开（与 V_sortingDefault 同步）；显式 0 可关闭做 A/B/C/D 对照。
 const visibility = params.get('visibility') ?? '1';
 const sort = params.get('sort') ?? '1';
-const mode = `${renderMode} · visibility=${visibility}&sort=${sort}`;
+// S8-6：depth prepass 默认关闭，显式 1 开启做 A/B（defer 模式不作用）。
+const prepass = params.get('prepass') ?? '0';
+const mode = `${renderMode} · visibility=${visibility}&sort=${sort}&prepass=${prepass}`;
 window.s8TokyoReady = false;
 
 for (const link of document.querySelectorAll<HTMLAnchorElement>('#bar a')) {
@@ -109,6 +113,7 @@ const input: IV_Scene = {
     renderOrderOptimization: {
         visibility: visibility === '1',
         sorting: sort === '1',
+        depthPrepass: prepass === '1',
     },
 };
 
@@ -194,6 +199,7 @@ const statsEvent: userDefineEventCall = {
         window.s8TokyoStats = {
             renderMode,
             mode,
+            prepass: Number(prepass),
             drawcalls: snap.drawcalls,
             visibleInstances: snap.visibleInstances,
             culledInstances: snap.culledInstances,

@@ -1,10 +1,46 @@
-# S8-6 · depth prepass 深度预通道方案（方案稿，待拍板）
+# S8-6 · depth prepass 深度预通道方案（已执行 PASS 2026-12-18，负收益不默认开启）
 
 > **日期**：2026-12-18
-> **性质**：方案稿（未执行）。阶段沿革：2026-12-18 首次拍板新增为 S8-5；同日用户把 geometry 分析 §5 的 WGSL 可优化点整体规划为新 S8-5，本阶段顺延为 **S8-6**，全量收口顺延为 **S8-7**。上位 `S8-工作方案.md` §2 原把 depth prepass 列为"明确不做"（S3 §7.4 E 项）。本方案不重开 S8-4 已收口的决策门与 D1–D9。
+> **性质**：**用户已逐项拍板 D1–D6 全部 A**（2026-12-18），并选择"制定并执行 S8-6，出分析报告"；进入实施。阶段沿革：2026-12-18 首次拍板新增为 S8-5；同日用户把 geometry 分析 §5 的 WGSL 可优化点整体规划为新 S8-5，本阶段顺延为 **S8-6**，全量收口顺延为 **S8-7**。上位 `S8-工作方案.md` §2 原把 depth prepass 列为"明确不做"（S3 §7.4 E 项）。本方案不重开 S8-4 已收口的决策门与 D1–D9。
 > **触发依据**：`S8-性能收益分析.md` §3.1 与 `S8-geometry阶段VS-FS深度分析与WGSL优化评估.md` —— littleTokyo forward geometry 5.497ms 中约 **4.10ms 是 FS 的 PBR+IBL 重复计算**（14/15 双面色 + 无 depth prepass → overdraw 乘法，FS 主导而非 VS）；defer 用"几何只写 GBuffer + 全屏一次 PBR"把同类成本降到 1.982ms，证明"避免重复着色"有真实收益。S3 当时因"收益不确定"列为不做，现前提已被实测改写。
 > **目标**：在 forward / clusteredForward / MSAA 的几何 pass 之前，为相机增加一遍 **depth-only prepass**（只写深度、不算光照），让正式 geometry pass 的 Early-Z 在昂贵 FS 前丢弃被遮挡片元，降低 overdraw。
 > **纪律**：像素零漂移、既有 GPU 基线零改动；失败一律回退并归因，不用 `test:baseline` 掩盖；不改 lobe / bindgroup 契约、不改透明排序（S4）。
+
+---
+
+## 0. 通道关系澄清（2026-12-18 用户追问后补充）
+
+> 用户追问：depth prepass 是否会取代 / 跳过 `renderManager` 的 defer 通道？clusteredForward 是否也不执行 defer 通道？本节用源码事实一次性澄清，避免实施时误判 prepass 是否要碰 defer。
+
+### 0.1 三种 renderMode 的 defer 通道行为（源码事实）
+
+| `renderMode` | 实体几何命令进的队列 | 提交循环 `renderManager.ts:415-437` | defer 通道（`:437`）实质行为 |
+| --- | --- | --- | --- |
+| `forwardRender`（默认） | `RC[forward]`（`entityBundleMaterial.ts:736-737` `createForwardDC()` 非 CF 分支） | 几何走 `:422-426` forward 分支 | 调用 `renderComplexQuad(RC[defer],...)`，但 `RC[defer]` 无几何命令 → **空转** |
+| `clusteredForward` | `RC[clusteredForward]`（`:732-735` `createClusteredForwardDrawCommands()` 后 `return`，不建 forward 命令） | 几何走 `:415-420` CF 分支 | 同样调用，队列空 → **空转** |
+| `deferRender` | `RC[defer]`（延迟渲染专用 DC 生成器填充） | 几何走 forward/CF 分支后 | 同样调用，队列有全屏 lighting quad → **执行 defer 全屏 PBR pass** |
+
+**关键代码锚点**：
+- `entityManager.ts:51-74`（clustered 命令入队）与 `:77-99`（forward/sprite/MSAA 入队）——**没有任何路径把实体几何命令放进 `RC[defer]`**；defer 队列只在 deferRender 模式由专用 DC 生成。
+- `renderManager.ts:415-427` 的 if/else 只是**几何 pass 的两种形态**（CF 或 forward），不是"是否执行 defer"的分支。
+- `renderManager.ts:437` 的 defer 通道在 if/else **之外**，三模式都调用；是否产生实质绘制取决于 `RC[defer]` 是否为空（即在 DC 生成阶段由 `renderMode` 决定）。
+- `renderManager.ts:346` case defer 的 push 分流与 `:158-181` 的 defer 队列管理佐证 defer 是独立通道。
+
+### 0.2 depth prepass 与 defer 通道正交
+
+- **depth prepass 不是 renderMode 的替代**：它是几何 pass 之前的**额外前置 pass**，只写深度；`renderMode` 仍决定几何 pass 形态与 defer 队列内容。
+- **D5 不作用 defer 是正确的**：deferRender 模式下 `RC[defer]` 的几何 pass 本就只写 GBuffer、不算 PBR（`gltfPBR.fs.wgsl:721-725`），Early-Z 省不到昂贵 FS；给 defer 加 prepass 只会多一遍 VS（`skins.vs.wgsl:31-37` 每顶点 4 骨 mat4x4），**净负收益**。
+- **depth prepass + forward/clusteredForward 才是目标**：它让这两条路径在 overdraw 收益上追平 defer 的"每可见像素一次 PBR"，正是 `S3-LittlestTokyo-分簇与延迟渲染对照复核.md:136-137` 的预言——"若未来要让 clusteredForward 在无灯场景也优于 forward，需引入深度预 pass 以复用 deferred 的 overdraw 收益；这超出 S3 当前范围，应单独立项评估"。本阶段即该预言的落地。
+- **结论**：开启 depth prepass 后，defer 通道不会被跳过也不需要跳过——forward/clusteredForward 下它本就空转，deferRender 下它必须保留且 prepass 不作用。
+
+### 0.3 两条优化轴的关系（为什么 prepass 不取代 defer）
+
+`S3-LittlestTokyo-分簇与延迟渲染对照复核.md:23-36` 已确立两条独立优化轴：
+
+- **defer**（几何覆盖与着色解耦）：GBuffer 阶段不光照，PBR 收敛到一次全屏 lighting → 抑制 overdraw 重复着色，与灯数无关。
+- **clusteredForward**（灯剔除）：按簇灯表减少每片元遍历灯数，对 overdraw 无能为力。
+
+depth prepass 把 forward/clusteredForward 也带入"抑制 overdraw"阵营，但实现路径不同：defer 靠 GBuffer 解耦着色，prepass 靠提前深度 + Early-Z。二者成本结构不同（defer VS 一遍 + GBuffer MRT 带宽；prepass VS 两遍 + 无 GBuffer），是**互补而非互斥**。
 
 ---
 
@@ -18,7 +54,7 @@
 | 队列 / 提交链 | `renderManager.ts:265-294` push 分流（S8-3 已改）、`:425-505` `renderForwaredDC()` 提交（S8-3 已冻结） | prepass 须另建独立队列或复用 depth-only 别名，不能破坏已冻结的 `sortable`/聚合队列与 `pipelineSwitches` 计数 |
 | VS 变体 | gltfPBR 无独立 VS；skinned 用 `entity/skins/skins.vs.wgsl:16`（4 骨 mat4x4 累加 `:31-37`）；普通 mesh `entity/mesh/main.vs.wgsl:15` | prepass 会让几何 VS 跑两遍（`S3-扩展理解...md:161`），skinned 模型的 VS 成本必须计入权衡 |
 | FS 别名机制 | `src/we/core/SHR/include.ts:462-475` 已用 `#renderMode` 注册同 code 多别名；`gltfPBR.fs.wgsl:709-728` 编译期分支，`MsaaInfo` 模式已"无颜色输出"（`:726-727`） | 可新增 `depthPrepass` 编译期变体：复用 VS、FS 只写深度不采样；避免新建独立 shader 文件 |
-| alphaTest / discard | `gltfPBR.fs.wgsl:666-673` MASK/volume 的 discard；`S3...md:128` 明确 discard 削弱或破坏 Early-Z | prepass 阶段必须排除 MASK（否则过早写深度会把应被 discard 的像素挡住，造成像素漂移）；若 S8-5 的 alphaTest 早退已实施，需复核两者叠加（S8-5 D2） |
+| alphaTest / discard | `gltfPBR.fs.wgsl:666-673` MASK/volume 的 discard（S8-5 #1 早退已降级不实施，discard 仍在 `:671` 原位）；`S3...md:128` 明确 discard 削弱或破坏 Early-Z | prepass 阶段必须排除 MASK（否则过早写深度会把应被 discard 的像素挡住，造成像素漂移）；无 S8-5 早退叠加问题 |
 | 双面色 | 14/15 材质 `doubleSided:true` → `entityBundleMaterial.ts:163-165` `cullMode:'none'` | prepass 的 cullMode 必须与正式 pass 一致（含背面），否则深度与颜色不一致；若 S8-5 #3 改了 doubleSided，按改后状态执行 |
 | 门禁余量 | `renderManager.ts` 906 行（余 94）、`scene.ts` 999 行（余 1）、`entityBundleMaterial.ts` 999 行（余 1） | 新增逻辑优先外置模块；`scene.ts`/`entityBundleMaterial.ts` 只能 1:1 行替换，净增 0 行 |
 
@@ -39,9 +75,9 @@
 
 ---
 
-## 3. 设计要点（待拍板，S8-6 内部 D1–D6）
+## 3. 设计要点（S8-6 内部 D1–D6，**用户已逐项拍板全部 A**）
 
-> 本节编号为 S8-6 内部实施编号，与上位 D1–D9、S8-4 内部 D1–D8、S8-5 内部 D1–D6 均不同体系。
+> 本节编号为 S8-6 内部实施编号，与上位 D1–D9、S8-4 内部 D1–D8、S8-5 内部 D1–D6 均不同体系。**2026-12-18 用户逐项拍板 D1=A / D2=A / D3=A / D4=A / D5=A / D6=A**，下面所有"建议选项 A"即执行口径。
 
 | # | 决策项 | 建议选项 | 理由 / 执行含义 |
 | --- | --- | --- | --- |
@@ -49,7 +85,7 @@
 | D2 | 纳入对象 | **A**：仅 `sortable=true` 的 OPAQUE（复用 S8-3 判定，`getTransparentMode()===0`）；MASK / BLEND / sprite / UI 不进 prepass，仍在正式 pass 绘制 | discard 破坏 Early-Z（S3:128），必须排除；与 S8-3 sortable 同源避免二次判定 |
 | D3 | shader 变体 | **A**：复用 VS，FS 用 `#renderMode depthPrepass` 编译期变体（只写深度、无颜色/纹理采样），经 SHR 别名注册。**备选 B**：新建 `depthOnly.fs.wgsl` | A 与既有 `MsaaInfo` 无颜色输出范式一致（`:726-727`），改动最小 |
 | D4 | 深度装载 | **A**：prepass RPD 的 color attachment 为 null（或 load 不写），depth clear；正式 pass 深度 `depthLoadOp='load'`。**备选 B**：prepass 用独立深度纹理再 blit/copy | A 沿用 `renderManager.ts:884-893` 的 clear/load 切换；B 多一次全屏 copy 且 reversedZ 精度风险高 |
-| D5 | 作用通道 | **A**：forward / clusteredForward / MSAA；defer / shadow / transparent 不动 | 与 S8-3 D4 同口径；defer 已无 overdraw 重复着色，prepass 无收益 |
+| D5 | 作用通道 | **A**：forward / clusteredForward / MSAA；defer / shadow / transparent 不动 | 与 S8-3 D4 同口径；defer 已无 overdraw 重复着色，prepass 无收益；**三模式 defer 通道行为与正交关系见 §0** |
 | D6 | 开关与默认 | **A**：scene 级 `renderOrderOptimization.depthPrepass`，实施期**默认关闭**，A/B 显式开关；perf 达标后另拍默认开启。**备选 B**：无开关直接默认开 | A 与 S8-3 实施期做法一致（先关态验零漂移），风险可控；**不重开 D8=B**（那是可见性/排序的默认态） |
 
 **固定纪律（无需拍板）**：像素零漂移、GPU 基线零改动；`npm run ci` 全绿；不改 WGSL 除 depthPrepass 变体、不改 lobe/bindgroup；不新增 e2e / 基线；`scene.ts` 与 `entityBundleMaterial.ts` 净增 0 行。
@@ -104,7 +140,7 @@
 | reversedZ 比较方向错 | 全屏深度错乱 / 黑屏 | 严格复用 `scene.ts:405-430` 状态；e2e 零漂移门禁兜底 |
 | 多相机 loadOp 串扰 | 第二相机深度被第一相机污染 | 沿用 `renderManager.ts:884-893` 逐相机 clear/load；browser 测试覆盖 |
 | `scene.ts` / `entityBundleMaterial.ts` 越 1000 行 | quality 门禁失败 | 1:1 行替换 + 外置模块；不放宽基线 |
-| 与 S8-5 改动叠加 | alphaTest 早退 / doubleSided 变更后 prepass 行为变化 | 进入本阶段前确认 S8-5 链路冻结；D2 的 MASK 排除与 S8-5 D2 早退联合复核 |
+| 与 S8-5 改动叠加 | S8-5 实际实施的 defer 采样裁剪（#2）与 prepass 叠加（#1 alphaTest 早退、#3 doubleSided 均未实施，不产生叠加） | 进入本阶段前确认 S8-5 链路冻结；D2 的 MASK 排除仍按 `gltfPBR.fs.wgsl:671` 原位 discard 复核（S8-5 #1 已降级不实施） |
 
 ---
 
@@ -114,3 +150,8 @@
 | --- | --- |
 | 2026-12-18 | 用户拍板新增 depth prepass（当时编号 S8-5），原全量收口顺延 S8-6；制定方案稿：核对 renderPassName 旧 depth 淘汰、depthLoadOp clear/load 范式、VS 两遍与 MASK/discard/Early-Z 风险、两处 999 行门禁；给出内部 D1–D6 与 a/b/c/d 实施，待逐项拍板 |
 | 2026-12-18 | 用户把 geometry 分析 §5 WGSL 优化点整体规划为新 S8-5，本阶段顺延为 **S8-6**、全量收口顺延 **S8-7**；本方案整体改编号（含 a/b/c/d 子步、对照文档名、风险表），新增与 S8-5 叠加风险条目 |
+| 2026-12-18 | **补充 §0 通道关系澄清**（用户追问 depth prepass 是否取代/跳过 defer、clusteredForward 是否不执行 defer）：核实三模式 defer 队列行为（`entityBundleMaterial.ts:732-737` / `entityManager.ts:51-99` / `renderManager.ts:415-437`），明确 prepass 与 defer 正交、D5 不作用 defer 正确、S3 §6.4 预言落地；同步修正 S8-5 叠加风险条目（#1 早退未实施） |
+| 2026-12-18 | **决策门逐项拍板**：D1=A 新增 depthPrepass pass / D2=A 仅 sortable OPAQUE / D3=A 编译期变体复用 VS / D4=A 同 RPD clear→load / D5=A 仅 forward/CF/MSAA（defer 不动）/ D6=A 开关默认关；用户选择"制定并执行 S8-6，出分析报告" |
+| 2026-12-18 | **S8-6 执行 PASS**：实施 prepass 全链路（pass 名/开关/depth-only pipeline 派生/提交循环/loadOp 复用/prepass phase/示例 A/B 开关）；完整 CI 全绿（browser 148 / e2e 124）、基线零改动；A/B 采样 5 轮 × 6 窗口，实测 forward **负收益**（GPU +2.5% / CPU +8.9% / drawcall 近翻倍，Early-Z 仅省 0.04ms）、defer 不作用；决策门建议**不默认开启**（保持 D6=A 默认关），出 `S8-6-分析报告.md` |
+| 2026-12-18 | 用户要求换 glTF 场景验证：新增 `examples/performance/sponza/`（高深度遮挡中庭），三视角复测**一致负收益**（GPU +0.6~1.2% / CPU +12~17% / drawcall 106→197）；归因已有近→远排序 + 硬件 early-Z 使 prepass 冗余；报告 §3.2 补充，数据落 `s8-6-prepass-data/`，刷新示例索引 |
+| 2026-12-18 | 用户要求 littleTokyo 取消天空盒测性能：实测约 0.17ms（GPU 3%）固定全屏成本；用户判定天空盒不是主要问题，示例恢复始终开启、不列优化方向；报告 §3.4 作为排除项记录 |

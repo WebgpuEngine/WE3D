@@ -14,12 +14,14 @@ export interface I_SceneBaseUnit {
     /**当前长度到公里的转换因子，默认：1/1000;用途：大气层*/
     scaleFactorToKm?: number;
 }
-/** S8 渲染竖向优化开关；两项均默认开启，sorting 由 S8-3 使用。 */
+/** S8 渲染竖向优化开关；visibility/sorting 默认开启，depthPrepass 由 S8-6 接入默认关闭。 */
 export interface I_RenderOrderOptimization {
     /** BVH 可见性裁剪；默认 true。 */
     visibility?: boolean;
     /** 不透明距离排序；默认 true，S8-3 接入。 */
     sorting?: boolean;
+    /** depth-only 预通道（S8-6）；默认 false，实施期关态验零漂移，perf 达标后另拍默认开启。 */
+    depthPrepass?: boolean;
 }
 
 /**

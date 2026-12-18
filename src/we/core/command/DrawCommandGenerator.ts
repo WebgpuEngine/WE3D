@@ -114,12 +114,16 @@ export class DrawCommandGenerator {
         const { vertex, fragment, vertexName, fragmentName, variantKey, reflectionSignature } =
             this.initShaderModule(values, DC_vertexNames, DC_localtions, DC_verticesBufferLayout);
 
-        //4、pipeline 部分
+        //4、pipeline 部分（S8-6：同时派生 depth-only pipeline）
+        let depthOnlyPipeline: GPURenderPipeline | undefined;
         const pipeline = this.initPipeLine(
             values,
             { vs: vertex, name: vertexName, variantKey, reflectionSignature },
             { fs: fragment, name: fragmentName },
             DC_bindGroupLayouts,
+            (p) => {
+                depthOnlyPipeline = p;
+            },
         );
 
         //5、传参，生产DC
@@ -157,8 +161,9 @@ export class DrawCommandGenerator {
             commandOption.baseInfo!.traget = {
                 type: values.system.type,
             };
-            //6 创建DC
+            //6 创建DC（S8-6：挂 depth-only pipeline 供 prepass 复用）
             const drawCommand = new DrawCommand(commandOption);
+            if (depthOnlyPipeline) drawCommand.depthOnlyPipeline = depthOnlyPipeline;
             return drawCommand;
         } else {
             //4、GPURenderPassDescriptor
@@ -171,8 +176,9 @@ export class DrawCommandGenerator {
                 return this.scene.getRenderPassDescriptorForNDC();
             };
             commandOption.drawInfo.renderPassDescriptor = renderPassDescriptor;
-            //6 创建DC
+            //6 创建DC（S8-6：挂 depth-only pipeline 供 prepass 复用）
             const drawCommand = new BaseDrawCommand(commandOption);
+            if (depthOnlyPipeline) drawCommand.depthOnlyPipeline = depthOnlyPipeline;
             return drawCommand;
         }
     }
@@ -664,6 +670,7 @@ export class DrawCommandGenerator {
         },
         fragment: { fs: GPUFragmentState | undefined; name: string },
         DC_bindGroupLayouts: GPUBindGroupLayout[],
+        onDepthOnlyPipeline?: (pipeline: GPURenderPipeline) => void,
     ): GPURenderPipeline {
         //1、组装 descriptor 的可序列化状态（layout 依赖 GPUPipelineLayout，延迟到未命中时创建）
         const fragmentState = fragment.fs;
@@ -791,6 +798,36 @@ export class DrawCommandGenerator {
             { variantKey: vertex.variantKey, reflectionSignature: vertex.reflectionSignature },
         );
         releaseTickets?.push(acquireResult.ticket);
-        return acquireResult.value as GPURenderPipeline;
+        const pipeline = acquireResult.value as GPURenderPipeline;
+
+        // S8-6：派生 depth-only pipeline（同 VS/layout/primitive/depthStencil，去掉 fragment），
+        // 供 depth prepass 复用；仅对有 depthStencil 的不透明几何管线生成，缓存键复用主 key + 后缀。
+        if (onDepthOnlyPipeline && depthStencilState) {
+            const depthKey = `${nameOfCacheFlag}|depthOnly`;
+            const acquireDepth = this.scene.resourcesGPU.derived.pipelines.acquire(
+                depthKey,
+                () => {
+                    const pipelineLayoutDescriptor: GPUPipelineLayoutDescriptor = {
+                        label: `${values.label}:depthOnly`,
+                        bindGroupLayouts: DC_bindGroupLayouts,
+                    };
+                    const pipelineLayout =
+                        this.device.createPipelineLayout(pipelineLayoutDescriptor);
+                    const descriptor: GPURenderPipelineDescriptor = {
+                        label: `${values.label}:depthOnly`,
+                        vertex: vertex.vs,
+                        layout: pipelineLayout,
+                    };
+                    if (primitiveState) descriptor.primitive = primitiveState;
+                    if (multisampleState) descriptor.multisample = multisampleState;
+                    descriptor.depthStencil = depthStencilState;
+                    return this.device.createRenderPipeline(descriptor);
+                },
+                { variantKey: vertex.variantKey, reflectionSignature: vertex.reflectionSignature },
+            );
+            releaseTickets?.push(acquireDepth.ticket);
+            onDepthOnlyPipeline(acquireDepth.value as GPURenderPipeline);
+        }
+        return pipeline;
     }
 }

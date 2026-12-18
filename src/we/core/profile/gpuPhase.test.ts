@@ -3,6 +3,7 @@ import { E_GpuPhase, gpuPhaseOfPass, aggregateGpuPhaseAvg } from './perfHarness'
 
 describe('S8-4-a GPU 阶段归组', () => {
     it('pass 名映射到 5 个阶段，未知名归 presentation', () => {
+        expect(gpuPhaseOfPass('depthPrepass')).toBe(E_GpuPhase.prepass);
         expect(gpuPhaseOfPass('forward')).toBe(E_GpuPhase.geometry);
         expect(gpuPhaseOfPass('clusteredForward')).toBe(E_GpuPhase.geometry);
         expect(gpuPhaseOfPass('MSAA')).toBe(E_GpuPhase.geometry);

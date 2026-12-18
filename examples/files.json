@@ -473,6 +473,9 @@
     "performance/render-order/renderOrder",
     "performance/render-order/viewport"
   ],
+  "性能测试 / sponza": [
+    "performance/sponza/sponza"
+  ],
   "clusteredForward": [
     "clusteredForward/LittlestTokyo_glb",
     "clusteredForward/benchmark",

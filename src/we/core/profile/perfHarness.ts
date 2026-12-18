@@ -19,6 +19,8 @@ import { gpuBufferStats, I_GpuBufferStats } from './gpuBufferStats';
 
 /** S8-4-a：GPU pass 归组阶段。 */
 export enum E_GpuPhase {
+    /** S8-6：depth-only 预通道，独立归组便于 prepass 开/关 A/B 对照。 */
+    prepass = 'prepass',
     geometry = 'geometry',
     lighting = 'lighting',
     transparent = 'transparent',
@@ -57,6 +59,7 @@ export function aggregateGpuPhaseAvg(
 
 /** S8-4-a：pass 名 → 阶段映射；未知名归 presentation。 */
 export function gpuPhaseOfPass(name: string): E_GpuPhase {
+    if (name === 'depthPrepass') return E_GpuPhase.prepass;
     if (
         name === 'forward' ||
         name === 'clusteredForward' ||

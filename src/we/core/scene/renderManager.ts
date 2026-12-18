@@ -135,6 +135,8 @@ export class RenderManager {
     private readonly camerasWithColor = new Set<string>();
     private readonly camerasWithDepth = new Set<string>();
     private readonly camerasWithDeferColor = new Set<string>();
+    /** S8-6：本帧已做过 depth prepass 的相机；正式 pass 据此把 depthLoadOp 改 load。 */
+    private readonly prepassCameras = new Set<string>();
 
     constructor(scene: Scene) {
         this.scene = scene;
@@ -206,6 +208,7 @@ export class RenderManager {
         this.camerasWithColor.clear();
         this.camerasWithDepth.clear();
         this.camerasWithDeferColor.clear();
+        this.prepassCameras.clear();
         this.scene.cameraManager?.GBufferManager.clearTransmissionBackdropReadiness();
         this.RC[E_renderPassName.compute] = [];
         this.RC[E_renderPassName.texture] = [];
@@ -411,6 +414,9 @@ export class RenderManager {
             //透明shadowmap
             // this.renderTimelineDC(this.RC[E_renderPassName.shadowmapTransparent]);
 
+            // S8-6：depth-only 预通道（默认关闭；开启时先写深度，正式 pass 以 load 复用）
+            this.renderDepthPrepass();
+
             //不透明enity
             if (this.scene.renderMode === 'clusteredForward') {
                 this.renderForwaredDC(
@@ -472,6 +478,71 @@ export class RenderManager {
             // await this.doCommand(this.RC[E_renderPassName.ui]);
             this.scene.perfHarness?.resolve(this.commandEncoder);
             this.device.queue.submit([this.commandEncoder.finish()]);
+        }
+    }
+
+    /**
+     * S8-6：depth-only 预通道。在几何 pass 之前为每个相机写一遍深度，
+     * 正式 pass 以 depthLoadOp='load' 复用，靠 Early-Z 跳过被遮挡片元的昂贵 FS。
+     * 仅 sortable OPAQUE（sortedOpaque 中 sortable=true）参与；defer/shadow/transparent 不作用。
+     */
+    renderDepthPrepass(): void {
+        const opt = this.scene.inputValue?.renderOrderOptimization;
+        if (opt?.depthPrepass !== true) return;
+        const mode = this.scene.renderMode;
+        if (mode !== 'forwardRender' && mode !== 'clusteredForward') return;
+        const passName =
+            mode === 'clusteredForward'
+                ? E_renderPassName.clusteredForward
+                : E_renderPassName.forward;
+        const sortedMap = this.sortedOpaque[passName];
+        if (!sortedMap) return;
+        for (const uuid in sortedMap) {
+            const groups = sortedMap[uuid];
+            if (!groups || groups.size === 0) continue;
+            const anySortable = [...groups.values()].some((list) =>
+                list.some((item) => item.sortable),
+            );
+            if (!anySortable) continue;
+            const baseRPD = this.scene.getRenderPassDescriptor(uuid, E_renderForDC.camera);
+            if (!baseRPD.depthStencilAttachment) continue;
+            // prepass 只写深度：colorAttachments 为空，depth clear。
+            const prepassRPD: GPURenderPassDescriptor = {
+                ...baseRPD,
+                colorAttachments: [],
+                depthStencilAttachment: {
+                    ...baseRPD.depthStencilAttachment,
+                    depthLoadOp: 'clear',
+                    depthStoreOp: 'store',
+                },
+            };
+            const stamped =
+                this.scene.perfHarness?.stampRenderPass(
+                    prepassRPD,
+                    E_renderPassName.depthPrepass,
+                ) ?? prepassRPD;
+            const passEncoder = this.commandEncoder.beginRenderPass(stamped);
+            for (const [, commandList] of groups) {
+                // 用 depth-only pipeline 替换原 pipeline（保留 VS/layout/primitive/depthStencil，无 fragment）。
+                let currentPipeline: GPURenderPipeline | undefined;
+                for (const item of commandList) {
+                    if (!item.sortable) continue;
+                    const depthPipeline = item.command.depthOnlyPipeline;
+                    if (!depthPipeline) continue;
+                    if (currentPipeline !== depthPipeline) {
+                        passEncoder.setPipeline(depthPipeline);
+                        currentPipeline = depthPipeline;
+                    }
+                    item.command.doDraw({
+                        passEncoder,
+                        renderPassName: E_renderPassName.depthPrepass,
+                        mergeID: uuid,
+                        drawModeData: item.drawData,
+                    });
+                }
+            }
+            passEncoder.end();
+            this.prepassCameras.add(uuid);
         }
     }
 
@@ -543,6 +614,16 @@ export class RenderManager {
                 } else rpd = this.scene.getRenderPassDescriptor(mergeID, E_renderForDC.camera);
             }
             if (!clusteredForward) this.autoChangeRPDloadOP(rpd, mergeID + '_' + renderPassName);
+            // S8-6：prepass 已写深度的相机，正式 pass 的 depth 改为 load 复用（color 仍按 autoChangeRPDloadOP 结果 clear/load）。
+            if (
+                this.prepassCameras.has(mergeID) &&
+                (renderPassName === E_renderPassName.forward ||
+                    renderPassName === E_renderPassName.clusteredForward ||
+                    renderPassName === E_renderPassName.MSAA) &&
+                rpd.depthStencilAttachment
+            ) {
+                rpd.depthStencilAttachment.depthLoadOp = 'load';
+            }
             // console.warn(`${renderPassName}: ${mergeID},loadOp: ${rpd.colorAttachments[0]!.loadOp},${rpd.depthStencilAttachment!.depthLoadOp}`);
             // debugger;
 
