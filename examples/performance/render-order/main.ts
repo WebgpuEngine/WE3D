@@ -29,6 +29,8 @@ declare global {
             drawcalls: number;
             visibleInstances: number;
             culledInstances: number;
+            sortedCommands: number;
+            pipelineSwitches: number;
             frustumOutsideEstimate: number;
         };
     }
@@ -45,6 +47,7 @@ const params = new URLSearchParams(location.search);
 const rawMode = params.get('mode');
 const mode = rawMode === 'sparse' || rawMode === 'culling' ? rawMode : 'overlap';
 const visibility = params.get('visibility') ?? '1';
+// S8-3 收口后默认开启（与 V_sortingDefault 同步）；显式 sort=0 可关闭做 A/B 对照。
 const sort = params.get('sort') ?? '1';
 window.s8Params = { mode, visibility, sort };
 window.s8Ready = false;
@@ -101,7 +104,7 @@ const perfConfig: IV_Scene = {
     },
     renderOrderOptimization: {
         visibility: visibility === '1',
-        sorting: false,
+        sorting: sort === '1',
     },
 };
 
@@ -273,6 +276,20 @@ const countDCAndInstances = (scope: Scene): { dc: number; inst: number } => {
             }
         }
     }
+    // S8-3：排序开启时命令在 sortedOpaque（按 pipeline 聚合）中，RC Map 为空。
+    const sorted = scope.renderManager.sortedOpaque;
+    for (const pass of ['forward', 'clusteredForward', 'MSAA'] as const) {
+        for (const queue of Object.values(sorted[pass])) {
+            for (const list of queue.values()) {
+                dc += list.length;
+                for (const item of list) {
+                    for (const d of item.drawData) {
+                        inst += (d as { instanceCount?: number }).instanceCount ?? 1;
+                    }
+                }
+            }
+        }
+    }
     return { dc, inst };
 };
 
@@ -293,6 +310,8 @@ const statsEvent: userDefineEventCall = {
             drawcalls: snap.drawcalls,
             visibleInstances: snap.visibleInstances,
             culledInstances: snap.culledInstances,
+            sortedCommands: snap.sortedCommands,
+            pipelineSwitches: snap.pipelineSwitches,
             frustumOutsideEstimate,
         };
         const s = window.s8SceneStats;
@@ -303,6 +322,7 @@ const statsEvent: userDefineEventCall = {
                 `entity=${s.entityCount} node=${s.nodeCount} dc=${s.dcCount} ` +
                 `instances=${s.submittedInstances} drawcalls=${s.drawcalls}\n` +
                 `visible=${s.visibleInstances} culled=${s.culledInstances} ` +
+                `sorted=${s.sortedCommands} pipelineSwitches=${s.pipelineSwitches} ` +
                 `frustumOutside≈${s.frustumOutsideEstimate}`;
         }
         const overheadEl = document.getElementById('statsOverhead');

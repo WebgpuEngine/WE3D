@@ -67,45 +67,52 @@ describe('S0-A2 FrameStats（CPU/DC 统计）', () => {
         expect(r.average.cpuFrameMS).toBe(4);
     });
 
-    it('S8 三个计数字段默认 0，inc* 累加且负数被夹紧', () => {
+    it('S8 计数字段默认 0，inc* 累加且负数被夹紧', () => {
         stats.beginFrame(1);
         const defaultSnap = stats.snapshot();
         expect(defaultSnap.visibleInstances).toBe(0);
         expect(defaultSnap.culledInstances).toBe(0);
         expect(defaultSnap.sortedCommands).toBe(0);
+        expect(defaultSnap.pipelineSwitches).toBe(0);
 
         stats.incVisible(3);
         stats.incCulled();
         stats.incCulled(2);
         stats.incSorted(5);
+        stats.incPipelineSwitch(4);
         stats.incVisible(-1);
         stats.incCulled(-3);
         stats.incSorted(-2);
+        stats.incPipelineSwitch(-1);
         stats.endFrame(1);
 
         const snap = stats.snapshot();
         expect(snap.visibleInstances).toBe(3);
         expect(snap.culledInstances).toBe(3);
         expect(snap.sortedCommands).toBe(5);
+        expect(snap.pipelineSwitches).toBe(4);
     });
 
-    it('S8 三个计数字段进入 report.average 且 beginFrame 重置', () => {
+    it('S8 计数字段进入 report.average 且 beginFrame 重置', () => {
         for (let f = 1; f <= 2; f++) {
             stats.beginFrame(f);
             stats.incVisible(f * 2);
             stats.incCulled(f);
             stats.incSorted(f * 3);
+            stats.incPipelineSwitch(f * 2);
             stats.endFrame(f);
         }
         const r = stats.report(2);
         expect(r.average.visibleInstances).toBe(3);
         expect(r.average.culledInstances).toBe(1.5);
         expect(r.average.sortedCommands).toBe(4.5);
+        expect(r.average.pipelineSwitches).toBe(3);
 
         stats.beginFrame(3);
         expect(stats.snapshot().visibleInstances).toBe(0);
         expect(stats.snapshot().culledInstances).toBe(0);
         expect(stats.snapshot().sortedCommands).toBe(0);
+        expect(stats.snapshot().pipelineSwitches).toBe(0);
     });
 
     it('reset 清空历史与当前帧', () => {

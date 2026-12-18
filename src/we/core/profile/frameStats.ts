@@ -30,6 +30,8 @@ export interface I_FrameStatsSnapshot {
     culledInstances: number;
     /** 本帧参与距离排序的 command 数（S8：S8-3 接入前恒 0） */
     sortedCommands: number;
+    /** 本帧 setPipeline 调用次数（S8-3：验证 pipeline 聚合未被打散） */
+    pipelineSwitches: number;
 }
 
 export interface I_FrameStatsReport {
@@ -52,6 +54,7 @@ const emptySnapshot = (): I_FrameStatsSnapshot => ({
     visibleInstances: 0,
     culledInstances: 0,
     sortedCommands: 0,
+    pipelineSwitches: 0,
 });
 
 const MAX_HISTORY = 120;
@@ -116,6 +119,11 @@ export class FrameStats {
         this.current.sortedCommands += Math.max(0, count);
     }
 
+    /** S8-3：setPipeline 调用计数（聚合路径与排序路径都计，用于验证切换次数 O(P)）。 */
+    incPipelineSwitch(count: number = 1): void {
+        this.current.pipelineSwitches += Math.max(0, count);
+    }
+
     snapshot(): I_FrameStatsSnapshot {
         return { ...this.current };
     }
@@ -137,6 +145,7 @@ export class FrameStats {
             acc.visibleInstances += s.visibleInstances;
             acc.culledInstances += s.culledInstances;
             acc.sortedCommands += s.sortedCommands;
+            acc.pipelineSwitches += s.pipelineSwitches;
         }
         const n = samples.length || 1;
         const average: I_FrameStatsSnapshot = {
@@ -152,6 +161,7 @@ export class FrameStats {
             visibleInstances: acc.visibleInstances / n,
             culledInstances: acc.culledInstances / n,
             sortedCommands: acc.sortedCommands / n,
+            pipelineSwitches: acc.pipelineSwitches / n,
         };
         return { latest, sampleCount: samples.length, average };
     }

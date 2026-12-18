@@ -404,6 +404,18 @@ export type { pickupTargetOfIDs } from './core/pickup/base';
 export { eventOfScene } from './core/scene/base';
 export type { IJ_Scene } from './core/scene/base';
 export { E_renderPassName } from './core/scene/renderManager';
+export type {
+    I_opaqueDrawCommand,
+    I_renderDrawOfOpaqueLine,
+    I_renderDrawOfOpaquePass,
+} from './core/scene/renderManagerTypes';
+export {
+    isSortableOpaqueEntity,
+    computeVisibleNearestDistance,
+    compareOpaqueDrawCommands,
+    compareOpaquePipelineGroups,
+} from './core/scene/renderOrder';
+export type { T_OpaquePipelineGroup } from './core/scene/renderOrder';
 export { RootManager } from './core/scene/rootManager';
 export { Texture3D } from './core/texture/texture3D';
 export { GltfDataAtTransform } from './model/gltf/gltfTransformLoaders';

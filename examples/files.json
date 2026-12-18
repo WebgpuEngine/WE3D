@@ -463,6 +463,9 @@
     "performance/GPU/GPUBuffer_lotsof_small",
     "performance/GPU/GPUBuffer_lotsof_small_uniform"
   ],
+  "性能测试 / littleTokyo": [
+    "performance/littleTokyo/littleTokyo"
+  ],
   "性能测试 / perf-harness": [
     "performance/perf-harness/perfHarness"
   ],

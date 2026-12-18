@@ -58,6 +58,27 @@
             * visibility 已在 S8-2 接入，sort 将在 S8-3 接入。
         </li>
         <li>
+            <b>littleTokyo · forwardRender（S8-3 · BVH + 距离排序四档对照，人工示例）</b>
+            <ul>
+                <li><a href="./littleTokyo/littleTokyo.html?renderMode=forwardRender&visibility=0&sort=0">A 双关（基线）</a></li>
+                <li><a href="./littleTokyo/littleTokyo.html?renderMode=forwardRender&visibility=1&sort=0">B 只 BVH</a></li>
+                <li><a href="./littleTokyo/littleTokyo.html?renderMode=forwardRender&visibility=0&sort=1">C 只排序</a></li>
+                <li><a href="./littleTokyo/littleTokyo.html?renderMode=forwardRender&visibility=1&sort=1">D BVH+距离双开</a></li>
+            </ul>
+        </li>
+        <li>
+            <b>littleTokyo · deferRender（S8-3 · BVH + 距离排序四档对照，单独列出）</b>
+            <ul>
+                <li><a href="./littleTokyo/littleTokyo.html?renderMode=deferRender&visibility=0&sort=0">A 双关（基线）</a></li>
+                <li><a href="./littleTokyo/littleTokyo.html?renderMode=deferRender&visibility=1&sort=0">B 只 BVH</a></li>
+                <li><a href="./littleTokyo/littleTokyo.html?renderMode=deferRender&visibility=0&sort=1">C 只排序</a></li>
+                <li><a href="./littleTokyo/littleTokyo.html?renderMode=deferRender&visibility=1&sort=1">D BVH+距离双开</a></li>
+            </ul>
+            * 两种模式同一真实 skinned 模型（LittlestTokyo.gltf）、同一 IBL + skybox 场景，仅 renderMode 不同；<br>
+            * HUD 显示 drawcall / GPU / visible / culled / sorted / pipelineSwitches；无参数默认 forwardRender + D 双开；<br>
+            * defer 模式的不透明几何仍走 forward pass 写 GBuffer，距离排序同样生效；不纳入 e2e / GPU 基线。
+        </li>
+        <li>
             <b>双 viewport 三维剔除演示（单 canvas / 左 WASD / 右固定俯视）</b>
             <ul>
                 <li><a href="./render-order/viewport.html">viewport · 默认开启 BVH 剔除</a></li>

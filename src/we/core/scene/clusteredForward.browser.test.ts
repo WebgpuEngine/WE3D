@@ -46,6 +46,9 @@ async function withScene(input: Omit<IV_Scene, 'canvas'>, verify: (scene: Scene)
                 renderMode: 'clusteredForward',
                 backgroudColor: [0, 0, 0, 1],
                 toneMapping: E_ToneMappingType.linear,
+                // S8-3：本文件白盒断言直接检查 RC[clusteredForward] 队列内容与 pipeline 隔离；
+                // 排序开启时命令迁入 sortedOpaque，故显式关闭以维持原测试语义（排序本身由 e2e 验证）。
+                renderOrderOptimization: { sorting: false },
                 ...input,
             },
         });

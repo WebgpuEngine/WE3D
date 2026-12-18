@@ -5,6 +5,7 @@ import { NodeObject } from '../organization/nodeObject';
 import { pickupTargetOfIDs } from '../pickup/base';
 import { Clock } from '../scene/clock';
 import { RenderManager, E_renderPassName } from '../scene/renderManager';
+import { computeVisibleNearestDistance, isSortableOpaqueEntity } from '../scene/renderOrder';
 import { Scene } from '../scene/scene';
 import { BaseEntity } from './baseEntity';
 import { Mesh } from './mesh/mesh';
@@ -62,6 +63,12 @@ export class EntityManager extends ECSManager<BaseEntity> {
                             uuid: camera.UUID,
                             pipeline: command.pipeline,
                             drawData,
+                            distance: computeVisibleNearestDistance(
+                                entity,
+                                camera,
+                                this.instances.get(entity)!,
+                            ),
+                            sortable: isSortableOpaqueEntity(entity),
                         });
                     }
                 }
@@ -99,6 +106,12 @@ export class EntityManager extends ECSManager<BaseEntity> {
                                             uuid: perCamera.UUID,
                                             pipeline: perDC.pipeline,
                                             drawData: instanaceArray,
+                                            distance: computeVisibleNearestDistance(
+                                                entity,
+                                                perCamera,
+                                                this.instances.get(entity)!,
+                                            ),
+                                            sortable: isSortableOpaqueEntity(entity),
                                         });
                                     } else {
                                         //如果是线框
@@ -115,6 +128,12 @@ export class EntityManager extends ECSManager<BaseEntity> {
                                                 uuid: perCamera.UUID,
                                                 pipeline: perDC.pipeline,
                                                 drawData: wireFrameInstanceAarray,
+                                                distance: computeVisibleNearestDistance(
+                                                    entity,
+                                                    perCamera,
+                                                    this.instances.get(entity)!,
+                                                ),
+                                                sortable: isSortableOpaqueEntity(entity),
                                             });
                                         else throw new Error('线框的DrawModeArray为空');
                                     }
