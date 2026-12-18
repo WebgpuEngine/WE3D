@@ -45,6 +45,12 @@ interface I_TokyoStats {
     sortedCommands: number;
     pipelineSwitches: number;
     gpuTotalMS: number;
+    /** S8-4-b：CPU 各阶段平均耗时（ms）。 */
+    cpuPhases: { name: string; ms: number }[];
+    /** S8-4-b：GPU 各阶段平均耗时（ms）与占比。 */
+    gpuPhases: { phase: string; avgMS: number; ratio: number }[];
+    /** S8-4-b：canvas copy 墙钟残差估算（非 timestamp）。 */
+    copyResidualMS?: number;
 }
 
 declare global {
@@ -90,7 +96,16 @@ const input: IV_Scene = {
     renderMode,
     toneMapping: E_ToneMappingType.linear,
     useDevicePixelRatio: false,
-    perf: { enabled: true, gpu: true, maxPass: 64, sampleFrames: 60, output: 'none' },
+    perf: {
+        enabled: true,
+        gpu: true,
+        maxPass: 64,
+        sampleFrames: 60,
+        output: 'none',
+        exposeGlobal: true,
+        copyProbe: true,
+        copyProbeInterval: 60,
+    },
     renderOrderOptimization: {
         visibility: visibility === '1',
         sorting: sort === '1',
@@ -164,7 +179,18 @@ const statsEvent: userDefineEventCall = {
     event: eventOfScene.onAfterRender,
     call: (scope: Scene) => {
         const snap = frameStats.snapshot();
-        const gpuTotalMS = scope.perfHarness?.report().render.gpu.totalAvgMS ?? 0;
+        const perfReport = scope.perfHarness?.report();
+        const gpuReport = perfReport?.render.gpu;
+        const gpuTotalMS = gpuReport?.totalAvgMS ?? 0;
+        const cpuPhases = [...(perfReport?.render.cpu.phases.average ?? [])]
+            .sort((a, b) => b.ms - a.ms)
+            .slice(0, 3)
+            .map((p) => ({ name: p.name, ms: p.ms }));
+        const gpuPhases = (gpuReport?.phaseAvg ?? []).map((p) => ({
+            phase: p.phase,
+            avgMS: p.avgMS,
+            ratio: p.ratio,
+        }));
         window.s8TokyoStats = {
             renderMode,
             mode,
@@ -174,13 +200,23 @@ const statsEvent: userDefineEventCall = {
             sortedCommands: snap.sortedCommands,
             pipelineSwitches: snap.pipelineSwitches,
             gpuTotalMS,
+            cpuPhases,
+            gpuPhases,
+            copyResidualMS: gpuReport?.copyResidualMS,
         };
         const s = window.s8TokyoStats;
+        const cpuTop = s.cpuPhases.map((p) => `${p.name} ${p.ms.toFixed(2)}`).join(' | ');
+        const gpuLine = s.gpuPhases
+            .map((p) => `${p.phase} ${p.avgMS.toFixed(2)}ms(${(p.ratio * 100).toFixed(0)}%)`)
+            .join(' | ');
         hud.value =
             `LittlestTokyo · ${mode}\n` +
             `drawcalls ${s.drawcalls} · GPU ${s.gpuTotalMS.toFixed(2)}ms\n` +
             `visible ${s.visibleInstances} · culled ${s.culledInstances}\n` +
-            `sorted ${s.sortedCommands} · pipelineSwitches ${s.pipelineSwitches}`;
+            `sorted ${s.sortedCommands} · pipelineSwitches ${s.pipelineSwitches}\n` +
+            `CPU top3: ${cpuTop || 'n/a'}\n` +
+            `GPU phase: ${gpuLine || 'n/a'}\n` +
+            `copyResidual(估): ${s.copyResidualMS?.toFixed(2) ?? 'n/a'}ms`;
     },
 };
 await scene.addUserDefineEvent(statsEvent);

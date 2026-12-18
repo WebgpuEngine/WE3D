@@ -31,7 +31,7 @@ import { SkinsManager } from '../animation/skinsManager';
 import { RootManager } from './rootManager';
 import { TextureManager } from '../texture/textureManager';
 import { DrawCommandGenerator } from '../command/DrawCommandGenerator';
-import { frameStats } from '../profile/frameStats';
+import { frameStats, phaseStats, E_FramePhase as E_Phase } from '../profile/frameStats';
 import { gpuBufferStats } from '../profile/gpuBufferStats';
 import { PerfHarness } from '../profile/perfHarness';
 import { MemoryBlockManager } from '../bufferBlock/MBM';
@@ -866,18 +866,18 @@ export class Scene {
                 frameStats.beginFrame(this.clock.frame);
                 gpuBufferStats.beginFrame(this.perfHarness ? this.resourcesGPU.stats() : undefined);
                 this.perfHarness?.beginFrame();
-                this.clock.update();
-                await this.onBeforeUpdate();
-                await this.pickup(); //pickup 在当前帧的update开始之前
-                await this.update();
-                await this.onAfterUpdate();
-                await this.onBeforeRender();
-                this.render();
-                await this.onAfterRender();
+                phaseStats.wrap(E_Phase.clock, () => this.clock.update());
+                await phaseStats.wrapA(E_Phase.beforeUpdate, () => this.onBeforeUpdate());
+                await phaseStats.wrapA(E_Phase.pickup, () => this.pickup()); //pickup 在当前帧的update开始之前
+                await phaseStats.wrapA(E_Phase.update, () => this.update());
+                await phaseStats.wrapA(E_Phase.afterUpdate, () => this.onAfterUpdate());
+                await phaseStats.wrapA(E_Phase.beforeRender, () => this.onBeforeRender());
+                phaseStats.wrap(E_Phase.render, () => this.render());
+                await phaseStats.wrapA(E_Phase.afterRender, () => this.onAfterRender());
                 // await this.renderToneMappingAndMSAA();//test
-                await this.showGBuffersVisualize();
-                await this.renderToSurface();
-                await this.cleanUp();
+                await phaseStats.wrapA(E_Phase.gbufferVis, () => this.showGBuffersVisualize());
+                await phaseStats.wrapA(E_Phase.toSurface, () => this.renderToSurface());
+                await phaseStats.wrapA(E_Phase.cleanup, () => this.cleanUp());
                 frameStats.endFrame(performance.now() - timerNow);
                 await this.perfHarness?.collect();
                 requestAnimationFrame(perFrameRun);

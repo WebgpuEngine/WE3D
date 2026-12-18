@@ -4,6 +4,9 @@
  * 职责：在主循环与渲染计数点之间提供一个轻量、零渲染副作用的计数容器。
  * 只负责「可复现地度量」，不设通过阈值——性能对照口径按 §十 D3 推迟到 demo 对比阶段。
  */
+import { phaseStats, type I_PhaseStatsReport } from './phaseStats';
+export { phaseStats, E_FramePhase } from './phaseStats';
+export type { I_PhaseTiming, I_PhaseStatsReport } from './phaseStats';
 
 export interface I_FrameStatsSnapshot {
     /** 帧号（来自 Clock.frame） */
@@ -67,6 +70,7 @@ export class FrameStats {
     beginFrame(frame: number): void {
         this.current = emptySnapshot();
         this.current.frame = frame;
+        phaseStats.beginFrame(frame);
     }
 
     /** 帧结束：记录 CPU 墙钟耗时并把本帧快照入历史。 */
@@ -74,6 +78,7 @@ export class FrameStats {
         this.current.cpuFrameMS = cpuFrameMS;
         this.history.push({ ...this.current });
         if (this.history.length > MAX_HISTORY) this.history.shift();
+        phaseStats.endFrame();
     }
 
     incDrawcall(count: number = 1): void {
@@ -128,6 +133,11 @@ export class FrameStats {
         return { ...this.current };
     }
 
+    /** S8-4-a：转发 phaseStats 的阶段报告，供 PerfHarness 组合。 */
+    phaseReport(lastN: number = 10): I_PhaseStatsReport {
+        return phaseStats.report(lastN);
+    }
+
     /** 取最近 N 帧报告（不设阈值）。 */
     report(lastN: number = 10): I_FrameStatsReport {
         const samples = this.history.slice(-Math.max(1, lastN));
@@ -170,6 +180,7 @@ export class FrameStats {
     reset(): void {
         this.current = emptySnapshot();
         this.history = [];
+        phaseStats.reset();
     }
 }
 

@@ -13,9 +13,62 @@
  * 3、GpuProfiler 采用双缓冲连续采样：帧末只发起读回不等待，通过 sampleVersion
  *    消费已完成的采样，避免阻塞 requestAnimationFrame。
  */
-import { frameStats, I_FrameStatsReport } from './frameStats';
+import { frameStats, I_FrameStatsReport, I_PhaseStatsReport } from './frameStats';
 import { GpuProfiler, I_GpuPassTiming } from './gpuProfiler';
 import { gpuBufferStats, I_GpuBufferStats } from './gpuBufferStats';
+
+/** S8-4-a：GPU pass 归组阶段。 */
+export enum E_GpuPhase {
+    geometry = 'geometry',
+    lighting = 'lighting',
+    transparent = 'transparent',
+    post = 'post',
+    presentation = 'presentation',
+}
+
+/** S8-4-a：阶段平均耗时与占比。 */
+export interface I_GpuPhaseAvg {
+    phase: E_GpuPhase;
+    avgMS: number;
+    ratio: number;
+    samples: number;
+}
+
+/** S8-4-a：按 E_GpuPhase 归组 passAvg，ratio 以已 stamp 总时长为分母（纯函数）。 */
+export function aggregateGpuPhaseAvg(
+    passAvg: { name: string; avgMS: number; samples: number }[],
+    totalAvgMS: number,
+): I_GpuPhaseAvg[] {
+    const map = new Map<E_GpuPhase, { sum: number; samples: number }>();
+    for (const pass of passAvg) {
+        const phase = gpuPhaseOfPass(pass.name);
+        const acc = map.get(phase) ?? { sum: 0, samples: 0 };
+        acc.sum += pass.avgMS;
+        acc.samples += pass.samples;
+        map.set(phase, acc);
+    }
+    return [...map.entries()].map(([phase, acc]) => ({
+        phase,
+        avgMS: acc.sum,
+        ratio: totalAvgMS > 0 ? acc.sum / totalAvgMS : 0,
+        samples: acc.samples,
+    }));
+}
+
+/** S8-4-a：pass 名 → 阶段映射；未知名归 presentation。 */
+export function gpuPhaseOfPass(name: string): E_GpuPhase {
+    if (
+        name === 'forward' ||
+        name === 'clusteredForward' ||
+        name === 'MSAA' ||
+        name === 'shadowmapOpaque'
+    )
+        return E_GpuPhase.geometry;
+    if (name === 'defer') return E_GpuPhase.lighting;
+    if (name === 'transparent' || name === 'shadowmapTransparent') return E_GpuPhase.transparent;
+    if (name === 'toneMapping' || name === 'postprocess') return E_GpuPhase.post;
+    return E_GpuPhase.presentation;
+}
 
 export interface IV_PerfHarnessOptions {
     /** 总开关，默认 false。true 时才创建 PerfHarness。 */
@@ -32,6 +85,10 @@ export interface IV_PerfHarnessOptions {
     onReport?: (report: I_PerfHarnessReport) => void;
     /** 是否挂到 window.__WE3D_PERF__，默认 false。 */
     exposeGlobal?: boolean;
+    /** S8-4-a：是否启用 canvas copy 墙钟残差估算，默认 false。 */
+    copyProbe?: boolean;
+    /** S8-4-a：copy 残差探针间隔帧数，默认 60。 */
+    copyProbeInterval?: number;
 }
 
 export interface I_PerfHarnessReport {
@@ -42,10 +99,16 @@ export interface I_PerfHarnessReport {
         gpuEnabled: boolean;
     };
     render: {
-        cpu: I_FrameStatsReport;
+        cpu: I_FrameStatsReport & { phases: I_PhaseStatsReport };
         gpu: {
             passAvg: { name: string; avgMS: number; samples: number }[];
+            /** S8-4-a：按阶段归组的平均耗时与占比（含未 stamp 的 copy 不在此列）。 */
+            phaseAvg: I_GpuPhaseAvg[];
+            /** 已 stamp pass 之和（原 totalAvgMS 语义）。 */
             totalAvgMS: number;
+            stampedTotalAvgMS: number;
+            /** S8-4-a：canvas copy 墙钟残差估算（非 timestamp，copyProbe 开启时才有值）。 */
+            copyResidualMS?: number;
             lastPassTimings: I_GpuPassTiming[];
         };
     };
@@ -83,6 +146,8 @@ export class PerfHarness {
     private lastGpuSampleVersion = 0;
     private frameCount = 0;
     private lastReportValue: I_PerfHarnessReport | null = null;
+    /** S8-4-a：canvas copy 墙钟残差样本（毫秒，仅 copyProbe 开启时填充）。 */
+    private copyResidualHistory: number[] = [];
 
     constructor(device: GPUDevice, options: IV_PerfHarnessOptions = {}) {
         this.device = device;
@@ -93,6 +158,8 @@ export class PerfHarness {
             sampleFrames: options.sampleFrames ?? 60,
             output: options.output ?? 'console',
             exposeGlobal: options.exposeGlobal ?? false,
+            copyProbe: options.copyProbe ?? false,
+            copyProbeInterval: Math.max(1, options.copyProbeInterval ?? 60),
             onReport: options.onReport,
         };
         this.profiler = new GpuProfiler(device, { maxPass: this.options.maxPass });
@@ -142,6 +209,14 @@ export class PerfHarness {
             }
         }
         this.frameCount += 1;
+        // S8-4-a：低频墙钟探针（不阻塞 rAF），估算未 stamp 的 canvas copy 等残余耗时。
+        if (
+            this.options.copyProbe &&
+            this.gpuEnabled &&
+            this.frameCount % this.options.copyProbeInterval === 0
+        ) {
+            void this.probeCopyResidual();
+        }
         if (this.frameCount >= this.options.sampleFrames) {
             const report = this.report();
             this.lastReportValue = report;
@@ -158,6 +233,9 @@ export class PerfHarness {
         const totalAvgMS = this.totalHistory.length
             ? this.totalHistory.reduce((a, b) => a + b, 0) / this.totalHistory.length
             : 0;
+        const copyResidualMS = this.copyResidualHistory.length
+            ? this.median(this.copyResidualHistory)
+            : undefined;
         return {
             meta: {
                 frame: cpu.latest.frame,
@@ -166,10 +244,13 @@ export class PerfHarness {
                 gpuEnabled: this.gpuEnabled,
             },
             render: {
-                cpu,
+                cpu: { ...cpu, phases: frameStats.phaseReport(this.options.sampleFrames) },
                 gpu: {
                     passAvg,
+                    phaseAvg: aggregateGpuPhaseAvg(passAvg, totalAvgMS),
                     totalAvgMS,
+                    stampedTotalAvgMS: totalAvgMS,
+                    ...(copyResidualMS === undefined ? {} : { copyResidualMS }),
                     lastPassTimings: [...this.lastPassTimings],
                 },
             },
@@ -203,6 +284,28 @@ export class PerfHarness {
         }));
     }
 
+    /** S8-4-a：低频墙钟探针，估算未 stamp 的 canvas copy 等残余耗时。 */
+    private async probeCopyResidual(): Promise<void> {
+        const start = performance.now();
+        await this.device.queue.onSubmittedWorkDone();
+        const wall = performance.now() - start;
+        const stamped = this.totalHistory.length
+            ? this.totalHistory[this.totalHistory.length - 1]
+            : 0;
+        const residual = wall - stamped;
+        // 只接受合理的有限值（<100ms 视为探针正常，避免阻塞/后台标签页污染）。
+        if (Number.isFinite(residual) && residual >= 0 && residual < 100) {
+            this.copyResidualHistory.push(residual);
+            if (this.copyResidualHistory.length > 120) this.copyResidualHistory.shift();
+        }
+    }
+
+    private median(values: number[]): number {
+        const sorted = [...values].sort((a, b) => a - b);
+        const mid = Math.floor(sorted.length / 2);
+        return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+    }
+
     private resetWindow(): void {
         this.frameCount = 0;
         this.gpuHistory = [];
@@ -230,10 +333,22 @@ export class PerfHarness {
         console.group('render.cpu (average)');
         console.table(report.render.cpu.average);
         console.groupEnd();
+        console.group('render.cpu.phases (average)');
+        console.table(report.render.cpu.phases.average);
+        console.groupEnd();
         console.group('render.gpu.passAvg');
         console.table(report.render.gpu.passAvg);
         console.groupEnd();
+        console.group('render.gpu.phaseAvg');
+        console.table(report.render.gpu.phaseAvg);
+        console.groupEnd();
         console.log('render.gpu.totalAvgMS =', report.render.gpu.totalAvgMS);
+        if (report.render.gpu.copyResidualMS !== undefined) {
+            console.log(
+                'render.gpu.copyResidualMS (墙钟估算，非 timestamp) =',
+                report.render.gpu.copyResidualMS,
+            );
+        }
         console.group('nonRender');
         console.table(report.nonRender.cpu);
         console.table(report.nonRender.gpu);

@@ -351,11 +351,23 @@ export type {
     IV_GpuProfilerOptions,
 } from './core/profile/gpuProfiler';
 export { FrameStats, frameStats } from './core/profile/frameStats';
+export { PhaseStats, phaseStats, E_FramePhase } from './core/profile/phaseStats';
+export type { I_PhaseTiming, I_PhaseStatsReport } from './core/profile/phaseStats';
 export type { I_FrameStatsSnapshot, I_FrameStatsReport } from './core/profile/frameStats';
 export { GpuBufferStats, gpuBufferStats } from './core/profile/gpuBufferStats';
 export type { I_GpuBufferStats, I_GpuBufferStatsBolType } from './core/profile/gpuBufferStats';
-export { PerfHarness, getActivePerfHarness } from './core/profile/perfHarness';
-export type { I_PerfHarnessReport, IV_PerfHarnessOptions } from './core/profile/perfHarness';
+export {
+    PerfHarness,
+    getActivePerfHarness,
+    E_GpuPhase,
+    gpuPhaseOfPass,
+    aggregateGpuPhaseAvg,
+} from './core/profile/perfHarness';
+export type {
+    I_PerfHarnessReport,
+    IV_PerfHarnessOptions,
+    I_GpuPhaseAvg,
+} from './core/profile/perfHarness';
 
 // texture
 export { E_TextureChannel } from './core/texture/base';

@@ -31,6 +31,9 @@ declare global {
             culledInstances: number;
             sortedCommands: number;
             pipelineSwitches: number;
+            /** S8-4-b：CPU/GPU 阶段摘要（top1 与 GPU total）。 */
+            cpuTop: string;
+            gpuPhases: string;
             frustumOutsideEstimate: number;
         };
     }
@@ -300,6 +303,15 @@ const statsEvent: userDefineEventCall = {
     call: (scope: Scene) => {
         const { dc, inst } = countDCAndInstances(scope);
         const snap = frameStats.snapshot();
+        const perf = scope.perfHarness?.report();
+        const cpuTop = [...(perf?.render.cpu.phases.average ?? [])]
+            .sort((a, b) => b.ms - a.ms)
+            .slice(0, 1)
+            .map((p) => `${p.name}:${p.ms.toFixed(2)}ms`)
+            .join('');
+        const gpuPhases = (perf?.render.gpu.phaseAvg ?? [])
+            .map((p) => `${p.phase}:${p.avgMS.toFixed(2)}ms(${(p.ratio * 100).toFixed(0)}%)`)
+            .join(' ');
         let nodeCount = 0;
         for (const arr of scope.entityManager.instances.values()) nodeCount += arr.length;
         window.s8SceneStats = {
@@ -312,6 +324,8 @@ const statsEvent: userDefineEventCall = {
             culledInstances: snap.culledInstances,
             sortedCommands: snap.sortedCommands,
             pipelineSwitches: snap.pipelineSwitches,
+            cpuTop,
+            gpuPhases,
             frustumOutsideEstimate,
         };
         const s = window.s8SceneStats;
@@ -322,7 +336,8 @@ const statsEvent: userDefineEventCall = {
                 `entity=${s.entityCount} node=${s.nodeCount} dc=${s.dcCount} ` +
                 `instances=${s.submittedInstances} drawcalls=${s.drawcalls}\n` +
                 `visible=${s.visibleInstances} culled=${s.culledInstances} ` +
-                `sorted=${s.sortedCommands} pipelineSwitches=${s.pipelineSwitches} ` +
+                `sorted=${s.sortedCommands} pipelineSwitches=${s.pipelineSwitches}\n` +
+                `CPU top: ${s.cpuTop || 'n/a'} · GPU: ${s.gpuPhases || 'n/a'}\n` +
                 `frustumOutside≈${s.frustumOutsideEstimate}`;
         }
         const overheadEl = document.getElementById('statsOverhead');
