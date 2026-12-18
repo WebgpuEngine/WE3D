@@ -29,6 +29,14 @@ fn geometrySmithHeightCorrelated(normal : vec3f, wo : vec3f, wi : vec3f, roughne
 {
     let NdotV = max(dot(normal, wo), 0.0);
     let NdotL = max(dot(normal, wi), 0.0);
+    return geometrySmithHeightCorrelatedNdot(NdotV, NdotL, roughness);
+}
+
+// S8-5 P1：调用方已预算 NdotV/NdotL 时免重复 dot+max。
+// 数学形态与上方原函数逐字节一致（a/a2/gv/gl/除数均不动），仅把两次 dot+max 上提。
+// 注意 NdotV 必须基于 normal=wo 点积（非 defer 的 ndotvOverride），调用方负责口径一致。
+fn geometrySmithHeightCorrelatedNdot(NdotV : f32, NdotL : f32, roughness : f32) -> f32
+{
     let a = roughness * roughness;
     let a2 = a * a;
     let gv = NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2);

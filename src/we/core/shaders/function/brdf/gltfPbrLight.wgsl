@@ -172,6 +172,9 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
     let lightRange = gltfPbrLightPrepareLightsHook(p.screenPosition, worldPosition);
 
     if (lightRange.total > 0u) {
+        // S8-5 P1：G 函数内部 NdotV 基于 p.normal（非 :104 的 override，defer 模式两者不同），
+        // 逐像素不变量，循环外算一次；仅 punctual 灯存在时计算，0 灯场景零开销。
+        let geomNdotV = max(dot(p.normal, wo), 0.0);
         for (var i : u32 = 0u; i < lightRange.total; i = i + 1u) {
             let slot = gltfPbrLightSlotHook(lightRange, i);
             if (slot >= u_lights.lightNumber) {
@@ -186,8 +189,10 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
             // S6-7 G4a：light.color * attenuation 是本灯不变量，radiance 与 clearcoat 共用。
             let intensity = light.color * attenuation;
             let radiance = intensity * NdotL;
-            var halfVector = normalize(wi + wo);
-            if ((hasOpticalTransmission || iorCompatibility) && dot(wi + wo, wi + wo) <= 1e-12) {
+            // S8-5 P1：wi+wo 复用——normalize 与退化检查原各算一次，缓存后省 1 次向量加。
+            let hVec = wi + wo;
+            var halfVector = normalize(hVec);
+            if ((hasOpticalTransmission || iorCompatibility) && dot(hVec, hVec) <= 1e-12) {
                 halfVector = p.normal;
             }
             let VdotH = dot(halfVector, wo);
@@ -208,7 +213,8 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
                     clamp(dot(p.normal, halfVector), 0.0, 1.0), p.roughness * p.roughness);
             } else {
                 let NDF = DistributionGGX(p.normal, halfVector, p.roughness);
-                let G = geometrySmithHeightCorrelated(p.normal, wo, wi, p.roughness);
+                // S8-5 P1：复用预算量（geomNdotV/NdotL 均基于 p.normal），等价原函数内的两次 dot+max。
+                let G = geometrySmithHeightCorrelatedNdot(geomNdotV, NdotL, p.roughness);
                 specNoF = (NDF * G) / max(4.0 * NdotV * NdotL, 0.0001);
             }
             var diffuse : vec3f;

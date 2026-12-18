@@ -2,6 +2,7 @@
 
 > **性质**：深度分析 + **P0 已执行**（2026-12-18 用户拍板）。承接 `S8-5-分析报告.md`（已实施的 defer 采样裁剪）与 `S8-geometry阶段VS-FS深度分析与WGSL优化评估.md`，本轮聚焦**算法层与编程逻辑**（数学化简、数据流复用、分支结构、循环），而非采样裁剪。
 > **P0 执行结果**：用户拍板"合并 + 修越界 + 先建 e2e 用例"；已实施并通过完整 CI（125 e2e，含新用例 `shadow/pcss_poisson_bounds`），**像素零漂移**（基线无需更新），静态证据：泊松盘调用从 3 处降至 2 处（PCSS 主路径 2→1）、3 处 `i<=NUM_SAMPLES` 越界全修（见 §2.5）。
+> **P1 执行结果（2026-12-18）**：实施 §3.1（`wi+wo` 缓存）+ §3.2（G 函数预算 Ndot，新增 `geometrySmithHeightCorrelatedNdot` 重载）；§3.3 属 P3 且改数学路径需视觉回归，本次不做。littleTokyo A/B 实测 GPU 中位数 7.735→7.703ms（噪声内）——**结构性 0 收益**：三项均在 punctual 灯循环/ior 分支内，0 灯 IBL-only 场景不触发。数据归档 `s8-5-p1-data/`，详见 §3.4。
 > **范围**：`gltfPBR.fs.wgsl`、`gltfPbrLight.wgsl`、`fn_pcss.wgsl`、`TBN.wgsl`、`encodeAndDecode.wgsl`。
 > **纪律**：S6-7 已实施的优化（G1-G5/W1-W4/L1-L3）与禁改清单（冻结的数学形态）不重复建议、不触碰；每项标注「已做 / 可做 / 存疑禁改」。
 
@@ -12,8 +13,8 @@
 | 优先级 | 优化点 | 位置 | 收益 | 风险 |
 | --- | --- | --- | --- | --- |
 | **P0** | **PCSS 泊松盘双重生成合并** + `i<=NUM_SAMPLES` 越界修正 | `fn_pcss.wgsl:40,49,101,111,126` | 高（多灯投影场景：三角函数减半 + 每灯少 1 次无效采样）；**附带修 bug** | 低（纯数据流重构 + 边界修正），但改阴影像素需视觉回归 |
-| **P1** | `wi+wo` 缓存（半角向量复用） | `gltfPbrLight.wgsl:189-190` | 中（每灯省 1 次向量加） | 低（纯等价） |
-| **P1** | G 函数复用预算的 NdotV/NdotL | `gltfPbrLight.wgsl:211` → `brdf_g.wgsl:30-31` | 中（每灯省 2 次 dot+max） | 低（纯等价），需改函数签名 |
+| **P1（已执行）** | `wi+wo` 缓存（半角向量复用） | `gltfPbrLight.wgsl:189-190` | 中（每灯省 1 次向量加） | 低（纯等价） |
+| **P1（已执行）** | G 函数复用预算的 NdotV/NdotL | `gltfPbrLight.wgsl:211` → `brdf_g.wgsl:30-31` | 中（每灯省 2 次 dot+max） | 低（纯等价），需改函数签名 |
 | **P2** | `featureMaskLow` 参数化（fs 侧照 LT 先例） | `gltfPBR.fs.wgsl:143-144` 及约 12 处调用 | 中低（消除跨函数重复 uniform load） | 低（LT:69-74 已有先例） |
 | **P2** | uniform 字段缓存（`volume.x`/`doubleSided`/`shadingModel`/`clearcoat`） | FS:508/511、573/670、680/730/743、535-567 | 低（编译器 CSE 可能已覆盖） | 低，但收益需 profiling 证实 |
 | **P2** | TBN 的 worldPosition 导数合并（仅 normal 与 clearcoatNormal 两处） | `TBN.wgsl:138-139`、FS:566/665 | 低中（省 2 次 dpdx/dpdy） | **中**（aniso frame 的同源导数属禁改域，需 e2e） |
@@ -133,7 +134,26 @@ let vdotH = clamp(hLen2, 0., 1.);  // 注意：原式是 dot(wi+wo, wi+wo)，非
 ```wgsl
 Fdi = select(gltfPbrIblGgxFresnel(...), vec3f(1.0), fullIorFresnel);
 ```
-`select` 的两个操作数**都会求值**，`fullIorFresnel` 为真时仍做完整 Fresnel。改为 `if` 早退可省无效计算，与 S6-7 G2（`:356` 注释）同型。**低风险**，但改数学路径需视觉回归。
+`select` 的两个操作数**都会求值**，`fullIorFresnel` 为真时仍做完整 Fresnel。改为 `if` 早退可省无效计算，与 S6-7 G2（`:356` 注释）同型。**低风险**，但改数学路径需视觉回归。本次 P1 不做（摘要表归 P3）。
+
+### 3.4 P1 执行记录（2026-12-18）
+
+**实施内容**：
+1. **§3.1 `wi+wo` 缓存**：`gltfPbrLight.wgsl:189` 改为 `let hVec = wi + wo`，`normalize(hVec)` 与退化检查 `dot(hVec, hVec)` 共用；每灯省 1 次向量加。注意文档原描述 `vdotH = clamp(dot(wi+wo,wi+wo),0,1)` 与实际源码不符——实际 `VdotH = dot(halfVector, wo)`（归一化后），本轮按实际源码做纯等价改写。
+2. **§3.2 G 函数预算 Ndot**：`brdf_g.wgsl` 新增 `geometrySmithHeightCorrelatedNdot(NdotV, NdotL, roughness)`，数学形态与 `geometrySmithHeightCorrelated` 逐字节一致（a/a2/gv/gl/除数均不动），原函数改为委托；`gltfPbrLight.wgsl` punctual 循环外算 `geomNdotV = max(dot(p.normal, wo), 0)`（逐像素不变量），循环内 G 调用改传 `(geomNdotV, NdotL, roughness)`，每灯省 2 次 dot+max。
+   - **关键口径陷阱**：入口 `:104` 的 `NdotV` 在 defer 模式是 `ndotvOverride`（几何 pass 全精度法线），而 G 函数内部基于 `p.normal`（GBuffer f16 法线）——两者**不可混用**，否则 defer 像素漂移。故新增独立的 `geomNdotV` 严格基于 `p.normal`，仅 0 灯场景外不计算（零开销）。
+   - 其他调用点（`lobe_clearcoat.wgsl:32` 用 `ccNormal`、`deferRender.fs.wgsl:300` 用 legacy `GeometrySmith`）口径不同，不改，原函数保留。
+
+**littleTokyo A/B 实测**（`scripts/s8-perf-sample.mjs`，2 轮 × 4 窗口 × 60 帧，adapter `amd/rdna-2`，600×600，forwardRender）：
+
+| 档 | GPU total 中位数 | GPU 区间 | CPU 中位数 |
+| --- | --- | --- | --- |
+| before（P0 已落地） | 7.73465ms | 7.6637–7.8562ms | 1.91085ms |
+| after（P1） | 7.70335ms | 7.6587–7.8193ms | 1.8625ms |
+
+- **结论：结构性 0 收益**。GPU 差 -0.031ms（区间高度重叠），CPU 差 -0.048ms，均在窗口噪声内。根因：littleTokyo 为 0 灯 IBL-only（`ambientLight.Intensity=0`、无 punctual 灯），`lightRange.total=0` 使 punctual 循环整体跳过——§3.1/§3.2 的代码路径根本不执行；§3.3 需 iorCompatibility 材质，本资产不触发。与 P0 的 littleTokyo 结论同型。
+- 数据归档 `s8-5-p1-data/summary-littleTokyo-{before,after}.json`（raw）+ `*-meta.json`（聚合）。P1 收益须在**多灯 punctual 场景**才能观测，本仓库现有 perf 场景均为 0 灯，未做该实测（诚实记录）。
+- **门禁**：改动 src/we shader 后跑完整 `npm run ci` 全绿（**125 e2e passed**，退出码 0），像素零漂移、`tests/e2e/baseline` 零改动，prettier 通过。纯等价改写未改变任何渲染结果。
 
 ---
 
@@ -206,3 +226,4 @@ FS:428/434/442/453/462/655 六处 `if (gltfPbrHasFeature(V_BIT_*))` 与 9 处 `f
 | 2026-12-18 | 只读深度分析 WGSL 算法与编程逻辑：发现 PCSS 泊松盘双重生成（fn_pcss:40/101）+ `i<=NUM_SAMPLES` 越界（:49/111/126，修 bug）、BRDF 半角向量与 G 函数 Ndot 重复、featureMask 参数化机会、uniform 重复读取（存疑，编译器 CSE）、TBN 导数合并（aniso 禁改域风险）；区分已做/可做/禁改，给出 P0-P3 优先级 |
 | 2026-12-18 | **P0 执行 PASS**：用户拍板合并+修越界+先建 e2e；新增 `shadow/pcss_poisson_bounds` 用例（125 cases），实施泊松盘单生成 + 三处越界修正；完整 CI 全绿（e2e 125 passed）、像素零漂移、基线零改动；性能收益以静态算法证据为准（0 灯场景未实测），详见 §2.5 |
 | 2026-12-18 | 用户要求测 littleTokyo 收益：做真实 A/B（切 shader 文件重启浏览器），数据跨会话不可比（GPU 5.63→7.74ms 波动与 CPU 反向，环境噪声）；结构性结论：**0 灯场景 `shadow==0` 早退，PCSS 代码路径不执行，P0 收益必然为 0**；数据归档 `s8-5-p0-data/`，详见 §2.6 |
+| 2026-12-18 | **P1 执行**：实施 §3.1（`wi+wo` 缓存）+ §3.2（新增 `geometrySmithHeightCorrelatedNdot` 重载、punctual 循环外预算 `geomNdotV`）；§3.3 归 P3 不做。littleTokyo A/B 实测 GPU 7.735→7.703ms（噪声内），结构性结论：0 灯 IBL-only 场景 punctual 循环不触发，P1 代码路径不执行、收益为 0；数据归档 `s8-5-p1-data/`，详见 §3.4 |
