@@ -4,7 +4,7 @@
 // 注意：value 与 type 必须分开导出（interface / type 只能 `export type`，否则 lib 打包会报 not exported）。
 
 // scene
-export type { IV_Scene } from './core/scene/base';
+export type { IV_Scene, I_RenderOrderOptimization } from './core/scene/base';
 export { E_ToneMappingType } from './core/scene/base';
 export type { initSceneConfig, userDefineEventCall } from './core/scene/base';
 export { Scene } from './core/scene/scene';
@@ -26,10 +26,12 @@ export {
 // bvh (S8)
 export { BvhTree } from './core/bvh/BvhTree';
 export { buildBvhNodes, expandBoxByMargin, unionBox, containsBox } from './core/bvh/bvhBuilder';
-export { E_FrustumTest, E_BvhMargin } from './core/bvh/bvhTypes';
+export { E_FrustumTest, E_BvhMargin, E_BvhVisibleChannel } from './core/bvh/bvhTypes';
 export type { I_BvhLeaf, I_BvhNode, IV_BvhBuild } from './core/bvh/bvhTypes';
 export { computeFrustumPlanes, testBoxFrustum, queryFrustum } from './core/bvh/frustum';
 export type { I_FrustumPlanes } from './core/bvh/frustum';
+export { isVisibleInBvh } from './core/bvh/visibility';
+export { generateBvhVisibilityBundles, syncSceneBvh } from './core/bvh/sceneBvh';
 
 // animation
 export { AnimationGroup } from './core/animation/animationGroup';

@@ -27,6 +27,8 @@ declare global {
             dcCount: number;
             submittedInstances: number;
             drawcalls: number;
+            visibleInstances: number;
+            culledInstances: number;
             frustumOutsideEstimate: number;
         };
     }
@@ -96,6 +98,10 @@ const perfConfig: IV_Scene = {
         sampleFrames: 60,
         output: 'none',
         exposeGlobal: true,
+    },
+    renderOrderOptimization: {
+        visibility: visibility === '1',
+        sorting: false,
     },
 };
 
@@ -276,6 +282,7 @@ const statsEvent: userDefineEventCall = {
     event: eventOfScene.onAfterRender,
     call: (scope: Scene) => {
         const { dc, inst } = countDCAndInstances(scope);
+        const snap = frameStats.snapshot();
         let nodeCount = 0;
         for (const arr of scope.entityManager.instances.values()) nodeCount += arr.length;
         window.s8SceneStats = {
@@ -283,7 +290,9 @@ const statsEvent: userDefineEventCall = {
             nodeCount,
             dcCount: dc,
             submittedInstances: inst,
-            drawcalls: frameStats.snapshot().drawcalls,
+            drawcalls: snap.drawcalls,
+            visibleInstances: snap.visibleInstances,
+            culledInstances: snap.culledInstances,
             frustumOutsideEstimate,
         };
         const s = window.s8SceneStats;
@@ -293,7 +302,8 @@ const statsEvent: userDefineEventCall = {
                 `mode=${mode} visibility=${visibility} sort=${sort}\n` +
                 `entity=${s.entityCount} node=${s.nodeCount} dc=${s.dcCount} ` +
                 `instances=${s.submittedInstances} drawcalls=${s.drawcalls}\n` +
-                `frustumOutside≈${s.frustumOutsideEstimate}（S8-2 接入后 culledInstances>0）`;
+                `visible=${s.visibleInstances} culled=${s.culledInstances} ` +
+                `frustumOutside≈${s.frustumOutsideEstimate}`;
         }
         const overheadEl = document.getElementById('statsOverhead');
         if (overheadEl) {

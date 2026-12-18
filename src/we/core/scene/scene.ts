@@ -38,7 +38,7 @@ import { MemoryBlockManager } from '../bufferBlock/MBM';
 import { Pointers } from '../bufferBlock/pointer';
 import { BlockPointerCoordinator } from '../bufferBlock/BPC';
 import { I_BolRebulidPercent, I_BolSize, I_BolStrideSizeOfUpdate } from '../bufferBlock/base';
-// import type { PBRMaterial } from "../material/PBR/PBRMaterial";
+import { generateBvhVisibilityBundles } from '../bvh/sceneBvh';
 import { ShaderRegister } from '../SHR/shaderRegister';
 import ClusterLightManager from '../clusteredForward/clusterLightManager';
 import { IBL } from '../ibl/ibl';
@@ -803,12 +803,12 @@ export class Scene {
         if (this.renderMode === 'clusteredForward')
             this.cameraManager.prepareClusteredForwardCameras();
         this.root.update(this.clock);
-
         /**skins manager update,更新全局的逆绑定矩阵
         在root ECS之后更新。（在这里更新就是每帧同步的更新）
         */
         this.skinsManager.update(this.clock);
 
+        this.updateBVH();
         //entity 与 instance的更新（uniform，storage）
         this.entityManager.update(this.clock);
 
@@ -833,8 +833,6 @@ export class Scene {
         //更新包围盒数据，下一帧使用
         this.generateBox();
         this.generateSphere();
-        //更新BVH
-        this.updateBVH();
         this.resourcesGPU.tick(this.clock);
     }
     /**每帧循环 onBeforeRender */
@@ -848,7 +846,9 @@ export class Scene {
     /**
      * 生成相机（包括camera 和 light的shadowmap）和BVH的bundle
      */
-    async generateBundleOfCameraAndBVH() {}
+    async generateBundleOfCameraAndBVH() {
+        generateBvhVisibilityBundles(this);
+    }
 
     //每帧清除数据
     async cleanUp() {

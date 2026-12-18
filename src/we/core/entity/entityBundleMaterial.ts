@@ -9,6 +9,7 @@
  * 3、非共性或功能不相同的，各自实现
  */
 import { E_lifeState, E_renderForDC } from '../base/coreDefine';
+import { E_BvhVisibleChannel } from '../bvh/bvhTypes';
 import { I_drawMode, I_drawModeIndexed, isDrawModeIndexed } from '../command/base';
 import { DrawCommand } from '../command/DrawCommand';
 import {
@@ -457,7 +458,7 @@ export abstract class EntityBundleMaterial extends BaseEntity {
             if (kind == E_renderForDC.camera) {
                 visibleInBVH = this.scene.cameraManager
                     .getCameraByUUID(UUID)
-                    .getVisibleInBVH(perNode);
+                    .getVisibleInBVH(perNode, E_BvhVisibleChannel.opaque);
             } else if (kind == E_renderForDC.light) {
                 const light = this.scene.lightsManager.getLightByMergeID(UUID);
                 if (light != false && light instanceof BaseLight)

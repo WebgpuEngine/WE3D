@@ -8,6 +8,12 @@ export enum E_FrustumTest {
     intersecting,
 }
 
+/** S8-2 可见性通道：仅不透明批量路径查 BVH，其余路径默认恒可见。 */
+export enum E_BvhVisibleChannel {
+    opaque,
+    transparent,
+}
+
 /** 空间类型对应的 margin 语义（借鉴 BVH.js 松弛 AABB）。 */
 export enum E_BvhMargin {
     fixed = 0.1,

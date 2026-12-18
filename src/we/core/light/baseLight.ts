@@ -477,6 +477,7 @@ export abstract class BaseLight extends NodeObject {
      * 判断节点是否在BVH中可见
      * @param node 节点
      * @returns 是否在BVH中可见
+     * D2=A：shadowmap 通道不接 BVH，恒为 true，避免阴影像素变化。
      */
     getVisibleInBVH(_node: NodeObject, _mergeID: string): boolean {
         return true;

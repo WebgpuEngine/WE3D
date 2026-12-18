@@ -14,6 +14,8 @@ import { isWeVec3 } from '../base/coreFunction';
 import { OrbitCameraControl } from '../control/OrbitCameraControl';
 import { NodeObject } from '../organization/nodeObject';
 import { IV_NodeSpace } from '../organization/nodeSpace';
+import { E_BvhVisibleChannel } from '../bvh/bvhTypes';
+import { isVisibleInBvh } from '../bvh/visibility';
 
 /**
  * 投影矩阵的参数(base)
@@ -105,6 +107,8 @@ export abstract class BaseCamera extends NodeObject {
     /** 初始化参数  */
     declare inpuValues: I_BaseCameraValue;
     manager!: CameraManager;
+    /** S8-2：当前帧相机 BVH 可见节点集合；undefined 表示未生成，按保守口径全可见。 */
+    visibleNodesInBVH?: Set<NodeObject>;
     ///////////////////////////////////////////////////////////////////
     //空间属性
     /**
@@ -783,10 +787,14 @@ export abstract class BaseCamera extends NodeObject {
     /**
      * 判断节点是否在BVH中可见
      * @param node 节点
+     * @param channel 可见性通道；默认 transparent 保持旧行为（恒 true）
      * @returns 是否在BVH中可见
      */
-    getVisibleInBVH(_node: NodeObject): boolean {
-        return true;
+    getVisibleInBVH(
+        node: NodeObject,
+        channel: E_BvhVisibleChannel = E_BvhVisibleChannel.transparent,
+    ): boolean {
+        return isVisibleInBvh(node, channel, this.visibleNodesInBVH);
     }
 
     /**

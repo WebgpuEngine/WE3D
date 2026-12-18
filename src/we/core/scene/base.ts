@@ -14,6 +14,14 @@ export interface I_SceneBaseUnit {
     /**当前长度到公里的转换因子，默认：1/1000;用途：大气层*/
     scaleFactorToKm?: number;
 }
+/** S8 渲染竖向优化开关；两项均默认开启，sorting 由 S8-3 使用。 */
+export interface I_RenderOrderOptimization {
+    /** BVH 可见性裁剪；默认 true。 */
+    visibility?: boolean;
+    /** 不透明距离排序；默认 true，S8-3 接入。 */
+    sorting?: boolean;
+}
+
 /**
  * 场景配置
  */
@@ -58,6 +66,8 @@ export interface IV_Scene {
     baseUnit?: I_SceneBaseUnit;
     /** perf-harness 配置（S0 性能诊断）；enabled=false 时不创建 PerfHarness */
     perf?: IV_PerfHarnessOptions;
+    /** S8 渲染竖向优化开关；未配置时 visibility / sorting 均默认 true */
+    renderOrderOptimization?: I_RenderOrderOptimization;
 }
 
 /**

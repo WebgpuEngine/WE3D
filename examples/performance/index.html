@@ -51,11 +51,20 @@
                 <li><a href="./render-order/renderOrder.html?mode=overlap">overlap · 高 overdraw（多层重叠 Box）</a></li>
                 <li><a href="./render-order/renderOrder.html?mode=sparse">sparse · 低 overdraw 对照（均匀铺开）</a></li>
                 <li><a href="./render-order/renderOrder.html?mode=culling&visibility=0">culling · 大量视锥外 entity（visibility=0 无优化）</a></li>
-                <li><a href="./render-order/renderOrder.html?mode=culling&visibility=1">culling · 大量视锥外 entity（visibility=1 BVH 优化预留）</a></li>
+                <li><a href="./render-order/renderOrder.html?mode=culling&visibility=1">culling · 大量视锥外 entity（visibility=1 BVH 剔除生效）</a></li>
             </ul>
             * 左透视视图为 perf 度量场景，右俯视视图（2D canvas）展示全场景点位与视锥近似覆盖；<br>
             * 每帧统计 entity / node / DC / 提交实例 / drawcall（window.s8SceneStats），perf 报告 window.__WE3D_PERF__；<br>
-            * visibility / sort 参数在 S8-2 / S8-3 接入后才生效，当前两版本均为无优化基线。
+            * visibility 已在 S8-2 接入，sort 将在 S8-3 接入。
+        </li>
+        <li>
+            <b>双 viewport 三维剔除演示（单 canvas / 左 WASD / 右固定俯视）</b>
+            <ul>
+                <li><a href="./render-order/viewport.html">viewport · 默认开启 BVH 剔除</a></li>
+                <li><a href="./render-order/viewport.html?visibility=0">viewport · visibility=0 对照</a></li>
+            </ul>
+            * 3000 个随机小几何体布满三维空间；左相机在原点用 WASD 控制，右相机固定俯视并复用左视锥剔除；<br>
+            * viewport 由相机 `viewport` 字段切分同一个 canvas，不创建第二个 canvas。
         </li>
         <li><a href=""></a></li>
     </ul>

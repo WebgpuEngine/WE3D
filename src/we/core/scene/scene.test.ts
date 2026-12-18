@@ -84,6 +84,7 @@ describe('Scene.update — 帧更新顺序特征基线（C0）', () => {
         'animationGroupManager',
         'root',
         'skinsManager',
+        'updateBVH',
         'entityManager',
         'BPC',
         'memoryBlockManager',
@@ -93,7 +94,6 @@ describe('Scene.update — 帧更新顺序特征基线（C0）', () => {
         'postProcessManager',
         'generateBox',
         'generateSphere',
-        'updateBVH',
     ];
 
     function makeUpdateSpyScene(scene: object) {
@@ -164,7 +164,7 @@ describe('Scene.update — 帧更新顺序特征基线（C0）', () => {
         expect(indexOf('cameraManager')).toBeLessThan(indexOf('postProcessManager'));
         expect(indexOf('postProcessManager')).toBeLessThan(indexOf('generateBox'));
         expect(indexOf('generateBox')).toBeLessThan(indexOf('generateSphere'));
-        expect(indexOf('generateSphere')).toBeLessThan(indexOf('updateBVH'));
+        expect(indexOf('updateBVH')).toBeLessThan(indexOf('entityManager'));
     });
 
     it('onUpdate 事件枚举值固定为 eventOfScene.onUpdate', async () => {
