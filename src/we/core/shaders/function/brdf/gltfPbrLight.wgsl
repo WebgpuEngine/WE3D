@@ -110,31 +110,46 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
     let fullIorFresnel = iorCompatibility && !hasSpecular;
     let hasClearcoat =
         gltfPbrLightHasFeature(p.featureMaskLow, p.featureMaskHigh, V_BIT_CLEARCOAT) && p.ccFactor > 0.0;
-    let iorF0 = gltfPbrIorToF0(p.specularIor.y, p.specularIor.z);
-    let ccFresnel = gltfPbrClearcoatFresnel(iorF0, 1.0, max(dot(p.ccNormal, wo), 0.0));
-    let ccWeight = select(0.0, p.ccFactor * ccFresnel, hasClearcoat);
+    // S8-5 B1：iorF0 / ccFresnel / sheenMax 仅在对应 lobe 启用时计算。
+    var iorF0 = 0.0;
+    if (hasIor || hasSpecular || hasClearcoat) {
+        iorF0 = gltfPbrIorToF0(p.specularIor.y, p.specularIor.z);
+    }
+    var ccWeight = 0.0;
+    #ifFeature ext.clearcoat
+    if (hasClearcoat) {
+        let ccFresnel = gltfPbrClearcoatFresnel(iorF0, 1.0, max(dot(p.ccNormal, wo), 0.0));
+        ccWeight = p.ccFactor * ccFresnel;
+    }
+    #endFeature
     let hasSheen = gltfPbrLightHasFeature(p.featureMaskLow, p.featureMaskHigh, V_BIT_SHEEN);
-    let sheenMax = max(max(p.sheenColor.r, p.sheenColor.g), p.sheenColor.b);
     // S6-7 G1+G2：sheen LUT 同 UV/LOD 的 .r(E(x)) 与 .b(IBL brdf) 合并为一次 .rb 采样；
     // 以 hasSheen 的 if 早退代替 select（select 两操作数均求值，非 sheen 像素原会白采一次）。
     var sheenLutRb = vec2f(0.0);
     var sheenE_V = 0.0;
+    var sheenMax = 0.0;
+    var sheenEnergyScale = 1.0;
+    #ifFeature ext.sheen
     if (hasSheen) {
+        sheenMax = max(max(p.sheenColor.r, p.sheenColor.g), p.sheenColor.b);
         sheenLutRb = textureSampleLevel(
             u_ibl_sheen_lut, u_sampler_ibl_sheen_lut,
             clamp(vec2f(NdotV, p.sheenRoughness), vec2f(0.0), vec2f(1.0)), 0.0).rb;
         sheenE_V = sheenLutRb.x;
+        // S6-7 G4b：能量削减因子复用（原 :240 与 :341 各算一次）。
+        sheenEnergyScale = 1.0 - sheenMax * sheenE_V;
     }
-    // S6-7 G4b：sheenMax / sheenE_V 为逐像素常量，能量削减因子复用（原 :240 与 :341 各算一次）。
-    let sheenEnergyScale = 1.0 - sheenMax * sheenE_V;
+    #endFeature
 
     var F0 = gltfPbrF0(p.albedo, p.metallic);
     var f0Base = vec3f(select(0.04, iorF0, hasIor));
     var specularWeight = 1.0;
+    #ifFeature ext.specular
     if (hasSpecular) {
         f0Base = gltfPbrSpecularF0Base(iorF0, p.specularColor, p.specularColorTex);
         specularWeight = p.specularIor.x * p.specularA;
     }
+    #endFeature
     let f0 = f0Base * specularWeight;
     let f90 = vec3f(specularWeight);
     let transmissionActive = hasOpticalTransmission && p.transmissionT > 0.0 && p.metallic < 1.0;
@@ -144,11 +159,16 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
         let eta = 1.0 / max(p.specularIor.y, 1.0);
         ray = gltfPbrTransmissionRay(p.normal, wo, p.volumeThickness, p.modelScaleAndOrientation.xyz, eta);
     }
-    let volumeTransmission = gltfPbrVolumeAttenuation(length(ray), p.volume.y, p.volumeColor);
+    // S8-5 B1：ray=0 时衰减恒为 vec3f(1.0)，且仅 transmissionActive 分支消费，提前到门控内。
+    var volumeTransmission = vec3f(1.0);
+    if (transmissionActive) {
+        volumeTransmission = gltfPbrVolumeAttenuation(length(ray), p.volume.y, p.volumeColor);
+    }
 
     var iridFactor = 0.0;
     var iridDielectric = vec3f(0.0);
     var iridMetallic = vec3f(0.0);
+    #ifFeature ext.iridescence
     if (gltfPbrLightHasFeature(p.featureMaskLow, p.featureMaskHigh, V_BIT_IRIDESCENCE)) {
         if (!iorCompatibility) {
             iridDielectric = gltfPbrEvalIridescence(
@@ -158,6 +178,7 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
             1.0, p.iridescence.y, NdotV, p.iridescenceThickness, p.albedo);
         iridFactor = select(p.iridescenceFactor, 0.0, p.iridescenceThickness <= 0.0);
     }
+    #endFeature
 
     // S6-7 G3：wo / p.tbn 为逐像素不变量；各向异性下每灯重算两次 dot，提前算一次。
     // 以 hasAnisotropy 门控，非各向异性像素不引入额外点积。
@@ -229,7 +250,7 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
                 specular = specNoF * Fd;
                 metalLayer = specNoF * Fm;
             } else {
-                let F = fresnelSchlick(max(VdotH, 0.0), F0);
+                let F = gltfPbrFresnelSchlickFast(max(VdotH, 0.0), F0);
                 diffuse = gltfPbrDiffuse(F, p.albedo, p.metallic);
                 specular = specNoF * F;
                 metalLayer = vec3f(0.0);
@@ -342,7 +363,7 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
             specularIbl = mix(specIblDielectric, specIblMetallic, p.metallic) * iblIntensity;
             ambientIbl = ambIbl;
         } else {
-            let Fibl = fresnelSchlickRoughness(NdotV, F0, p.roughness);
+            let Fibl = gltfPbrFresnelSchlickRoughnessFast(NdotV, F0, p.roughness);
             let baseSpecIbl = prefiltered * gltfPbrEnvBRDF(Fibl, envBRDF);
             var specIbl = baseSpecIbl;
             var ambIbl = gltfPbrIblDiffuse(Fibl, p.metallic, ambientIbl);

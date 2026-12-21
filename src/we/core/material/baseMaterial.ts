@@ -637,6 +637,11 @@ export abstract class BaseMaterial extends RootGPU {
      * @param materialType
      * @returns
      * */
+    /** S8-5 D1：材质 feature mask（bigint）；默认无特化，gltfPbr 覆盖。 */
+    getShaderFeatureMask(): bigint | undefined {
+        return undefined;
+    }
+
     composeShaderBundle(
         aliasName: string,
         materialType: E_materialTypeForBindGroup = E_materialTypeForBindGroup.opacityForward,
@@ -646,7 +651,12 @@ export abstract class BaseMaterial extends RootGPU {
         const userCodeFunction = this.getUserCodeFunction();
         const code: string =
             groupAndBindingString +
-            this.scene.shaderRegister.getAliasShaderName(aliasName, userCode, userCodeFunction);
+            this.scene.shaderRegister.getAliasShaderName(
+                aliasName,
+                userCode,
+                userCodeFunction,
+                this.getShaderFeatureMask(),
+            );
         const output: I_materialBundleOutput = {
             materialType,
             code,

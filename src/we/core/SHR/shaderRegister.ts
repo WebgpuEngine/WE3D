@@ -7,6 +7,7 @@ import {
     WGSL_V_Gbuffers_struct,
     WGSL_reflection_attributes,
 } from './include';
+import { V_GltfFeatureBits } from '../material/gltfPbr/variantKey';
 
 export class ShaderRegister {
     /**include file path,目的统一内外部使用方式 */
@@ -322,6 +323,7 @@ export class ShaderRegister {
         registerName: string,
         useShaderCode: string | undefined = undefined,
         userShaderCodeFunction: string | undefined = undefined,
+        featureMask: bigint | undefined = undefined,
     ): string {
         let code = this._aliasShaderCode.get(registerName);
         if (code) {
@@ -335,10 +337,54 @@ export class ShaderRegister {
             } else {
                 code = this.replaceUserShaderCodeFunction(code, '');
             }
-            return code;
+            return this.formatShaderOfFeature(code, featureMask);
         } else {
             throw new Error(registerName + ' not found');
         }
+    }
+    /**
+     * S8-5 D1：在 renderMode 裁剪之后按材质 feature mask 裁剪 #ifFeature 块。
+     * featureMask 为 undefined 时保守展开全部块（保留所有代码、仅删除指令行），保证默认路径零漂移。
+     */
+    formatShaderOfFeature(shaderCode: string, featureMask: bigint | undefined): string {
+        const lines = this.splitByLine(shaderCode);
+        const newLines: string[] = [];
+        type T_FeatureFrame = { parentActive: boolean; enabled: boolean; elseUsed: boolean };
+        const stack: T_FeatureFrame[] = [];
+        let active = true;
+        for (const perLine of lines) {
+            const lineTrimWithOutFirstSpace = perLine.trimStart();
+            if (lineTrimWithOutFirstSpace.startsWith('#ifFeature')) {
+                const tokens = this.splitBySpace(lineTrimWithOutFirstSpace);
+                const featureId = tokens[1];
+                if (!featureId || !(featureId in V_GltfFeatureBits)) {
+                    throw new Error(`unknown featureId "${featureId ?? ''}" in #ifFeature`);
+                }
+                const bit = V_GltfFeatureBits[featureId];
+                const enabled =
+                    featureMask === undefined ? true : (featureMask & (1n << BigInt(bit))) !== 0n;
+                stack.push({ parentActive: active, enabled, elseUsed: false });
+                active = active && enabled;
+                continue;
+            }
+            if (lineTrimWithOutFirstSpace.startsWith('#elseFeature')) {
+                const frame = stack[stack.length - 1];
+                if (!frame) throw new Error('#elseFeature without #ifFeature');
+                if (frame.elseUsed) throw new Error('duplicate #elseFeature');
+                frame.elseUsed = true;
+                active = frame.parentActive && !frame.enabled;
+                continue;
+            }
+            if (lineTrimWithOutFirstSpace.startsWith('#endFeature')) {
+                const frame = stack.pop();
+                if (!frame) throw new Error('#endFeature without #ifFeature');
+                active = frame.parentActive;
+                continue;
+            }
+            if (active) newLines.push(perLine);
+        }
+        if (stack.length > 0) throw new Error('unterminated #ifFeature');
+        return newLines.join('\n');
     }
     split(code: string, spriteString: string) {
         return code.split(spriteString);

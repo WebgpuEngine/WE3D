@@ -269,4 +269,60 @@ describe('ShaderRegister shader 合成', () => {
             expect(correlated).toBeGreaterThan(0);
         });
     });
+
+    describe('#ifFeature / #elseFeature / #endFeature', () => {
+        const src = [
+            'let a = 1.0;',
+            '#ifFeature core.baseColorTexture',
+            'let b = 2.0;',
+            '#elseFeature',
+            'let c = 3.0;',
+            '#endFeature',
+            '#ifFeature ext.anisotropy',
+            'let d = 4.0;',
+            '#endFeature',
+            'let e = 5.0;',
+        ].join('\n');
+
+        it('置位保留 / 未置位删除 / elseFeature 取反', () => {
+            const on = sr.formatShaderOfFeature(src, 1n << 0n);
+            expect(on).toContain('let b');
+            expect(on).not.toContain('let c');
+            expect(on).not.toContain('let d');
+            const off = sr.formatShaderOfFeature(src, 0n);
+            expect(off).toContain('let c');
+            expect(off).not.toContain('let b');
+            expect(off).not.toContain('let d');
+        });
+
+        it('undefined mask 等价于全部 feature 位置位：保留 #ifFeature 块并裁掉 else 块', () => {
+            const all = sr.formatShaderOfFeature(src, undefined);
+            expect(all).toContain('let b');
+            expect(all).not.toContain('let c');
+            expect(all).toContain('let d');
+            expect(all).not.toContain('#ifFeature');
+            expect(all).not.toContain('#elseFeature');
+            expect(all).not.toContain('#endFeature');
+        });
+
+        it('未知 featureId 与孤立 else 抛错，重复 else 抛错', () => {
+            expect(() =>
+                sr.formatShaderOfFeature('#ifFeature core.unknown\nlet x = 1.0;\n#endFeature', 0n),
+            ).toThrow();
+            expect(() => sr.formatShaderOfFeature('#elseFeature', 0n)).toThrow();
+            expect(() =>
+                sr.formatShaderOfFeature(
+                    '#ifFeature core.baseColorTexture\n#elseFeature\n#elseFeature\n#endFeature',
+                    0n,
+                ),
+            ).toThrow();
+        });
+
+        it('getAliasShaderName 默认路径零漂移（无残留指令）', () => {
+            const code = sr.getAliasShaderName('material.gltfPbr.forward');
+            expect(code).not.toContain('#ifFeature');
+            expect(code).not.toContain('#elseFeature');
+            expect(code).not.toContain('#endFeature');
+        });
+    });
 });

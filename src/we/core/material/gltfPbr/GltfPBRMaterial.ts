@@ -685,6 +685,10 @@ export class GltfPBRMaterial extends BaseMaterial {
         return out.join('\n');
     }
 
+    override getShaderFeatureMask(): bigint | undefined {
+        return BigInt(this.inputValues.description.featureMask);
+    }
+
     override composeShaderBundle(
         aliasName: string,
         materialType: E_materialTypeForBindGroup = E_materialTypeForBindGroup.opacityForward,

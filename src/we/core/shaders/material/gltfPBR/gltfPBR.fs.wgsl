@@ -138,11 +138,11 @@ const V_BIT_VERTEX_COLOR : u32 = 5u;
 const V_BIT_TRANSMISSION : u32 = 25u;
 const V_BIT_VOLUME : u32 = 26u;
 
-fn gltfPbrHasFeature(bit : u32) -> bool {
+fn gltfPbrHasFeature(featureMaskLow : u32, featureMaskHigh : u32, bit : u32) -> bool {
     if (bit < 32u) {
-        return (u_gltfPbr_uniform.featureMaskLow & (1u << bit)) != 0u;
+        return (featureMaskLow & (1u << bit)) != 0u;
     }
-    return (u_gltfPbr_uniform.featureMaskHigh & (1u << (bit - 32u))) != 0u;
+    return (featureMaskHigh & (1u << (bit - 32u))) != 0u;
 }
 
 // KHR_texture_transform T·R·S：u'=sx·cos·u−sy·sin·v+tx，v'=sx·sin·u+sy·cos·v+ty。
@@ -355,6 +355,7 @@ fn gltfPbrLight(
     iridescenceThickness : f32,
     hasTransmission : bool,
     frontFacing : bool,
+    hasAnisotropy : bool,
     anisoTbn : mat3x3f,
     anisoAlphas : vec2f) -> vec4f
 {
@@ -362,7 +363,7 @@ fn gltfPbrLight(
     // S5-6 D8：aniso frame 由 fs 几何 pass 计算一次并写入 GBuffer，此处直接复用同一矩阵，
     // 不再二次调用含 dpdx/dpdy 的 gltfPbrAnisoFrame（两次导数计算在不同 shader 上下文会分叉，
     // 导致 forward 光照用 frame 与 defer 从 GBuffer 读回的 frame 不一致，端面放射条纹出现楔形缺失）。
-    let hasAnisotropy = gltfPbrHasFeature(V_BIT_ANISOTROPY);
+    // S8-5 B3：hasAnisotropy 由 fs 入口预算并传入，避免此处重复读 uniform feature 位。
     var p : st_gltfPbrLightParams;
     p.featureMaskLow = pbr.featureMaskLow;
     p.featureMaskHigh = pbr.featureMaskHigh;
@@ -420,18 +421,23 @@ fn gltfPbrLight(
     init_system_fs();
 
     let pbr = u_gltfPbr_uniform;
+    // S8-5 B2：feature mask 局部化，供本 fs 内所有 gltfPbrHasFeature 调用复用。
+    let featureMaskLow = pbr.featureMaskLow;
+    let featureMaskHigh = pbr.featureMaskHigh;
     // uv / uv1 / normal / metallic / roughness / ao / emissiveRGB / albedo / materialColor
     // 已由 commonGBufferValue.wgsl 声明，此处只赋值，避免重复声明。
 
     // S2-C1 纹理链：baseColor rgb sRGB 已由纹理格式解码；alpha 为线性；与 factor 相乘。
     materialColor = pbr.baseColorFactor;
-    if (gltfPbrHasFeature(V_BIT_BASE_COLOR_TEXTURE)) {
+    #ifFeature core.baseColorTexture
+    if (gltfPbrHasFeature(featureMaskLow, featureMaskHigh, V_BIT_BASE_COLOR_TEXTURE)) {
         let uvT = gltfPbrTransformUv(
             gltfPbrSelectUv(uv, uv1, pbr.uvBaseColorExtra.z),
             pbr.uvBaseColor, pbr.uvBaseColorExtra);
         materialColor = materialColor * textureSample(u_texture_baseColor, u_sampler_baseColor, uvT);
     }
-    if (gltfPbrHasFeature(V_BIT_VERTEX_COLOR)) {
+    #endFeature
+    if (gltfPbrHasFeature(featureMaskLow, featureMaskHigh, V_BIT_VERTEX_COLOR)) {
         materialColor *= vec4f(fsInput.color, fsInput.colorAlpha);
     }
 
@@ -439,7 +445,8 @@ fn gltfPbrLight(
     var rawRoughness = pbr.mrAlpha.y;
     // S6-7 G4d：复用局部值，避免同一 uniform 字段重复读取。
     roughness = max(rawRoughness, 0.0001);
-    if (gltfPbrHasFeature(V_BIT_MR_TEXTURE)) {
+    #ifFeature core.metallicRoughnessTexture
+    if (gltfPbrHasFeature(featureMaskLow, featureMaskHigh, V_BIT_MR_TEXTURE)) {
         let uvT = gltfPbrTransformUv(
             gltfPbrSelectUv(uv, uv1, pbr.uvMetallicRoughnessExtra.z),
             pbr.uvMetallicRoughness, pbr.uvMetallicRoughnessExtra);
@@ -448,23 +455,28 @@ fn gltfPbrLight(
         rawRoughness *= mr.g;
         roughness = max(roughness * mr.g, 0.0001);
     }
+    #endFeature
 
     ao = pbr.mrAlpha.z;
-    if (gltfPbrHasFeature(V_BIT_OCCLUSION_TEXTURE)) {
+    #ifFeature core.occlusionTexture
+    if (gltfPbrHasFeature(featureMaskLow, featureMaskHigh, V_BIT_OCCLUSION_TEXTURE)) {
         let uvT = gltfPbrTransformUv(
             gltfPbrSelectUv(uv, uv1, pbr.uvOcclusionExtra.z),
             pbr.uvOcclusion, pbr.uvOcclusionExtra);
         let occlusionTex = textureSample(u_texture_occlusion, u_sampler_occlusion, uvT);
         ao = 1.0 + pbr.uvOcclusionExtra.w * (occlusionTex.r - 1.0);
     }
+    #endFeature
 
     emissiveRGB = pbr.emissiveFactor.rgb;
-    if (gltfPbrHasFeature(V_BIT_EMISSIVE_TEXTURE)) {
+    #ifFeature core.emissiveTexture
+    if (gltfPbrHasFeature(featureMaskLow, featureMaskHigh, V_BIT_EMISSIVE_TEXTURE)) {
         let uvT = gltfPbrTransformUv(
             gltfPbrSelectUv(uv, uv1, pbr.uvEmissiveExtra.z),
             pbr.uvEmissive, pbr.uvEmissiveExtra);
         emissiveRGB = emissiveRGB * textureSample(u_texture_emissive, u_sampler_emissive, uvT).rgb;
     }
+    #endFeature
 
     // P-01：specularTexture 取线性 A，specularColorTexture 取 sRGB 解码后的 RGB；缺席分量恒 1。
     let specularFlags = u32(pbr.specularIor.w + 0.5);
@@ -489,7 +501,7 @@ fn gltfPbrLight(
 
     // S6-7 G4d：transmission factor 局部缓存（:524 判定与 :534 因数同源）。
     let transmissionFactor = pbr.transmission.x;
-    let hasTransmission = gltfPbrHasFeature(V_BIT_TRANSMISSION) && transmissionFactor > 0.0;
+    let hasTransmission = gltfPbrHasFeature(featureMaskLow, featureMaskHigh, V_BIT_TRANSMISSION) && transmissionFactor > 0.0;
     var transmissionTex = 1.0;
     #weStart
     #renderMode forward Msaa blend transmission clusteredForward clusteredForwardPicking MsaaInfo
@@ -505,7 +517,7 @@ fn gltfPbrLight(
     // S8-5 #2：defer 的 transmissionT 恒 0（deferRender 置零），透射纹理白采样，跳过。
     #weEnd
     let transmissionT = gltfPbrTransmissionFactor(transmissionFactor, transmissionTex);
-    let hasVolumeBoundary = hasTransmission && gltfPbrHasFeature(V_BIT_VOLUME) && pbr.volume.x > 0.0;
+    let hasVolumeBoundary = hasTransmission && gltfPbrHasFeature(featureMaskLow, featureMaskHigh, V_BIT_VOLUME) && pbr.volume.x > 0.0;
     let volumeFrontFacing = frontFacing != (fsInput.modelScaleAndOrientation.w < 0.0);
     let materialFrontFacing = select(frontFacing, volumeFrontFacing, hasVolumeBoundary);
     var volumeThickness = select(0.0, pbr.volume.x, hasVolumeBoundary);
@@ -637,7 +649,7 @@ fn gltfPbrLight(
     var anisotropyStrength = pbr.anisotropy.x;
     // S6-7 L4：anisotropy 位在纹理门控（:653）与 frame 构造（:725）各判一次，缓存位本身。
     // 注意两处条件不同：纹理门控还含 anisotropy.z>0.5，不可合并为同一布尔。
-    let hasAnisotropyFeature = gltfPbrHasFeature(V_BIT_ANISOTROPY);
+    let hasAnisotropyFeature = gltfPbrHasFeature(featureMaskLow, featureMaskHigh, V_BIT_ANISOTROPY);
     let hasAnisotropyTexture =
         hasAnisotropyFeature && pbr.anisotropy.z > 0.5;
     //#ifTexture anisotropy
@@ -652,7 +664,8 @@ fn gltfPbrLight(
     }
     //#endif
 
-    if (gltfPbrHasFeature(V_BIT_NORMAL_TEXTURE)) {
+    #ifFeature core.normalTexture
+    if (gltfPbrHasFeature(featureMaskLow, featureMaskHigh, V_BIT_NORMAL_TEXTURE)) {
         // RFC-01/O2：法线纹理 UV = texCoord 选择 + 该 textureInfo 自身的 KHR_texture_transform。
         // 每个材质按自己的 transform 走，无需按资产/几何做任何分支。
         let uvT = gltfPbrTransformUv(
@@ -666,6 +679,7 @@ fn gltfPbrLight(
             normal, fsInput.worldPosition, uvT, fsInput.tangent.xyz);
         normal = normalize(tbn * normalize(vec3f(mapNormal.xy * scale, mapNormal.z)));
     }
+    #endFeature
     // RFC-04 D5：双面材质背面法线必须在光照前取反；单面材质不受影响。
     if (!hasVolumeBoundary && pbr.doubleSided == 1u && !frontFacing) {
         normal = -normal;
@@ -710,6 +724,7 @@ fn gltfPbrLight(
     // S5-6 D8：aniso frame 在此计算一次，写 GBuffer 与 forward 光照共用同一矩阵（单一真源）。
     var anisoTbn = mat3x3f(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
     var anisoAlphas = vec2f(0.0);
+    #ifFeature ext.anisotropy
     if (hasAnisotropyFeature) {
         anisoTbn = gltfPbrAnisoFrame(
             normal, geometricNormal, fsInput.worldPosition, normalUv, fsInput.tangent,
@@ -719,9 +734,10 @@ fn gltfPbrLight(
         deferAnisoTb = anisoTbn[1];
         deferAnisoStrength = anisotropyStrength;
     }
+    #endFeature
     // S6-7 L4：feature 位 19–24 连续映射到 bit0–5，一次移位掩码等价替代 6 次 select。
     // 用 gltfPbrHasFeature 同源的 u_gltfPbr_uniform.featureMaskLow（互斥清位已在 CPU 端完成）。
-    lobeFlags = (u_gltfPbr_uniform.featureMaskLow >> 19u) & 0x3fu;
+    lobeFlags = (featureMaskLow >> 19u) & 0x3fu;
 
 #replace user_shader_code
 
@@ -734,7 +750,7 @@ fn gltfPbrLight(
                 specularA, specularColorTex, select(0.0, transmissionT, hasTransmission), volumeThickness,
                 ccFactor, ccRoughness, ccNormal,
                 sheenColor, sheenRoughness, iridescenceFactor, iridescenceThickness, hasTransmission, materialFrontFacing,
-                anisoTbn, anisoAlphas);
+                hasAnisotropyFeature, anisoTbn, anisoAlphas);
         } else {
             materialColor = vec4f(albedo + emissiveRGB * emissiveIntensity, materialColor.a);
         }

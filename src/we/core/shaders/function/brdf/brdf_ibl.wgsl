@@ -22,7 +22,10 @@ fn gltfPbrIblGgxFresnel(
     ab : vec2f) -> vec3f
 {
     let Fr = max(vec3f(1.0 - roughness), F0) - F0;
-    let kS = F0 + Fr * pow(1.0 - NdotV, 5.0);
+    // S8-5 C：官方 ibl.glsl 的 x2*x2*x，替代 pow(...,5.0)。
+    let x = 1.0 - NdotV;
+    let x2 = x * x;
+    let kS = F0 + Fr * x2 * x2 * x;
     let FssEss = specularWeight * (kS * ab.x + vec3f(ab.y));
 
     let Ems = 1.0 - (ab.x + ab.y);
