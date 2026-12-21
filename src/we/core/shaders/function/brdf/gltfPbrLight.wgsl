@@ -190,6 +190,7 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
     }
 
     var Lo = vec3f(0.0);
+    #ifFeature scene.punctualLighting
     let lightRange = gltfPbrLightPrepareLightsHook(p.screenPosition, worldPosition);
 
     if (lightRange.total > 0u) {
@@ -256,7 +257,11 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
                 metalLayer = vec3f(0.0);
             }
 
+            #ifFeature scene.shadowSampling
             let visibility = getVisibilityOflight(light, worldPosition, p.normal);
+            #elseFeature
+            let visibility = 1.0;
+            #endFeature
             var dielectricLayer = diffuse + specular;
             var metalLayerIrid = metalLayer;
             if (iridFactor > 0.0) {
@@ -302,6 +307,7 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
             Lo = Lo + layerContribution;
         }
     }
+    #endFeature
 
     var ambientIbl = vec3f(0.0);
     var specularIbl = vec3f(0.0);

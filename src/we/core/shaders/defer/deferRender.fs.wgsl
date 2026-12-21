@@ -263,6 +263,7 @@ fn calcLightAndShadow(
     let wo = normalize(default_camera_position - worldPosition);
     var Lo = vec3(0.0);
     //计算光照模型
+    #ifFeature scene.punctualLighting
     if(u_lights.lightNumber >0)
     {
         for (var i : u32 = 0; i < u_lights.lightNumber; i = i + 1)
@@ -273,7 +274,11 @@ fn calcLightAndShadow(
 
             //计算当前光源的可见性
             let onelight = u_lights.lights[i ];  
-            var visibility = getVisibilityOflight(onelight,worldPosition,normal); 
+            #ifFeature scene.shadowSampling
+            var visibility = getVisibilityOflight(onelight,worldPosition,normal);
+            #elseFeature
+            var visibility = 1.0;
+            #endFeature
             //分别计算PBR和Phong光照模型
             if(materialKind==1){
                 // S6-7 L2：复用循环已载入的 onelight，避免 4 次重复 storage 数组索引。
@@ -334,6 +339,7 @@ fn calcLightAndShadow(
                 }
         }
     }
+    #endFeature
     var finialColor:vec4f=vec4f(0);
     if(materialKind==1){
         let ambient = get_ambient_color(albedo, ao);

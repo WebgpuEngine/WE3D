@@ -9,6 +9,7 @@ import { EntityManager } from '../entity/entityManager';
 import { InputManager } from '../input/inputManager';
 import { LightsManager } from '../light/lightsManager';
 import { MaterialManager } from '../material/materialManager';
+import { SceneLightingVariantTracker } from './sceneLightingVariant';
 import type { boundingBox } from '../math/Box';
 import type { boundingSphere } from '../math/sphere';
 import { pickupManager } from '../pickup/pickupManager';
@@ -314,6 +315,7 @@ export class Scene {
     materialManager!: MaterialManager;
     /**光源管理器 */
     lightsManager!: LightsManager;
+    private lightingVariant = new SceneLightingVariantTracker();
     /**输入管理器 */
     inputManager!: InputManager;
     /**拾取管理器 */
@@ -548,6 +550,7 @@ export class Scene {
         this.skinsManager = new SkinsManager(this);
         this.entityManager = new EntityManager(this);
         this.lightsManager = new LightsManager(this);
+        this.lightingVariant.initialize(this);
         this.cameraManager = new CameraManager({ scene: this });
         this.inputManager = new InputManager(this);
         this.pickupManager = new pickupManager(this);
@@ -786,19 +789,15 @@ export class Scene {
         if (this.renderMode === 'clusteredForward')
             await this.clusterLightManager.applyPendingChanges();
         this.onUpdate();
-
         //texture manager
         this.textureManager.update(this.clock);
         //material manager
         this.materialManager.update(this.clock);
-
         //render target manager
         //physices engine manager
-
         //animation manager update, 动画更新需要在entity更新之前(插值会改变TRS值)
         this.animationManager.update(this.clock); //动画更新
         this.animationGroupManager.update(this.clock); //动画组更新,需要在动画更新之前
-
         //root update :entiy ,light,camera 共性基础（位置、旋转、缩放、矩阵）
         if (this.renderMode === 'clusteredForward')
             this.cameraManager.prepareClusteredForwardCameras();
@@ -809,6 +808,7 @@ export class Scene {
         this.skinsManager.update(this.clock);
 
         this.updateBVH();
+        this.lightingVariant.sync(this);
         //entity 与 instance的更新（uniform，storage）
         this.entityManager.update(this.clock);
 

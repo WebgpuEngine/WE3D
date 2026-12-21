@@ -8,7 +8,7 @@
  * 不驱动 WGSL 特化（`#ifFeature` 归 S4-a）。`VariantResolver` 的完整实现与 key 消费归 S4-a。
  */
 
-/** 64-bit feature 位表：featureId → bit。预留位（core 10–15 / 56–63 / openpbr 48–55）不注册，恒不可置位。 */
+/** 64-bit feature 位表：featureId → bit。预留位（core 10–15 / openpbr 48–55 / 58–63）不注册；56–57 为运行时场景光照位。 */
 export const V_GltfFeatureBits: Readonly<Record<string, number>> = Object.freeze({
     'core.baseColorTexture': 0,
     'core.metallicRoughnessTexture': 1,
@@ -52,6 +52,8 @@ export const V_GltfFeatureBits: Readonly<Record<string, number>> = Object.freeze
     'blend.overOperator': 45,
     'blend.alphaToCoverage': 46,
     'ext.scatter': 47,
+    'scene.punctualLighting': 56,
+    'scene.shadowSampling': 57,
 });
 
 /** glTF PBR v2 seed 固定前缀（RFC-01 §3.3.3，版本由 familyVersion=v2 表达）。 */
@@ -70,6 +72,14 @@ export type T_GltfVariantSeed = {
 };
 
 const MASK_64 = 0xffffffffffffffffn;
+
+/** 除运行时光照位外全部置位：defer 全屏 pass 无材质静态 mask，需保守保留所有 lobe 块。 */
+export const V_ALL_STATIC_FEATURE_MASK =
+    MASK_64 &
+    ~(
+        (1n << BigInt(V_GltfFeatureBits['scene.punctualLighting'])) |
+        (1n << BigInt(V_GltfFeatureBits['scene.shadowSampling']))
+    );
 const FNV_OFFSET_BASIS_64 = 0xcbf29ce484222325n;
 const FNV_PRIME_64 = 0x100000001b3n;
 
@@ -127,6 +137,19 @@ export function gltfFeatureIdsToMask(featureIds: readonly string[]): bigint {
     let mask = 0n;
     for (const id of applyGltfFeatureExclusions(featureIds)) {
         mask |= 1n << BigInt(V_GltfFeatureBits[id]);
+    }
+    return mask & MASK_64;
+}
+
+/** 场景级光照位：0 灯返回 0；有灯无阴影只置 punctual，有投影灯再置 shadow。 */
+export function computeSceneLightingFeatureMask(
+    hasPunctualLights: boolean,
+    hasShadowCastingLights: boolean,
+): bigint {
+    if (!hasPunctualLights) return 0n;
+    let mask = 1n << BigInt(V_GltfFeatureBits['scene.punctualLighting']);
+    if (hasShadowCastingLights) {
+        mask |= 1n << BigInt(V_GltfFeatureBits['scene.shadowSampling']);
     }
     return mask & MASK_64;
 }

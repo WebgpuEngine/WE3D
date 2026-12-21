@@ -3,6 +3,7 @@ import { commmandType } from '../command/base';
 import { BaseDrawCommand, IV_BaseDrawCommand } from '../command/BaseDrawCommand';
 import { CopyCommandT2T } from '../command/copyCommandT2T';
 import { E_GBufferNames } from '../gbuffers/base';
+import { getSceneShaderFeatureMask } from '../scene/sceneLightingVariant';
 import { Scene } from '../scene/scene';
 
 import { E_shaderRegisterAlianName } from '../SHR/include';
@@ -375,6 +376,9 @@ export class DeferDrawCommandGenerator {
             // let shaderCode = this.outPutShaderCode(bundle.shaderTemplateFinal);
             const shaderCode = this.scene.shaderRegister.getAliasShaderName(
                 E_shaderRegisterAlianName.defer,
+                undefined,
+                undefined,
+                getSceneShaderFeatureMask(this.scene),
             );
             this.shaderModule = this.device.createShaderModule({
                 label: 'DeferRender',

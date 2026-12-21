@@ -18,6 +18,7 @@ import { Clock } from '../../scene/clock';
 import { gpuBufferStats } from '../../profile/gpuBufferStats';
 import { Texture } from '../../texture/texture';
 import type { E_renderPassName } from '../../scene/renderManager';
+import { getSceneLightingFeatureMask } from '../../scene/sceneLightingVariant';
 import type {
     I_GltfTextureRef,
     I_GltfTextureTransform,
@@ -686,7 +687,10 @@ export class GltfPBRMaterial extends BaseMaterial {
     }
 
     override getShaderFeatureMask(): bigint | undefined {
-        return BigInt(this.inputValues.description.featureMask);
+        return (
+            BigInt(this.inputValues.description.featureMask) |
+            getSceneLightingFeatureMask(this.scene)
+        );
     }
 
     override composeShaderBundle(

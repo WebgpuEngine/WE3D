@@ -437,9 +437,11 @@ fn gltfPbrLight(
         materialColor = materialColor * textureSample(u_texture_baseColor, u_sampler_baseColor, uvT);
     }
     #endFeature
+    #ifFeature core.vertexColor
     if (gltfPbrHasFeature(featureMaskLow, featureMaskHigh, V_BIT_VERTEX_COLOR)) {
         materialColor *= vec4f(fsInput.color, fsInput.colorAlpha);
     }
+    #endFeature
 
     metallic = pbr.mrAlpha.x;
     var rawRoughness = pbr.mrAlpha.y;
@@ -479,6 +481,7 @@ fn gltfPbrLight(
     #endFeature
 
     // P-01：specularTexture 取线性 A，specularColorTexture 取 sRGB 解码后的 RGB；缺席分量恒 1。
+    #ifFeature ext.specular
     let specularFlags = u32(pbr.specularIor.w + 0.5);
     var specularA = 1.0;
     //#ifTexture specular
@@ -498,8 +501,13 @@ fn gltfPbrLight(
         specularColorTex = textureSample(u_texture_specularColor, u_sampler_specularColor, uvT).rgb;
     }
     //#endif
+    #elseFeature
+    let specularA = 1.0;
+    let specularColorTex = vec3f(1.0);
+    #endFeature
 
     // S6-7 G4d：transmission factor 局部缓存（:524 判定与 :534 因数同源）。
+    #ifFeature ext.transmission
     let transmissionFactor = pbr.transmission.x;
     let hasTransmission = gltfPbrHasFeature(featureMaskLow, featureMaskHigh, V_BIT_TRANSMISSION) && transmissionFactor > 0.0;
     var transmissionTex = 1.0;
@@ -521,6 +529,14 @@ fn gltfPbrLight(
     let volumeFrontFacing = frontFacing != (fsInput.modelScaleAndOrientation.w < 0.0);
     let materialFrontFacing = select(frontFacing, volumeFrontFacing, hasVolumeBoundary);
     var volumeThickness = select(0.0, pbr.volume.x, hasVolumeBoundary);
+    #elseFeature
+    let transmissionT = 0.0;
+    let hasTransmission = false;
+    let hasVolumeBoundary = false;
+    let volumeFrontFacing = frontFacing;
+    let materialFrontFacing = frontFacing;
+    var volumeThickness = 0.0;
+    #endFeature
     #weStart
     #renderMode forward Msaa blend transmission clusteredForward clusteredForwardPicking MsaaInfo
     //#ifTexture volumeThickness
@@ -534,16 +550,19 @@ fn gltfPbrLight(
     #renderMode defer
     // S8-5 #2：defer 的 p.volumeThickness 恒 0（deferRender 置零），厚度纹理白采样，跳过。
     #weEnd
+    #ifFeature ext.transmission
     if (hasTransmission) {
         metallic = clamp(metallic, 0.0, 1.0);
         rawRoughness = clamp(rawRoughness, 0.0, 1.0);
         roughness = max(rawRoughness, 0.0001);
     }
+    #endFeature
 
     let geometricNormal = normalize(fsInput.normal);
     normal = geometricNormal;
 
     // P-02：clearcoat 三张纹理逐像素调制 factor/roughness/normal；缺席分量恒 1 / 几何法线。
+    #ifFeature ext.clearcoat
     let ccFlags = u32(pbr.clearcoat.w + 0.5);
     var ccFactor = pbr.clearcoat.x;
     //#ifTexture clearcoat
@@ -585,8 +604,14 @@ fn gltfPbrLight(
     if (!hasVolumeBoundary && pbr.doubleSided == 1u && !frontFacing) {
         ccNormal = -ccNormal;
     }
+    #elseFeature
+    let ccFactor = 0.0;
+    let ccRoughness = 0.0;
+    let ccNormal = geometricNormal;
+    #endFeature
 
     // P-03：sheen 两纹理逐像素调制 color/roughness；缺席分量恒 1。
+    #ifFeature ext.sheen
     let sheenFlags = pbr.sheenFlags;
     var sheenColor = pbr.sheen.rgb;
     //#ifTexture sheenColor
@@ -608,8 +633,13 @@ fn gltfPbrLight(
     }
     //#endif
     let sheenRoughness = clamp(sheenRough, 0.0, 1.0);
+    #elseFeature
+    let sheenColor = vec3f(0.0);
+    let sheenRoughness = 0.0;
+    #endFeature
 
     // P-04：iridescence factor(R 线性) × 纹理 R；thickness 无纹理时取 maximum，有纹理时 mix(min,max,G)。
+    #ifFeature ext.iridescence
     var iridescenceFactor = pbr.iridescence.x;
     // S6-7 G4d：iridescence thickness 上界局部缓存（:619 初始与 :635 mix 同源）。
     let iridescenceMax = pbr.iridescence.w;
@@ -641,9 +671,15 @@ fn gltfPbrLight(
     // S5-6 D8 iridescence：采样后的逐像素 factor 写入 GBuffer b 通道；defer 直接消费。
     // thickness 无纹理时为 pbr.iridescence.w 常量，与 forward 同口径；有纹理场景另需通道。
     deferIridescenceFactor = iridescenceFactor;
+    #elseFeature
+    let iridescenceFactor = 0.0;
+    let iridescenceThickness = 0.0;
+    deferIridescenceFactor = 0.0;
+    #endFeature
 
     // P-05：O3 getNormalInfo() 用 normalTexture 的 UV 构造切线基；与 anisotropyTexture 采样 UV 分开。
     var normalUv = uv;
+    #ifFeature ext.anisotropy
     var uvA = uv;
     var anisotropyDir = vec2f(1.0, 0.0);
     var anisotropyStrength = pbr.anisotropy.x;
@@ -663,6 +699,11 @@ fn gltfPbrLight(
         anisotropyStrength = clamp(anisotropyStrength * anisotropySample.b, 0.0, 1.0);
     }
     //#endif
+    #elseFeature
+    let anisotropyDir = vec2f(1.0, 0.0);
+    let anisotropyStrength = pbr.anisotropy.x;
+    let hasAnisotropyFeature = false;
+    #endFeature
 
     #ifFeature core.normalTexture
     if (gltfPbrHasFeature(featureMaskLow, featureMaskHigh, V_BIT_NORMAL_TEXTURE)) {

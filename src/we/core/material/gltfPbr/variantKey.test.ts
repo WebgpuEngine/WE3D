@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
+    V_ALL_STATIC_FEATURE_MASK,
     V_GltfFeatureBits,
     V_GltfVariantSchema,
     normalizeGltfFeatureIds,
     applyGltfFeatureExclusions,
     gltfFeatureIdsToMask,
+    computeSceneLightingFeatureMask,
     formatGltfMaskHex,
     deriveGltfLightingMode,
     computeGltfVariantSeed,
@@ -39,11 +41,29 @@ describe('A3 · V_GltfFeatureBits 位表（RFC-01 §3.2）', () => {
         expect(V_GltfFeatureBits['geo.morphTangent']).toBe(34);
         expect(V_GltfFeatureBits['ext.lightsPunctual']).toBe(38);
         expect(V_GltfFeatureBits['ext.scatter']).toBe(47);
+        expect(V_GltfFeatureBits['scene.punctualLighting']).toBe(56);
+        expect(V_GltfFeatureBits['scene.shadowSampling']).toBe(57);
     });
 
-    it('预留位（core 10-15 / openpbr 48-55 / 56-63）不注册', () => {
+    it('预留位（core 10-15 / openpbr 48-55 / 58-63）不注册', () => {
         expect(Object.values(V_GltfFeatureBits).some((bit) => bit >= 10 && bit <= 15)).toBe(false);
-        expect(Object.values(V_GltfFeatureBits).some((bit) => bit >= 48)).toBe(false);
+        expect(Object.values(V_GltfFeatureBits).some((bit) => bit >= 48 && bit <= 55)).toBe(false);
+        expect(Object.values(V_GltfFeatureBits).some((bit) => bit >= 58)).toBe(false);
+    });
+});
+
+describe('运行时场景光照位', () => {
+    it('全静态 mask 清除 56/57，保留其余位', () => {
+        expect(V_ALL_STATIC_FEATURE_MASK & (1n << 56n)).toBe(0n);
+        expect(V_ALL_STATIC_FEATURE_MASK & (1n << 57n)).toBe(0n);
+        expect(V_ALL_STATIC_FEATURE_MASK & 0xffffffffffffffn).toBe(0xffffffffffffffn);
+    });
+
+    it('0 灯返回 0，有灯无阴影只置 punctual，有投影灯再置 shadow', () => {
+        expect(computeSceneLightingFeatureMask(false, false)).toBe(0n);
+        expect(computeSceneLightingFeatureMask(false, true)).toBe(0n);
+        expect(computeSceneLightingFeatureMask(true, false)).toBe(1n << 56n);
+        expect(computeSceneLightingFeatureMask(true, true)).toBe((1n << 56n) | (1n << 57n));
     });
 });
 
