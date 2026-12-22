@@ -136,17 +136,24 @@ export async function getGPUTexture(
 ) {
     const images = scope.DataLoader.getImages();
     if (images) {
-        const perImageData = await scope.DataLoader.getImage(
-            Number(id),
-            format === 'rgba8unorm' ? 'none' : 'default',
-        );
-        if (!perImageData) {
+        const colorSpaceConversion: ColorSpaceConversion =
+            format === 'rgba8unorm' ? 'none' : 'default';
+        // S9-1-b：优先走完整 mip 链（KTX2 多级）；loader 未提供时回退单 level。
+        const mipLevels = await scope.DataLoader.getImageLevels?.(Number(id), colorSpaceConversion);
+        const levels: ImageBitmap[] | undefined =
+            mipLevels && mipLevels.length > 0
+                ? mipLevels
+                : [await scope.DataLoader.getImage(Number(id), colorSpaceConversion)].filter(
+                      (item): item is ImageBitmap => Boolean(item),
+                  );
+        if (!levels || levels.length === 0) {
             console.error('getGPUTextures error, id:', id);
             return;
         }
         const gpuTexture = scope.device.createTexture({
             label: id.toString(),
-            size: [perImageData.width, perImageData.height],
+            size: [levels[0].width, levels[0].height],
+            mipLevelCount: levels.length,
             format: format,
             usage:
                 GPUTextureUsage.TEXTURE_BINDING |
@@ -154,15 +161,18 @@ export async function getGPUTexture(
                 GPUTextureUsage.COPY_DST |
                 GPUTextureUsage.RENDER_ATTACHMENT,
         });
-        scope.device.queue.copyExternalImageToTexture(
-            { source: perImageData as ImageBitmap, flipY: false }, //翻转Y轴,纹理错误
-            /**
-             * 存储的纹理像素不得进行预乘
-             * https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#reference-material-pbrmetallicroughness
-             */
-            { texture: gpuTexture, premultipliedAlpha: premultipliedAlpha },
-            [perImageData.width, perImageData.height],
-        );
+        for (let i = 0; i < levels.length; i++) {
+            const level = levels[i];
+            scope.device.queue.copyExternalImageToTexture(
+                { source: level as ImageBitmap, flipY: false }, //翻转Y轴,纹理错误
+                /**
+                 * 存储的纹理像素不得进行预乘
+                 * https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#reference-material-pbrmetallicroughness
+                 */
+                { texture: gpuTexture, premultipliedAlpha: premultipliedAlpha, mipLevel: i },
+                [level.width, level.height],
+            );
+        }
         scope.modelRes.GPUTexture.set(`${Number(id)}:${format}:${premultipliedAlpha}`, gpuTexture);
         return gpuTexture;
     } else {

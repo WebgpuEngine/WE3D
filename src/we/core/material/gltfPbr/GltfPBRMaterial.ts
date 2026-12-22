@@ -430,6 +430,12 @@ export class GltfPBRMaterial extends BaseMaterial {
                   attenuationColor?: number[];
               }
             | undefined;
+        // S9-1-d：两项新扩展参数写入 transmission/volume 的保留位（不扩 800B uniform）。
+        const diffuseTransmissionBlock = ext['KHR_materials_diffuse_transmission'] as
+            | { diffuseTransmissionFactor?: number; diffuseTransmissionColorFactor?: number[] }
+            | undefined;
+        const dispersionBlock = ext['KHR_materials_dispersion'] as
+            { dispersion?: number } | undefined;
         const views = this.uniformArrayBufferViews;
 
         views.baseColorFactor.set(pbr.baseColorFactor);
@@ -495,8 +501,16 @@ export class GltfPBRMaterial extends BaseMaterial {
         // S6-3：正规化到 transmission.y；z 恢复保留位，shader 打包时再映射到 BRDF 的 .z。
         views.transmission[1] =
             (this.scene as I_SceneWithGltfPbrIblIntensity).gltfPbrIblIntensity ?? 1;
-        views.transmission[2] = 0;
-        views.transmission[3] = 0;
+        // S9-1-d：transmission.z = dispersion（标量），transmission.w = diffuseTransmissionFactor。
+        // 两项仅 forward 消费，defer 侧 feature 位被清、不读保留位。
+        views.transmission[2] = Math.min(
+            Math.max(dispersionBlock?.dispersion ?? 0, 0),
+            V_MAX_FINITE_F32,
+        );
+        views.transmission[3] = Math.min(
+            Math.max(diffuseTransmissionBlock?.diffuseTransmissionFactor ?? 0, 0),
+            1,
+        );
         views.volume[0] = Math.min(volumeBlock?.thicknessFactor ?? 0, V_MAX_FINITE_F32);
         const attenuationDistance = volumeBlock?.attenuationDistance ?? 0;
         views.volume[1] =

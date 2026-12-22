@@ -12,6 +12,9 @@ const V_BIT_SHEEN : u32 = 21u;
 const V_BIT_IRIDESCENCE : u32 = 22u;
 const V_BIT_SPECULAR : u32 = 23u;
 const V_BIT_IOR : u32 = 24u;
+// S9-1-d：仅 forward 消费的两项 lobe（defer 侧 feature 位被清、extraLobes=0）。
+const V_BIT_DISPERSION : u32 = 28u;
+const V_BIT_DIFFUSE_TRANSMISSION : u32 = 29u;
 
 struct st_gltfPbrLightParams {
     featureMaskLow : u32,
@@ -64,6 +67,8 @@ struct st_gltfPbrLightParams {
 
     hasTransmission : u32,
     frontFacing : u32,
+    // S9-1-d：x=dispersion, y=diffuseTransmissionFactor, z/w 保留。defer 侧填 0（保守跳过）。
+    extraLobes : vec4f,
 };
 
 fn gltfPbrLightHasFeature(low : u32, high : u32, bit : u32) -> bool {
@@ -275,6 +280,23 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
             }
             let baseLayer = mix(dielectricLayer, metalLayerIrid, p.metallic);
             var layerContribution = baseLayer * radiance * visibility;
+
+            // S9-1-d · KHR_materials_diffuse_transmission（仅 forward）：官方
+            // diffuse_btdf = clampedDot(-n,l)·BRDF_lambertian(colorFactor)，
+            // l_diffuse = mix(l_diffuse, btdf, factor)。colorFactor 取默认白（最小实现，无纹理消费）。
+            #ifFeature ext.diffuseTransmission
+            if (gltfPbrLightHasFeature(p.featureMaskLow, p.featureMaskHigh, V_BIT_DIFFUSE_TRANSMISSION)) {
+                let dtFactor = clamp(p.extraLobes.y, 0.0, 1.0);
+                if (dtFactor > 0.0) {
+                    let backNdotL = clamp(dot(-p.normal, wi), 0.0, 1.0);
+                    let diffuseBtdf = backNdotL * radiance * visibility * vec3f(1.0) / 3.14159265359;
+                    let litDiffuse = baseLayer * radiance * visibility;
+                    layerContribution = mix(litDiffuse, diffuseBtdf, dtFactor)
+                        + (layerContribution - litDiffuse);
+                }
+            }
+            #endFeature
+
             if (transmissionActive) {
                 let exitWorld = worldPosition + ray;
                 let exitLight = gltfPbrPunctualLightAt(light, exitWorld);
@@ -341,9 +363,13 @@ fn gltfPbrLightShared(p : st_gltfPbrLightParams) -> vec4f {
         if (hasOpticalTransmission) {
             let ambientDiffuse = ambientIbl + localAmbient;
             var diffuseInput = ambientDiffuse;
+            // S9-1-d：dispersion（仅 forward）按官方 halfSpread=(ior-1)*0.025*dispersion
+            // 做三通道 ior 偏移；hook 内逐通道采样 backdrop，defer 侧 dispersion=0 时退化为单 ior。
+            let dispersion = p.extraLobes.x;
+            let iorForHook = iorScale;
             diffuseInput = gltfPbrLightTransmissionBackdropHook(
-                p.screenPosition, worldPosition, ray, iorScale, p.rawRoughness, p.transmissionT,
-                envBRDF, f0, f90, volumeTransmission, p.albedo, ambientDiffuse);
+                p.screenPosition, worldPosition, ray, iorForHook, p.rawRoughness, p.transmissionT,
+                envBRDF, f0, f90, volumeTransmission, p.albedo, ambientDiffuse, dispersion);
             let Fdi = gltfPbrIblGgxFresnel(NdotV, iblRoughness, f0Base, specularWeight, envBRDF);
             let Fme = gltfPbrIblGgxFresnel(NdotV, iblRoughness, p.albedo, 1.0, envBRDF);
             let dielectric = mix(Fdi, iridDielectric, iridFactor);

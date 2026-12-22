@@ -73,6 +73,8 @@ export interface IV_ExtensionValidator {
  * - 存量容器/压缩/纹理扩展 KHR_draco_mesh_compression / EXT_meshopt_compression / KHR_texture_basisu /
  *   EXT_texture_webp 为 supported（已实现）。
  * - 批 A 4 项 + 批 B 8 项按 D2「支持」判定列入 supported（S2 批次 C/D 实现；handler 注册见 A2）。
+ * - S9-1-a：节点类 KHR_node_visibility / hoverability / selectability 由 deferred 转 supported
+ *   （消费点 `nodeExtensionApplier.ts`；visibility → NodeObject.Enable 递归，另两项仅数据落点）。
  * - D2 判定「推迟 / Unsupported」的项列入 deferred：required 拒载、used 告警。
  * - 未在 RFC-04 取舍表登记的扩展名返回函数时为 unknown（由下方兜底处理）。
  */
@@ -94,12 +96,18 @@ const V_SUPPORTED_EXTENSIONS: readonly string[] = [
     'KHR_materials_ior',
     'KHR_materials_transmission',
     'KHR_materials_volume',
+    // S9-1-d：diffuse_transmission / dispersion 转 supported（仅 forward lobe，见 S9-1-d 方案）。
+    'KHR_materials_diffuse_transmission',
+    'KHR_materials_dispersion',
+    // S9-1-a：节点类扩展，消费点见 nodeExtensionApplier.ts。
+    'KHR_node_visibility',
+    'KHR_node_hoverability',
+    'KHR_node_selectability',
 ];
 
 /** 逐项「推迟 / Unsupported」：required 拒载、used 告警（RFC-04 §2.2/§2.3）。 */
 const V_DEFERRED_EXTENSIONS: readonly string[] = [
-    'KHR_materials_diffuse_transmission',
-    'KHR_materials_dispersion',
+    // S9-1-d：retroreflection 拍板标 Unsupported（本地无规范/GLSL/模型），required 拒载。
     'KHR_materials_retroreflection',
     'KHR_materials_variants',
     'KHR_materials_scatter',
@@ -107,9 +115,6 @@ const V_DEFERRED_EXTENSIONS: readonly string[] = [
     'KHR_animation_pointer',
     'KHR_gaussian_splatting',
     'KHR_interactivity',
-    'KHR_node_hoverability',
-    'KHR_node_selectability',
-    'KHR_node_visibility',
     'KHR_xmp_json_ld',
 ];
 

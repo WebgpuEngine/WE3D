@@ -10,7 +10,7 @@
  * （例如改成 CDN / 自定义目录 / 自研解码）；缺省时懒加载 `public/basis/` 的官方 transcoder。
  */
 import { createBrowserBasisTranscoder } from './basisTranscoderBrowser';
-import { transcodeKTX2ToImageBitmap } from './ktx2ImageDecoder';
+import { transcodeKTX2ToImageBitmap, transcodeKTX2ToMipLevels } from './ktx2ImageDecoder';
 import { KTX2_MIME_TYPE } from './imageMimeType';
 
 /** 把某 MIME 的压缩纹理字节转成可上传 GPU 的 `ImageBitmap` */
@@ -62,5 +62,40 @@ export async function transcodeTexture(mime: string, bytes: Uint8Array): Promise
                 'Use registerTextureTranscoder(mime, loader) to register one.',
         );
     }
+    return transcoder(bytes);
+}
+
+/** S9-1-b · 把某 MIME 的压缩纹理字节转成完整 mip 链（level 0 在前） */
+export type T_TextureMipTranscoder = (bytes: Uint8Array) => Promise<ImageBitmap[]>;
+
+/** S9-1-b · 内置默认 mip 转码器：KTX2 走完整 mip 链，其余 MIME 不提供（宿主可注册） */
+const DEFAULT_MIP_TRANSCODERS: Record<string, T_TextureMipTranscoder> = {
+    [KTX2_MIME_TYPE]: async (bytes) =>
+        transcodeKTX2ToMipLevels(bytes, await createBrowserBasisTranscoder()),
+};
+
+const mipOverrides = new Map<string, T_TextureMipTranscoder>();
+
+/** 注册 / 覆盖某个 MIME 的 mip 转码器 */
+export function registerTextureMipTranscoder(
+    mime: string,
+    transcoder: T_TextureMipTranscoder,
+): void {
+    mipOverrides.set(mime, transcoder);
+}
+
+/** 取某 MIME 的 mip 转码器；未注册返回 undefined */
+export function getTextureMipTranscoder(mime: string): T_TextureMipTranscoder | undefined {
+    if (mipOverrides.has(mime)) return mipOverrides.get(mime) || undefined;
+    return DEFAULT_MIP_TRANSCODERS[mime];
+}
+
+/** 按 MIME 分流到完整 mip 链转码；无 mip 转码器返回 undefined（调用方回退单 level） */
+export async function transcodeTextureMips(
+    mime: string,
+    bytes: Uint8Array,
+): Promise<ImageBitmap[] | undefined> {
+    const transcoder = getTextureMipTranscoder(mime);
+    if (!transcoder) return undefined;
     return transcoder(bytes);
 }

@@ -22,8 +22,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "build:lib": "vite build --config vite.lib.config.ts && node scripts/build-draco-worker.mjs",
+    "build:lib": "vite build --config vite.lib.config.ts && node scripts/build-draco-worker.mjs && node scripts/build-meshopt-worker.mjs",
     "build:draco-worker": "node scripts/build-draco-worker.mjs",
+    "build:meshopt-worker": "node scripts/build-meshopt-worker.mjs",
     "preview": "vite preview",
     "examples:generate": "node scripts/generate-examples-json.mjs",
     "e2e-index": "node scripts/generate-e2e-index.mjs",

@@ -289,6 +289,12 @@ export class NodeObject extends NodeSpace {
     get Enable(): boolean {
         return this.enable;
     }
+
+    /** S9-1-a · glTF KHR_node_hoverability：仅数据落点，不接交互链、不参与渲染过滤。 */
+    hoverable: boolean = true;
+    /** S9-1-a · glTF KHR_node_selectability：仅数据落点，不接交互链、不参与渲染过滤。 */
+    selectable: boolean = true;
+
     /**
      * 向上递归，判断是否可用性
      */

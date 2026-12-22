@@ -36,12 +36,13 @@ import {
     type I_accessorLike,
 } from './accessorFormat';
 import { KTX2_MIME_TYPE, isKTX2Bytes, resolveImageMimeType } from './imageMimeType';
-import { transcodeTexture } from './textureTranscoders';
+import { transcodeTexture, transcodeTextureMips } from './textureTranscoders';
 import {
     resolveExtensionDependencies,
     type T_ExtensionDependencyProviders,
 } from './extensionDependencies';
 import { predecodeDracoViaWorker } from './dracoPredecode';
+import { predecodeMeshoptViaWorker } from './meshoptPredecode';
 import { getRuntimeAssetsConfig } from '../../core/config/runtimeAssets';
 import { E_BOLBufferType } from '../../core/bufferBlock/base';
 import type { BlockPointerCoordinator } from '../../core/bufferBlock/BPC';
@@ -89,6 +90,8 @@ export class GltfDataAtTransform extends ModelDataLoader {
     accessor: Map<unknown, unknown> = new Map();
     private arrayCache = new Map<number, Uint32Array | Int32Array | Float32Array>();
     private imageCache = new Map<string, Promise<ImageBitmap | undefined>>();
+    /** S9-1-b · 完整 mip 链缓存（与 getImage 分键，互不干扰） */
+    private imageMipCache = new Map<string, Promise<ImageBitmap[] | undefined>>();
 
     /** S7-1：显式注入的 BOL/Pointer 管理器；裸 loader 无注入时保持旧路径。 */
     bpc?: BlockPointerCoordinator;
@@ -165,6 +168,34 @@ export class GltfDataAtTransform extends ModelDataLoader {
                     `[GltfDataAtTransform] Draco 主线程回退解码：` +
                         `${(performance.now() - fallbackT0).toFixed(1)}ms（含重新 fetch）`,
                 );
+            }
+        } else if (this.shouldUseMeshoptWorker(jsonDoc)) {
+            // S9-1-c：Meshopt Worker 整包预解码（transfer resources；原 jsonDoc.resources 被 detach）
+            try {
+                const workerT0 = performance.now();
+                const decoded = await predecodeMeshoptViaWorker(
+                    jsonDoc,
+                    getRuntimeAssetsConfig().meshoptWorkerUrl,
+                );
+                const workerMs = performance.now() - workerT0;
+                const readT0 = performance.now();
+                this.document = await io.readJSON(decoded);
+                console.debug(
+                    `[GltfDataAtTransform] Meshopt Worker 预解码：fetch ${fetchMs.toFixed(1)}ms` +
+                        ` + worker ${workerMs.toFixed(1)}ms + readJSON ${(performance.now() - readT0).toFixed(1)}ms` +
+                        ` = ${(performance.now() - t0).toFixed(1)}ms`,
+                );
+            } catch (error) {
+                // 回退主线程解码：重新 readAsJSON（原 resources 已 detach）
+                console.warn(
+                    '[GltfDataAtTransform] Meshopt Worker 预解码失败，回退主线程解码：',
+                    error,
+                );
+                const fallback = await io.readAsJSON(this.url);
+                this.gltfJson = fallback.json;
+                this.jsonDoc = fallback;
+                await resolveExtensionDependencies(io, fallback.json, this.dependencyOverrides);
+                this.document = await io.readJSON(fallback);
             }
         } else {
             // 通用扩展依赖：按 extensionsUsed/Required 自动检测 → 懒加载 → 注册（必须在 readJSON 前）
@@ -276,6 +307,22 @@ export class GltfDataAtTransform extends ModelDataLoader {
         );
     }
 
+    /** S9-1-c · 是否走 Meshopt Worker 预解码：仅 meshopt 资产 + Worker 可用 + 未被禁用 + 非 Draco 资产 */
+    private shouldUseMeshoptWorker(jsonDoc: JSONDocument): boolean {
+        if (getRuntimeAssetsConfig().meshoptWorkerEnabled === false) return false;
+        if (typeof Worker === 'undefined') return false;
+        const json = jsonDoc.json;
+        const isMeshopt =
+            json.extensionsUsed?.includes('EXT_meshopt_compression') === true ||
+            json.extensionsRequired?.includes('EXT_meshopt_compression') === true;
+        if (!isMeshopt) return false;
+        // Draco 资产优先走 Draco worker（init 中先判 shouldUseDracoWorker），避免双重 worker 解码
+        return !(
+            json.extensionsUsed?.includes('KHR_draco_mesh_compression') === true ||
+            json.extensionsRequired?.includes('KHR_draco_mesh_compression') === true
+        );
+    }
+
     /** 暴露 Document / 原始 JSON 给测试与后续扩展使用 */
     get documentOfGltf(): Document {
         return this.document;
@@ -348,6 +395,7 @@ export class GltfDataAtTransform extends ModelDataLoader {
     detachData(): void {
         this.arrayCache.clear();
         this.imageCache.clear();
+        this.imageMipCache.clear();
         this.accessors = [];
         this.textures = [];
         this.jsonDoc.resources = {};
@@ -695,6 +743,36 @@ export class GltfDataAtTransform extends ModelDataLoader {
             return createImageBitmap(new Blob([ab], { type: mimeType }), { colorSpaceConversion });
         })();
         this.imageCache.set(key, promise);
+        return promise;
+    }
+
+    /**
+     * S9-1-b · 取图片完整 mip 链（level 0 在前）。
+     * KTX2 走 mip 转码器；非 KTX2 返回 getImage 包装的单元素数组，供 getGPUTexture 统一处理。
+     */
+    async getImageLevels(
+        index: number,
+        colorSpaceConversion: ColorSpaceConversion = 'default',
+    ): Promise<ImageBitmap[] | undefined> {
+        const key = `${index}:${colorSpaceConversion}`;
+        const hit = this.imageMipCache.get(key);
+        if (hit) return hit;
+        const promise = (async () => {
+            const texture = this.textures[index];
+            const bytes = texture?.getImage();
+            if (!bytes) return undefined;
+            const declared = texture.getMimeType() ?? undefined;
+            if (declared === KTX2_MIME_TYPE || isKTX2Bytes(bytes)) {
+                const mips = await transcodeTextureMips(KTX2_MIME_TYPE, bytes);
+                if (mips && mips.length > 0) return mips;
+                // mip 转码器缺失/失败 → 回退单 level，保证加载不中断
+                const single = await transcodeTexture(KTX2_MIME_TYPE, bytes);
+                return [single];
+            }
+            const single = await this.getImage(index, colorSpaceConversion);
+            return single ? [single] : undefined;
+        })();
+        this.imageMipCache.set(key, promise);
         return promise;
     }
 }

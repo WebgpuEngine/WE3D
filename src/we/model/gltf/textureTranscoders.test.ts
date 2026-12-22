@@ -5,6 +5,9 @@ import {
     getTextureTranscoder,
     getSupportedTextureTranscoderMimeTypes,
     transcodeTexture,
+    registerTextureMipTranscoder,
+    getTextureMipTranscoder,
+    transcodeTextureMips,
 } from './textureTranscoders';
 import { KTX2_MIME_TYPE } from './imageMimeType';
 
@@ -67,5 +70,20 @@ describe('textureTranscoders: 按 MIME 的纹理转码注册表', () => {
         expect(await transcodeTexture('image/custom', new Uint8Array(0))).toBe(fake);
         unregisterTextureTranscoder('image/custom', false);
         expect(getTextureTranscoder('image/custom')).toBeUndefined();
+    });
+
+    it('S9-1-b：默认 KTX2 mip 转码器已注册，未注册 MIME 返回 undefined', async () => {
+        expect(typeof getTextureMipTranscoder(KTX2_MIME_TYPE)).toBe('function');
+        expect(getTextureMipTranscoder('image/avif')).toBeUndefined();
+        expect(await transcodeTextureMips('image/avif', new Uint8Array(0))).toBeUndefined();
+    });
+
+    it('S9-1-b：宿主注册 mip 转码器优先，且返回完整链', async () => {
+        const fakeMips = [{} as ImageBitmap, {} as ImageBitmap];
+        registerTextureMipTranscoder(
+            'image/custom',
+            vi.fn(async () => fakeMips),
+        );
+        expect(await transcodeTextureMips('image/custom', new Uint8Array(0))).toBe(fakeMips);
     });
 });

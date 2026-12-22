@@ -629,6 +629,40 @@ describe('A4 · 批 B 扩展（O2 逐项）', () => {
         expect(codesOf(result.diagnostics)).toContain(E_GltfDiagnosticCode.E_SCHEMA_INVALID);
     });
 
+    it('S9-1-d：dispersion / diffuse_transmission 注册 handler 并产出 featureId', () => {
+        const dispersion = parse({
+            extensions: {
+                KHR_materials_transmission: { transmissionFactor: 1 },
+                KHR_materials_dispersion: { dispersion: 0.5 },
+            },
+        });
+        expect(dispersion.features.featureIds).toContain('ext.dispersion');
+        expect(
+            (
+                dispersion.description.extensions['KHR_materials_dispersion'] as {
+                    dispersion: number;
+                }
+            ).dispersion,
+        ).toBe(0.5);
+
+        const diffuse = parse({
+            extensions: {
+                KHR_materials_diffuse_transmission: {
+                    diffuseTransmissionFactor: 0.4,
+                    diffuseTransmissionColorFactor: [0.8, 0.6, 0.5],
+                },
+            },
+        });
+        expect(diffuse.features.featureIds).toContain('ext.diffuseTransmission');
+        expect(
+            (
+                diffuse.description.extensions['KHR_materials_diffuse_transmission'] as {
+                    diffuseTransmissionFactor: number;
+                }
+            ).diffuseTransmissionFactor,
+        ).toBe(0.4);
+    });
+
     it('volume：厚度贴图使用线性 G、独立 sampler 和 UV override', () => {
         const result = parse(
             {
@@ -684,8 +718,9 @@ describe('A4 · handler 注册边界（RFC-01 §2.6.3）', () => {
     });
 
     it('未注册扩展不静默消费：产出 deferred/unknown 告警', () => {
-        const result = parse({ extensions: { KHR_materials_dispersion: {} } });
-        expect(result.description.extensions['KHR_materials_dispersion']).toBeUndefined();
+        // S9-1-d：dispersion 已注册 handler，改用仍无 handler 的 retroreflection。
+        const result = parse({ extensions: { KHR_materials_retroreflection: {} } });
+        expect(result.description.extensions['KHR_materials_retroreflection']).toBeUndefined();
         expect(codesOf(result.diagnostics)).toContain(
             E_GltfDiagnosticCode.W_DEFERRED_USED_EXTENSION,
         );

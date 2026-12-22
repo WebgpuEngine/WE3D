@@ -228,10 +228,11 @@ describe('A1 · used 命中 deferred/unknown 告警（RFC-04 §1.3）', () => {
     });
 
     it('used deferred → W_DEFERRED_USED_EXTENSION', () => {
+        // S9-1-d：dispersion 已转 supported，改用仍 deferred 的 retroreflection（Q3=B Unsupported）。
         const result = validateGltfExtensions(
             makeGltf({
-                extensionsUsed: ['KHR_materials_dispersion'],
-                materials: [{ extensions: { KHR_materials_dispersion: {} } }],
+                extensionsUsed: ['KHR_materials_retroreflection'],
+                materials: [{ extensions: { KHR_materials_retroreflection: {} } }],
             }),
         );
         expect(result.accepted).toBe(true);
@@ -299,11 +300,42 @@ describe('A1 · 支持集合与接口一致性', () => {
             'KHR_materials_ior',
             'KHR_materials_transmission',
             'KHR_materials_volume',
+            // S9-1-a：节点类扩展由 deferred 转 supported。
+            'KHR_node_visibility',
+            'KHR_node_hoverability',
+            'KHR_node_selectability',
         ]) {
             expect(support[name]).toBe('supported');
         }
         expect(support['KHR_draco_mesh_compression']).toBe('supported');
-        expect(support['KHR_materials_dispersion']).toBe('deferred');
+        // S9-1-d：diffuse_transmission / dispersion 转 supported（Q1=A）。
+        expect(support['KHR_materials_dispersion']).toBe('supported');
+        expect(support['KHR_materials_diffuse_transmission']).toBe('supported');
+        // S9-1-d Q3=B：retroreflection 标 Unsupported（validator 仍 deferred，required 拒载）。
+        expect(support['KHR_materials_retroreflection']).toBe('deferred');
+    });
+
+    it('S9-1-a：节点三兄弟 required 可加载、used 不再告警', () => {
+        for (const name of [
+            'KHR_node_visibility',
+            'KHR_node_hoverability',
+            'KHR_node_selectability',
+        ]) {
+            const required = validateGltfExtensions(
+                makeGltf({
+                    extensionsUsed: [name],
+                    extensionsRequired: [name],
+                    nodes: [{ extensions: { [name]: {} } }],
+                }),
+            );
+            expect(required.accepted).toBe(true);
+            expect(codesOf(required.diagnostics)).not.toContain(
+                E_GltfDiagnosticCode.E_REQUIRED_UNSUPPORTED,
+            );
+            expect(codesOf(required.diagnostics)).not.toContain(
+                E_GltfDiagnosticCode.W_DEFERRED_USED_EXTENSION,
+            );
+        }
     });
 
     it('自定义 support 集合可改变判定（依赖注入）', () => {

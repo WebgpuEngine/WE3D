@@ -28,6 +28,14 @@ export interface IV_RuntimeAssetsConfig {
     dracoWorkerUrl?: string;
     /** 是否启用 Draco Worker 预解码（默认 true；无 Worker 环境自动回退主线程）。 */
     dracoWorkerEnabled?: boolean;
+    /** S9-1-c · Meshopt 预解码 Worker 脚本 URL。默认 `/meshopt/meshopt-predecode-worker.js`。 */
+    meshoptWorkerUrl?: string;
+    /**
+     * S9-1-c · 是否启用 Meshopt Worker 预解码。
+     * 默认 **false**：worker 路径的 writeJSON 往返会使 accessor count 失配（见 S9-1-c 记录），
+     * 暂以主线程解码为默认；待 glTF-Transform meshopt 的 dispose/write 契约修复后再开启。
+     */
+    meshoptWorkerEnabled?: boolean;
 }
 
 const DEFAULT_RUNTIME_ASSETS: Required<IV_RuntimeAssetsConfig> = {
@@ -36,6 +44,8 @@ const DEFAULT_RUNTIME_ASSETS: Required<IV_RuntimeAssetsConfig> = {
     iblDfgLutUrl: '/IBL/brdfLut/dfg_lut_128.hdr',
     dracoWorkerUrl: '/draco/draco-predecode-worker.js',
     dracoWorkerEnabled: true,
+    meshoptWorkerUrl: '/meshopt/meshopt-predecode-worker.js',
+    meshoptWorkerEnabled: false,
 };
 
 let config: Required<IV_RuntimeAssetsConfig> = { ...DEFAULT_RUNTIME_ASSETS };

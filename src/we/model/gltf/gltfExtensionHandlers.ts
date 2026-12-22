@@ -283,6 +283,46 @@ export function createS2ExtensionHandlers(): Map<string, I_GltfExtensionHandler>
         },
     });
 
+    // S9-1-d · KHR_materials_diffuse_transmission（仅 forward lobe；defer 保守跳过）。
+    add({
+        name: 'KHR_materials_diffuse_transmission',
+        status: 'supported',
+        consumesAt: ['material'],
+        dependencies: ['KHR_materials_transmission'],
+        conflicts: ['KHR_materials_unlit'],
+        read: (ctx) => {
+            const ext = readRecord(ctx.material.extensions?.['KHR_materials_diffuse_transmission']);
+            if (!ext) return null;
+            return {
+                block: {
+                    diffuseTransmissionFactor: asNumber(ext['diffuseTransmissionFactor'], 0),
+                    diffuseTransmissionColorFactor: asFactor3(
+                        ext['diffuseTransmissionColorFactor'],
+                        [1, 1, 1],
+                    ),
+                },
+                features: ['ext.diffuseTransmission'],
+            };
+        },
+    });
+
+    // S9-1-d · KHR_materials_dispersion（标量，依赖 transmission + volume + ior）。
+    add({
+        name: 'KHR_materials_dispersion',
+        status: 'supported',
+        consumesAt: ['material'],
+        dependencies: ['KHR_materials_transmission'],
+        conflicts: ['KHR_materials_unlit'],
+        read: (ctx) => {
+            const ext = readRecord(ctx.material.extensions?.['KHR_materials_dispersion']);
+            if (!ext) return null;
+            return {
+                block: { dispersion: Math.max(asNumber(ext['dispersion'], 0), 0) },
+                features: ['ext.dispersion'],
+            };
+        },
+    });
+
     // 批 B · KHR_materials_volume（无透射时只置位并告警，不推断透射）。
     add({
         name: 'KHR_materials_volume',

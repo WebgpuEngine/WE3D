@@ -304,7 +304,8 @@ fn gltfPbrLightTransmissionBackdropHook(
     f90 : vec3f,
     volumeTransmission : vec3f,
     albedo : vec3f,
-    ambientDiffuse : vec3f) -> vec3f
+    ambientDiffuse : vec3f,
+    dispersion : f32) -> vec3f
 {
     //#ifTexture transmissionBackdrop
     if (all(u_transmissionViewport.zw > vec2f(0.0))) {
@@ -312,10 +313,26 @@ fn gltfPbrLightTransmissionBackdropHook(
         let size = vec2f(textureDimensions(u_transmissionBackground));
         let exitClip = VP * vec4f(worldPosition + ray, 1.0);
         let pixel = gltfPbrTransmissionPixel(screenPosition.xy, exitClip, viewport, dot(ray, ray) > 0.0);
-        let lod = gltfPbrTransmissionLod(size.x, f32(textureNumLevels(u_transmissionBackground)),
-            rawRoughness, iorScale);
-        let background = textureSampleLevel(u_transmissionBackground, u_samplerTransmission, pixel / size, lod).rgb;
         let splitSum = f0 * envBRDF.x + f90 * envBRDF.y;
+        var background : vec3f;
+        // S9-1-d · KHR_materials_dispersion：官方 halfSpread=(ior-1)*0.025*dispersion，
+        // 三通道 ior=ior±halfSpread 分别采样 backdrop 取各自通道（dispersion=0 退化为单 ior）。
+        if (dispersion > 0.0) {
+            let halfSpread = (iorScale - 1.0) * 0.025 * dispersion;
+            var dispersed : vec3f;
+            let iors = array<f32, 3>(iorScale - halfSpread, iorScale, iorScale + halfSpread);
+            for (var i = 0; i < 3; i = i + 1) {
+                let lodI = gltfPbrTransmissionLod(size.x, f32(textureNumLevels(u_transmissionBackground)),
+                    rawRoughness, iors[i]);
+                let sampleI = textureSampleLevel(u_transmissionBackground, u_samplerTransmission, pixel / size, lodI).rgb;
+                dispersed[i] = sampleI[i];
+            }
+            background = dispersed;
+        } else {
+            let lod = gltfPbrTransmissionLod(size.x, f32(textureNumLevels(u_transmissionBackground)),
+                rawRoughness, iorScale);
+            background = textureSampleLevel(u_transmissionBackground, u_samplerTransmission, pixel / size, lod).rgb;
+        }
         let transmitted = (vec3f(1.0) - splitSum) * background * volumeTransmission * albedo;
         return mix(ambientDiffuse, transmitted, transmissionT);
     }
@@ -411,6 +428,9 @@ fn gltfPbrLight(
     p.iridescenceThickness = iridescenceThickness;
     p.hasTransmission = select(0u, 1u, hasTransmission);
     p.frontFacing = select(0u, 1u, frontFacing);
+    // S9-1-d：从 uniform 保留位装配两项新 lobe 参数（仅 forward 消费）。
+    // pbr.transmission.z=dispersion, .w=diffuseTransmissionFactor（GltfPBRMaterial 写入）。
+    p.extraLobes = vec4f(pbr.transmission.z, pbr.transmission.w, 0.0, 0.0);
     return gltfPbrLightShared(p);
 }
 

@@ -281,6 +281,8 @@ export {
     createDefaultGltfMaterialDescription,
 } from './model/gltf/gltfMaterialParser';
 export { GltfParseError } from './model/gltf/gltfParseError';
+export { applyGltfNodeExtensions } from './model/gltf/nodeExtensionApplier';
+export { predecodeMeshoptViaWorker } from './model/gltf/meshoptPredecode';
 export { loadGltfPunctualLights, rotateByQuaternion } from './model/gltf/sceneContextLoader';
 export type {
     I_GltfPunctualLightDescriptor,
@@ -291,6 +293,13 @@ export {
     createS2ExtensionStatusSet,
     countPunctualLights,
 } from './model/gltf/gltfExtensionHandlers';
+export {
+    registerTextureMipTranscoder,
+    getTextureMipTranscoder,
+    transcodeTextureMips,
+} from './model/gltf/textureTranscoders';
+export type { T_TextureMipTranscoder } from './model/gltf/textureTranscoders';
+export { transcodeKTX2ToMipLevels } from './model/gltf/ktx2ImageDecoder';
 export { V_GltfMaterialSchemaVersion } from './model/gltf/gltfMaterialTypes';
 export type {
     T_GltfShadingModel,

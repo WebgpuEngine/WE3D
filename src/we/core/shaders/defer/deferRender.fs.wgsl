@@ -94,9 +94,10 @@ fn gltfPbrLightTransmissionBackdropHook(
     _f90 : vec3f,
     _volumeTransmission : vec3f,
     _albedo : vec3f,
-    ambientDiffuse : vec3f) -> vec3f
+    ambientDiffuse : vec3f,
+    _dispersion : f32) -> vec3f
 {
-    // D2：defer 不聚合透射；共享函数以 hasTransmission=false 门控，此处仅为编译期退避。
+    // D2：defer 不聚合透射；S9-1-d Q2=A：defer 保守跳过 dispersion，仅接收参数不消费。
     return ambientDiffuse;
 }
 
@@ -219,6 +220,8 @@ fn uv_and_depth_to_world_pos(uv: vec2<f32>, depth: f32, inv_vp: mat4x4<f32>) -> 
         p.iridescenceThickness = iridParams.w; // 无厚度纹理模型与 forward 同口径
         p.hasTransmission = 0u;
         p.frontFacing = 1u;
+        // S9-1-d Q2=A：defer 保守跳过两项新 lobe，extraLobes 全 0。
+        p.extraLobes = vec4f(0.0);
         materialColor = gltfPbrLightShared(p);
     } else {
         materialColor = calcLightAndShadow(
