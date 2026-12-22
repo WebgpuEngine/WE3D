@@ -19,7 +19,7 @@
 | `s6-gltfpbr-material-perf/` | **S6 gltfPbr material 性能调优**（P1）— 变体 / uniform / 采样 / 分支收敛 | 🔵 工作方案已定稿（2026-12-16，见 `s6-gltfpbr-material-perf/S6-工作方案.md`） |
 | `s7-gltf-vs-bol/` | **S7 glTF VS buffer BOL 整合**（P2）— accessor 独立 `GPUBuffer` 合并进 BOL `static` 块 | 🔵 已定稿（D1–D9 已拍板，见 `s7-gltf-vs-bol/S7-工作方案.md`） |
 | `s8-render-order/` | **S8 渲染竖向优化（不透明）**（P1）— BVH 裁剪 + 距离顺序提交 | 🆕 方向草案已登记（见 `s8-render-order/README.md`） |
-| `s9-extensions-phase2/` | **S9 glTF 扩展第二期补齐**（P2，原 S6，四次重排后由 S8 顺延）— O2 第二期 13 项 / 批 C 收口 | ⬜ 占位，待制定方案（目录由 `s8-extensions-phase2/` 迁移） |
+| `s9-extensions-phase2/` | **S9 glTF 扩展第二期补齐**（P2，原 S6，四次重排后由 S8 顺延）— O2 第二期 13 项 / 批 C 收口 | 🔵 方案已定稿（`S9-工作方案.md`，D1–D4 全 A）；复核通过（`S9-P-复核记录.md`），待执行 S9-0 |
 | `../WE3D-能力补齐独立项目草案-20261210.md` | 原 S7 能力补齐（Rapier / CPU 拾取 / 资源异步）— 已移出主路线 | 🆕 独立项目草案，未排期 |
 | `../WE3D-上层与生态独立项目草案-20261210.md` | 原 S8 上层与生态（大气 / 体积云 / 基准集 / 编辑器）— 已移出主路线 | 🆕 独立项目草案，未排期 |
 
