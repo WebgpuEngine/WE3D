@@ -1,6 +1,6 @@
-# S9 · glTF 扩展第二期补齐（P2，S9-1 方案已定稿）
+# S9 · glTF 扩展第二期补齐（P2，已收口 PASS 2026-12-23）
 
-> **当前状态（2026-12-22）**：`S9-方案分析.md` 完成现状分析；`S9-P-复核记录.md` 只读复核**准入通过**；`S9-工作方案.md` 已定稿（D1=A/D2=A/D3=A/D4=A）；`S9-1-低风险补齐方案.md` 已定稿（S9-1 D1=A/D2=A/D3=B/D4=C）并**全步收口 PASS**——S9-1-a 节点三兄弟、S9-1-b basisu 完整 mip 链、S9-1-c meshopt Worker（默认关闭，数据缺陷回退）、S9-1-d 六项遗留（diffuse_transmission/dispersion 两项 forward lobe 编码；retroreflection 标 Unsupported；spec-gloss/scatter 仅标注）。各步完整 `npm run ci` 全绿、GPU 基线零改动。D4=C 的 WGSL 冻结边界例外已同步 `S9-工作方案.md`；下一步 S9-0 矩阵基础设施 → S9-2 批 C。上位依据 `../WE3D-下一步开发方向分析与建议-20261118.md` §六 S9 行。
+> **当前状态**：**S9-3 全量收口 PASS，S9 阶段关闭**（`S9-3-全量收口记录.md`）。用户拍板 D1=A/D2=A/D3=A/D4=A；实施 S9-0 支持矩阵（31 条四要素 + 双字段）、S9-1 低风险补齐全步、S9-2 批 C 三项（instancing / variants / animation_pointer）。D4=A 补验收经拍板 D4D=A、REVIEW2=variants+pointer 通过、INST2=instancing 独立另立修复后闭环：按需单取三项 O5 官方模型、建 3 个 examples 示例，`ext_variants` 与 `ext_animation_pointer` 建 e2e 用例 + GPU 局部基线，`e2e-index` 刷新至 126 用例，instancing 仅保留数据契约单测并标注「无视觉复核」（既有 inside instance 渲染缺陷独立另立修复）。§6 六条全成立；最终完整 `npm run ci` 全绿（node 53 文件 / 460 例、browser 24 文件 / 148 例、e2e **127 passed**、既有基线零改动）。上位依据 `../WE3D-下一步开发方向分析与建议-20261118.md` §六 S9 行。
 > **阶段调整（2026-11-30）**：应 D9「扩展取舍逐项做完 + 分两期」，插入 glTF 扩展第二期。
 > **阶段调整（2026-12-07 二次重排）**：渲染路径顺序改为「S2 forward → S3 clustered forward → S4 透明 → S5 defer 兼容」；原扩展第二期后移为 S6，目录由 `s5/` 迁移而来。
 > **阶段调整（2026-12-10 三次重排）**：原 S6 后移为 S8，本目录由 `s6-extensions-phase2/` 迁移而来；原 S7（能力补齐）/ S8（上层与生态）移出主路线并各自成为独立项目草案（见上级目录两份草案）。

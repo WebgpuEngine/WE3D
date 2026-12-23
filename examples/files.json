@@ -514,13 +514,16 @@
     "gltfPbr/ibl_gltfPbr"
   ],
   "gltfPbr / extensions": [
+    "gltfPbr/extensions/ext_animation_pointer",
     "gltfPbr/extensions/ext_anisotropy",
     "gltfPbr/extensions/ext_clearcoat",
+    "gltfPbr/extensions/ext_gpu_instancing",
     "gltfPbr/extensions/ext_ior",
     "gltfPbr/extensions/ext_iridescence",
     "gltfPbr/extensions/ext_sheen",
     "gltfPbr/extensions/ext_specular",
     "gltfPbr/extensions/ext_transmission",
+    "gltfPbr/extensions/ext_variants",
     "gltfPbr/extensions/ext_volume"
   ],
   "gltfPbr / material": [

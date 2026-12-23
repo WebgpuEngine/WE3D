@@ -81,6 +81,12 @@ export interface IV_ExtensionValidator {
 const V_SUPPORTED_EXTENSIONS: readonly string[] = [
     'KHR_draco_mesh_compression',
     'EXT_meshopt_compression',
+    // S9-2-a：EXT_mesh_gpu_instancing 从 unknown 转 supported（消费点 gpuInstancingApplier.ts）。
+    'EXT_mesh_gpu_instancing',
+    // S9-2-b：KHR_materials_variants 从 deferred 转 supported（消费点 variantResolver.ts）。
+    'KHR_materials_variants',
+    // S9-2-c：KHR_animation_pointer 从 deferred 转 supported（限定材质 factor 子集，消费点 animationPointerResolver.ts）。
+    'KHR_animation_pointer',
     'KHR_mesh_quantization', // glTF-Transform 已在 I/O 层解码，资产 required 声明可通过。
     'KHR_texture_basisu',
     'EXT_texture_webp',
@@ -109,10 +115,8 @@ const V_SUPPORTED_EXTENSIONS: readonly string[] = [
 const V_DEFERRED_EXTENSIONS: readonly string[] = [
     // S9-1-d：retroreflection 拍板标 Unsupported（本地无规范/GLSL/模型），required 拒载。
     'KHR_materials_retroreflection',
-    'KHR_materials_variants',
     'KHR_materials_scatter',
     'KHR_materials_pbrSpecularGlossiness',
-    'KHR_animation_pointer',
     'KHR_gaussian_splatting',
     'KHR_interactivity',
     'KHR_xmp_json_ld',

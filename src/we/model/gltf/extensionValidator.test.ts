@@ -179,11 +179,12 @@ describe('A1 · 互斥扩展冲突（RFC-01 §1.4 / RFC-04 §1.4）', () => {
 
 describe('A1 · required 命中 deferred/unknown 拒载（RFC-04 §1.3 / P8）', () => {
     it('required 命中 deferred → E_REQUIRED_UNSUPPORTED', () => {
+        // S9-2-b：variants 已转 supported，改用仍 deferred 的 retroreflection。
         const result = validateGltfExtensions(
             makeGltf({
-                extensionsUsed: ['KHR_materials_variants'],
-                extensionsRequired: ['KHR_materials_variants'],
-                materials: [{ extensions: { KHR_materials_variants: {} } }],
+                extensionsUsed: ['KHR_materials_retroreflection'],
+                extensionsRequired: ['KHR_materials_retroreflection'],
+                materials: [{ extensions: { KHR_materials_retroreflection: {} } }],
             }),
         );
         expect(result.accepted).toBe(false);
@@ -313,6 +314,8 @@ describe('A1 · 支持集合与接口一致性', () => {
         expect(support['KHR_materials_diffuse_transmission']).toBe('supported');
         // S9-1-d Q3=B：retroreflection 标 Unsupported（validator 仍 deferred，required 拒载）。
         expect(support['KHR_materials_retroreflection']).toBe('deferred');
+        // S9-2-b：variants 转 supported（加载期选择）。
+        expect(support['KHR_materials_variants']).toBe('supported');
     });
 
     it('S9-1-a：节点三兄弟 required 可加载、used 不再告警', () => {

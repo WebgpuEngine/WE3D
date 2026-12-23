@@ -59,6 +59,14 @@ import { SkinsEntity } from '../../core/entity/animationEntity/skinsEntity';
 import * as gltfTextures from './gltfTextures';
 import * as gltfMaterials from './gltfMaterials';
 import * as gltfPrimitive from './gltfPrimitive';
+import {
+    buildVariantMapping,
+    listMaterialVariants,
+    type T_VariantMapping,
+} from './variantResolver';
+import { resolvePrimitiveMaterial } from './primitiveMaterialResolver';
+import { handlePointerChannel } from './animationPointerChannelLoader';
+import type { BaseAnimation } from '../../core/animation/BaseAnimation';
 import type { BlockPointerCoordinator } from '../../core/bufferBlock/BPC';
 import type { I_pointerStruct, Pointers } from '../../core/bufferBlock/pointer';
 
@@ -134,6 +142,8 @@ export class GLTFModel extends BaseModel {
     dataTypeOfAttribute: 'BOL' | 'inModel' = 'inModel';
     /** S2-B4/D5：材质路径开关；批次 3 仍默认 legacy，待 C1 纹理链与 C5 morph/skin 验收后翻转。 */
     materialMode: 'gltfPbr' | 'legacy' | 'minimalClusteredPbr';
+    readonly activeVariant?: string; // S9-2-b：加载期 variant，切换需重载
+    variantMapping: T_VariantMapping = new Map();
 
     /** gltf当前场景索引 */
     currentScene: number = 0;
@@ -174,6 +184,7 @@ export class GLTFModel extends BaseModel {
         // this.gltfType = input.type;
         this.url = input.url;
         this.materialMode = input.materialMode ?? 'legacy';
+        this.activeVariant = input.variant;
         if (input.name) {
             this._name = input.name;
         }
@@ -388,18 +399,16 @@ export class GLTFModel extends BaseModel {
         for (const i in animationGroupsJSON) {
             const perAnimationGroupJSON = animationGroupsJSON[i];
             const name = perAnimationGroupJSON.name || i;
-            const perGroupList: (KeyFrameAnimation | MorphTargetAnimation)[] = [];
+            const perGroupList: BaseAnimation[] = [];
             // D4：收集本组所有 channel 的 target.node，供 skin 绑定时与 skin.joints 求交集
             const perGroupTargetNodes = new Set<number>();
             for (const j in perAnimationGroupJSON.channels) {
                 const perChannels = perAnimationGroupJSON.channels[j];
-                // glTF 规范中 target.node 可选（可能由扩展定义），引擎不支持该扩展：
-                // 跳过该 channel + warn，避免把 undefined 传给 KeyFrameAnimation。
                 const targetNodeID = perChannels.target.node;
                 if (targetNodeID === undefined) {
-                    console.warn(
-                        `[GLTFModel] animation channel[${j}] 缺少 target.node，跳过该 channel`,
-                    );
+                    // S9-2-c：pointer channel 构造材质动画；非支持目标内部 warn skip。
+                    // prettier-ignore
+                    await handlePointerChannel(perChannels, perAnimationGroupJSON, this, nodeOfScene, perGroupList, j);
                     continue;
                 }
                 const perSampler = perAnimationGroupJSON.samplers[perChannels.sampler];
@@ -569,6 +578,7 @@ export class GLTFModel extends BaseModel {
      */
     async initData(DataLoader: ModelDataLoader) {
         this.DataLoader = DataLoader;
+        this.variantMapping = buildVariantMapping(DataLoader.gltfJSON()); // S9-2-b：先于材质初始化
         // if (this.gltfType == "gltf") {
         //     this.gltfJson = (this.modelData as GLTFWithBuffers).json;
         //     // this.modelGltfBuffers = (this.modelData as GLTFWithBuffers).buffers;
@@ -706,6 +716,9 @@ export class GLTFModel extends BaseModel {
         return false;
     }
 
+    /** S9-2-b · 资产变体名 / 当前加载期 variant（切 variant 需重载）。 */
+    listVariants = (): string[] => listMaterialVariants(this.DataLoader?.gltfJSON());
+    getActiveVariant = (): string | undefined => this.activeVariant;
     initSamplers() {
         return gltfTextures.initSamplers(this);
     }
@@ -761,36 +774,23 @@ export class GLTFModel extends BaseModel {
                     }
                     const name = (meshSource.name ?? i) + ` ${j}`;
                     /////////////////////////////////////////////////////////////////////////////////////////////////////
-                    //material part
-                    let cullMode: GPUCullMode = 'back';
-                    if (primitive.material != undefined) {
-                        const materialDataSource = this.DataLoader.getMaterial(primitive.material);
-                        if (materialDataSource?.doubleSided === true) {
-                            cullMode = 'none';
-                        }
-                        // console.log("cullMode ", cullMode, materialDataSource.doubleSided);
-                    }
-                    // else
-                    //     console.log("primitive ", primitive);
-                    let materialOfPerEntity; //当前entity的primitive的材质
-                    if (primitive.material == undefined) {
-                        //如果primitive没有材质，默认使用default材质
+                    //material part（variant 重映射外提）
+                    const resolved = resolvePrimitiveMaterial(
+                        primitive,
+                        this.activeVariant,
+                        this.variantMapping,
+                        (index) => this.DataLoader.getMaterial(index),
+                        (index) => this.modelRes.material.get(index),
+                    );
+                    const cullMode = resolved.cullMode;
+                    let materialOfPerEntity = resolved.material;
+                    if (resolved.materialIndex == undefined) {
                         materialOfPerEntity = await this.getRes(T_ModelResKind.material, 'default');
-                        // materialOfPerEntity = <PBRMaterial> this.getRes(T_ModelResKind.material,"default");
-                        // materialOfPerEntity = this.modelRes.material.get("default");
-                    } else {
-                        //如果primitive有材质，获取材质
-                        materialOfPerEntity = this.modelRes.material.get(primitive.material);
-                        if (materialOfPerEntity == undefined) {
-                            console.warn(
-                                `mesh ${name} primitive ${j} material ${primitive.material} not found`,
-                            );
-                            // throw new Error(`mesh ${name} primitive ${j} material ${primitive.material} not found`);
-                            materialOfPerEntity = await this.getRes(
-                                T_ModelResKind.material,
-                                'alert',
-                            );
-                        }
+                    } else if (materialOfPerEntity == undefined) {
+                        console.warn(
+                            `mesh ${name} primitive ${j} material ${resolved.materialIndex} not found`,
+                        );
+                        materialOfPerEntity = await this.getRes(T_ModelResKind.material, 'alert');
                     }
                     /////////////////////////////////////////////////////////////////////////////////////////////////////
                     //attribute part

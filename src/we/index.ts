@@ -281,7 +281,49 @@ export {
     createDefaultGltfMaterialDescription,
 } from './model/gltf/gltfMaterialParser';
 export { GltfParseError } from './model/gltf/gltfParseError';
+export {
+    V_GltfExtensionMatrix,
+    getExtensionMatrixEntry,
+    getExtensionDecision,
+    getExtensionDeviation,
+    getExtensionsWithDeviation,
+} from './model/gltf/extensionSupportMatrix';
+export type {
+    T_GltfExtensionDecision,
+    I_GltfExtensionMatrixEntry,
+} from './model/gltf/extensionSupportMatrix';
 export { applyGltfNodeExtensions } from './model/gltf/nodeExtensionApplier';
+export { applyGpuInstancing, quaternionToAxisAngle } from './model/gltf/gpuInstancingApplier';
+export {
+    listMaterialVariants,
+    buildVariantMapping,
+    resolveVariantMaterialIndex,
+} from './model/gltf/variantResolver';
+export type { T_VariantMapping } from './model/gltf/variantResolver';
+export { resolvePrimitiveMaterial } from './model/gltf/primitiveMaterialResolver';
+export type { I_PrimitiveMaterialResult } from './model/gltf/primitiveMaterialResolver';
+export { parseMaterialFactorPointer } from './model/gltf/animationPointerResolver';
+export type {
+    T_AnimatedMaterialFactor,
+    I_MaterialFactorPointer,
+} from './model/gltf/animationPointerResolver';
+export {
+    bindMaterialFactorWriter,
+    tryCreateMaterialPointerAnimation,
+    handlePointerChannel,
+    createPointerScope,
+    loadPointerChannelAnimation,
+} from './model/gltf/animationPointerChannelLoader';
+export type {
+    I_PointerChannelScope,
+    I_PointerChannelContext,
+} from './model/gltf/animationPointerChannelLoader';
+export { MaterialPointerAnimation } from './core/animation/materialPointerAnimation';
+export type {
+    T_MaterialFactorWriter,
+    IV_MaterialPointerAnimation,
+} from './core/animation/materialPointerAnimation';
+export type { I_GpuInstancingAccessorData } from './model/gltf/gpuInstancingApplier';
 export { predecodeMeshoptViaWorker } from './model/gltf/meshoptPredecode';
 export { loadGltfPunctualLights, rotateByQuaternion } from './model/gltf/sceneContextLoader';
 export type {

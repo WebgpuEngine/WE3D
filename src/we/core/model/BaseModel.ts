@@ -39,6 +39,11 @@ export interface I_Model extends I_Update {
      * 仅影响 glTF 模型加载，不改变既有非 glTF 材质。
      */
     materialMode?: 'gltfPbr' | 'legacy' | 'minimalClusteredPbr';
+    /**
+     * S9-2-b · KHR_materials_variants 加载期选中的 variant 名。
+     * 切 variant 需重新加载模型（D2=A）；未指定时用 glTF 默认材质。
+     */
+    variant?: string;
 }
 
 export interface I_ModelResMap {}
