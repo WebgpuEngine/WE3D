@@ -17,6 +17,8 @@ import meshMain_wgsl from '../shaders/entity/mesh/main.vs.wgsl?raw';
 // import lineMain_wgsl from "../shaders/entity/mesh/main.vs.wgsl?raw";
 // import pointsMain_wgsl from "../shaders/entity/point/main.vs.wgsl?raw"
 import shadowmapMain_wgsl from '../shaders/entity/shadowmap/main.vs.wgsl?raw';
+import shadowmapMaskFS_wgsl from '../shaders/entity/shadowmap/mask.fs.wgsl?raw';
+import st_gltfPbr_common_wgsl from '../shaders/material/gltfPBR/st_gltfPbr_common.wgsl?raw';
 import sprite_wgsl from '../shaders/entity/sprite/main.vs.wgsl?raw';
 // import wireFrame_wgsl from "../shaders/entity/mesh/wireframe.vs.wgsl?raw"
 import oneCubeColor_wgsl from '../shaders/entity/oneColorCube/oneColorCube.vs.wgsl?raw';
@@ -200,6 +202,7 @@ export const WGSL_Include: Record<string, string> = {
     // "graphic/ibl/struct_ibl.wgsl": include_struct_ibl_wgsl,
     'graphic/ibl/ibl_fn.wgsl': include_ibl_fn_wgsl,
     'defer/deferMaterialParams.wgsl': include_deferMaterialParams_wgsl,
+    'material/gltfPBR/st_gltfPbr_common.wgsl': st_gltfPbr_common_wgsl,
 };
 
 /**指定GBuffer struct
@@ -242,6 +245,7 @@ export const WGSL_ShaderCode: Record<string, string> = {
     'clusteredForward/buildLightTable.wgsl': WGSL_buildLightTable,
     'entity/mesh/main.vs.wgsl': meshMain_wgsl,
     'entity/shadowmap/main.vs.wgsl': shadowmapMain_wgsl,
+    'entity/shadowmap/mask.fs.wgsl': shadowmapMaskFS_wgsl,
     // "entity/line/main.vs.wgsl": lineMain_wgsl,
     'entity/morphTarget/morphTarget.vs.wgsl': meshMorphTargetMain_wgsl,
     'entity/mesh/oneColorCube.vs.wgsl': oneCubeColor_wgsl,
@@ -324,6 +328,10 @@ export const WGSL_AliasShaderCode: Record<string, I_aliasShaderCode> = {
     'entity.shadowmap': {
         type: 'vs',
         code: WGSL_ShaderCode['entity/shadowmap/main.vs.wgsl'],
+    },
+    'entity.shadowmap.mask': {
+        type: 'fs',
+        code: WGSL_ShaderCode['entity/shadowmap/mask.fs.wgsl'],
     },
     'entity.sprite': {
         type: 'vs',
@@ -535,6 +543,7 @@ export enum E_shaderRegisterAlianName {
     'entity.points' = 'entity.points',
     'entity.wireframe' = 'entity.wireframe',
     'entity.shadowmap' = 'entity.shadowmap',
+    'entity.shadowmap.mask' = 'entity.shadowmap.mask',
     'entity.sprite' = 'entity.sprite',
     'entity.oneColorCube' = 'entity.oneColorCube',
     'entity.morphTarget' = 'entity.morphTarget',

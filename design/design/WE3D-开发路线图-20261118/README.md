@@ -8,17 +8,18 @@
 
 | 路径 | 内容 | 状态 |
 | --- | --- | --- |
-| `WE3D-下一步开发方向分析与建议-20261118.md` | 方向级决策建议 + §十 D1–D9 用户拍板 | ✅ 已定稿（阶段表按五次重排 S7↔S8 对调后维护） |
-| `transparent/abuffer-oit-plan.md` | A-Buffer / OIT 演进规划（最小闭环 → 全 WE3D 透明合成底座） | 🆕 规划（透明主题目录内独立立项） |
-| `s0/` | 度量与门禁（P0）— 工作方案 + 实施记录 | 🔵 方案定稿，待实施（见 `s0/S0-工作方案.md`） |
-| `s1/` | 设计冻结（P0）— PBR v2 + 光照架构 RFC + 官方资料库规划 | 🔵 工作方案已定稿（见 `s1/S1-工作方案.md`、`s1/local-reference-library.md`） |
-| `s2/` | 材质主线 A / **forward 完整性**（P1）— GltfPBR + 扩展批 A/B + 全 lobe 公式与基线 | 🔵 方案定稿 + Q1–Q6 已拍板；本阶段是后续所有渲染路径的语义基准 |
-| `s3-clustered-forward/` | **S3 Clustered Forward 主线**（P1）— 继承 S2 forward，替换光源访问为 cluster light list | 🔵 方向草案已登记（见 `s3-clustered-forward/README.md`） |
+| `WE3D-下一步开发方向分析与建议-20261118.md` | 方向级决策建议 + §十 D1–D9 用户拍板 + **§十二 收口总览与未完成/遗留清单** | ✅ 已定稿并收口（2026-12-23；阶段表按五次重排 S7↔S8 对调后维护） |
+| `WE3D-收口遗留项处理建议-20261224.md` | 针对 §十二 未完成/遗留的**处理建议方案**（分类、取舍、优先级、关闭条件、待拍板清单） | 🆕 建议方案（2026-12-24，待用户拍板） |
+| `transparent/abuffer-oit-plan.md` | A-Buffer / OIT 演进规划（最小闭环 → 全 WE3D 透明合成底座） | 🆕 规划 / 未实现（透明主题目录内独立立项） |
+| `s0/` | 度量与门禁（P0）— 工作方案 + 实施记录 | ✅ 已收口（2026-12-24；B2 改按需收敛、D3 本轮不打 tag 销账，见 `WE3D-收口遗留项处理建议-20261224.md` §五） |
+| `s1/` | 设计冻结（P0）— PBR v2 + 光照架构 RFC + 官方资料库规划 | ✅ RFC 已冻结（2026-11-30，5 分册 + F1/F2/F3，15 项待决收敛；4 项分册遗留实施项不阻塞） |
+| `s2/` | 材质主线 A / **forward 完整性**（P1）— GltfPBR + 扩展批 A/B + 全 lobe 公式与基线 | 🟡 主体落地，无正式「收口」登记（下游视为完成；D2 默认翻转、anisotropy 等遗留见主文档 §十二） |
+| `s3-clustered-forward/` | **S3 Clustered Forward 主线**（P1）— 继承 S2 forward，替换光源访问为 cluster light list | 🟡 基础六步落地，无正式「收口」登记（S3-6 正式性能验收门槛未达、S3-4 镜像绕序/MASK 投影待修，见主文档 §十二） |
 | `s4-transparent/` | **S4 透明独立补齐**（P1）— 三路径 / copy / snapshot / transmission / volume | ✅ 已收口（2026-12-14；能力由 S2 T1/T2+P-06/07/08 与 S3-5 落地，见 `s4-transparent/README.md`） |
-| `s5-deferRender/` | **S5 deferRender 兼容补齐**（P1，后移）— 与 forward / forward+ parity | 🔵 草案已登记（见 `s5-deferRender/README.md`） |
-| `s6-gltfpbr-material-perf/` | **S6 gltfPbr material 性能调优**（P1）— 变体 / uniform / 采样 / 分支收敛 | 🔵 工作方案已定稿（2026-12-16，见 `s6-gltfpbr-material-perf/S6-工作方案.md`） |
-| `s7-gltf-vs-bol/` | **S7 glTF VS buffer BOL 整合**（P2）— accessor 独立 `GPUBuffer` 合并进 BOL `static` 块 | 🔵 已定稿（D1–D9 已拍板，见 `s7-gltf-vs-bol/S7-工作方案.md`） |
-| `s8-render-order/` | **S8 渲染竖向优化（不透明）**（P1）— BVH 裁剪 + 距离顺序提交 | 🆕 方向草案已登记（见 `s8-render-order/README.md`） |
+| `s5-deferRender/` | **S5 deferRender 兼容补齐**（P1，后移）— 与 forward / forward+ parity | ✅ 已收口（2026-12-16，步骤 1–6 全落地，123 GPU e2e 全绿；full 五 lobe 超 16 槽 / D-09 厚度纹理链为已知边界，见 `s5-deferRender/S5-步骤6-三模式回归与收口.md`） |
+| `s6-gltfpbr-material-perf/` | **S6 gltfPbr material 性能调优**（P1）— 变体 / uniform / 采样 / 分支收敛 | 🟡 主体落地（S6-1/2/3/4/6/7；S6-5 由 S8-5 D1 执行），无正式「收口」登记（S6-8 后测 / `perf-baseline-after.md` 缺失，见主文档 §十二） |
+| `s7-gltf-vs-bol/` | **S7 glTF VS buffer BOL 整合**（P2）— accessor 独立 `GPUBuffer` 合并进 BOL `static` 块 | ✅ 收口 PASS（2026-12-17，`S7-5-全量收口记录.md`；9 类资产全量接入、e2e 124 passed、逐像素零漂移；5 个 BOL 示例人工观察待确认） |
+| `s8-render-order/` | **S8 渲染竖向优化（不透明）**（P1）— BVH 裁剪 + 距离顺序提交 | ✅ 收口 PASS（2026-12-22，`S8-7-全量收口记录.md`；默认 visibility/sorting=true、depthPrepass=false，e2e 125 passed、既有基线零改动） |
 | `s9-extensions-phase2/` | **S9 glTF 扩展第二期补齐**（P2，原 S6，四次重排后由 S8 顺延）— O2 第二期 13 项 / 批 C 收口 | ✅ 已收口 PASS（2026-12-23，`S9-3-全量收口记录.md`）：§6 六条全成立，完整 CI 全绿（e2e 127 passed、既有基线零改动）；instancing 视觉缺陷独立另立修复 |
 | `../WE3D-能力补齐独立项目草案-20261210.md` | 原 S7 能力补齐（Rapier / CPU 拾取 / 资源异步）— 已移出主路线 | 🆕 独立项目草案，未排期 |
 | `../WE3D-上层与生态独立项目草案-20261210.md` | 原 S8 上层与生态（大气 / 体积云 / 基准集 / 编辑器）— 已移出主路线 | 🆕 独立项目草案，未排期 |

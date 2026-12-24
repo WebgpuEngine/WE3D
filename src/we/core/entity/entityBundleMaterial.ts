@@ -767,25 +767,23 @@ export abstract class EntityBundleMaterial extends BaseEntity {
         if (this.inputValues.shadow?.generate === false) {
             return;
         }
-        if (
-            this.scene.renderMode === 'clusteredForward' &&
-            this._material instanceof GltfPBRMaterial &&
-            this._material.inputValues.description.alphaMode === 'MASK'
-        ) {
-            return;
-        }
         //mesh VS 模板输出
         const vsCode = this.scene.shaderRegister.getAliasShaderName(
             sht,
             this.getUserCodeVS(),
             this.getUserCodeFunction(),
         );
-        const valueDC = this.generateInputValueOfDC(
-            E_renderForDC.light,
-            { vs: { code: vsCode } },
-            true,
-        );
-        valueDC.label = 'shadowmap:' + valueDC.label;
+        const maskCaster =
+            this.scene.renderMode === 'clusteredForward' &&
+            this._material instanceof GltfPBRMaterial &&
+            this._material.inputValues.description.alphaMode === 'MASK';
+        const fsBundle = maskCaster
+            ? this._material.composeShaderBundle(E_shaderRegisterAlianName['entity.shadowmap.mask'])
+            : undefined;
+        const bundle = fsBundle ? { vs: { code: vsCode }, fs: fsBundle } : { vs: { code: vsCode } };
+        const valueDC = this.generateInputValueOfDC(E_renderForDC.light, bundle, !fsBundle);
+        if (fsBundle) valueDC.render.fragment!.targets = [];
+        valueDC.label = (fsBundle ? 'shadowmap-mask:' : 'shadowmap:') + valueDC.label;
         const dc = generateDrawCommandAndTrack(this, valueDC);
         this.renderPassArray[E_renderPassName.shadowmapOpaque]!.push(dc);
     }

@@ -49,10 +49,20 @@ export async function renderMaterialPreset(preset: Preset) {
             const rgb = await readHDR(
                 scene,
                 color,
-                probes.slice(0, 3).map(([, x, y]) => toPixel(x, y)),
+                probes.slice(0, 5).map(([, x, y]) => toPixel(x, y)),
             );
             if (!(rgb[0][2] > rgb[0][0] && rgb[1][0] > rgb[1][2] && rgb[2][0] > rgb[2][2])) {
                 throw new Error('MASK coverage differs below, at, or above the cutoff');
+            }
+            // S3-4 镜像绕序：负行列式单面探针（rgb[3]）须与普通 unlit 探针（rgb[4]）同色且非黑。
+            const mirror = rgb[3];
+            const normal = rgb[4];
+            if (
+                !mirror.every(Number.isFinite) ||
+                !(mirror[1] > 0.05) ||
+                mirror.some((v, i) => Math.abs(v - normal[i]) > 0.02)
+            ) {
+                throw new Error('Mirrored single-sided probe must match the normal unlit probe');
             }
             const pick = scene.pickupManager.register({
                 action: { button: 0 },

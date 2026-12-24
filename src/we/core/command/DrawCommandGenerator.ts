@@ -257,7 +257,9 @@ export class DrawCommandGenerator {
                 DC_bindGroups[UNIFORM_SLOT.entity] = undefined;
                 DC_bindGroupLayouts[UNIFORM_SLOT.entity] = bindGroupLayout;
 
-                // slot2 = material：仅摄像机 + material.type 定义时占用
+                // slot2 = material：摄像机路径必须定义 material.type；
+                // S3-4：light 路径（MASK 阴影片元裁剪带 FS 的 caster）在 material 存在时也占用 slot2，
+                // 使 caster FS 能读取 group(2) 的 u_gltfPbr_uniform / baseColor 纹理做 alpha cutoff。
                 if (values.system?.type == E_renderForDC.camera) {
                     if (values.system.material?.type == undefined) {
                         throw new Error('material type do not define');
@@ -279,11 +281,23 @@ export class DrawCommandGenerator {
                             DC_bindGroupLayouts[UNIFORM_SLOT.material] = bindGroupLayout;
                         }
                     }
+                } else if (
+                    values.system?.type == E_renderForDC.light &&
+                    values.system.material?.type !== undefined
+                ) {
+                    if ((values.system?.parent as EntityBundleMaterial)._material) {
+                        const bindGroupLayout = (
+                            values.system?.parent as EntityBundleMaterial
+                        )._material.getBindGroupLayout(values.system.material.type);
+                        DC_bindGroups[UNIFORM_SLOT.material] = undefined;
+                        DC_bindGroupLayouts[UNIFORM_SLOT.material] = bindGroupLayout;
+                    }
                 }
             }
 
-            // slot3 = IBL：非必须，有 IBL 且材质为 PBR 时才占用，否则保持空槽位
+            // slot3 = IBL：非必须，仅摄像机路径有 IBL 且材质为 PBR 时占用；light 路径不消费 IBL。
             if (
+                values.system.type == E_renderForDC.camera &&
                 this.scene.IBL != undefined &&
                 values.system.material &&
                 (values.system.material.owner instanceof PBRMaterial ||
@@ -680,9 +694,29 @@ export class DrawCommandGenerator {
             material?.type === E_materialTypeForBindGroup.TT &&
             material.owner instanceof GltfPBRMaterial &&
             material.owner.hasVolumeBoundary;
+        // S3-4 镜像绕序：负行列式（world 矩阵含负 scale）在光栅化时翻转三角形绕序，
+        // 硬件按默认 frontFace='ccw' 会把几何正面判成背面并剔除（镜像单面探针双黑）。
+        // 判定与 code_entity_output.vs.wgsl 的 orientation=sign(dot(cross(worldX,worldY),worldZ)) 同源，
+        // 使用实体自身 matrix（与 updateWorldMatrixBuffer 写入的 world_matrix 行列式一致），
+        // 对负行列式实体切 frontFace='cw' 补偿绕序，使 front_facing 与几何正面一致。
+        // 按 P5 本轮不拆批，仅处理纯镜像/纯正常实例；混合奇偶实例为已知边界。
+        const parent = values.system?.parent;
+        let mirrored = false;
+        if (parent) {
+            const m = parent.matrix;
+            const det =
+                m[0] * (m[5] * m[10] - m[9] * m[6]) -
+                m[4] * (m[1] * m[10] - m[9] * m[2]) +
+                m[8] * (m[1] * m[6] - m[5] * m[2]);
+            mirrored = det < 0;
+        }
+        const frontFace: GPUFrontFace = mirrored ? 'cw' : 'ccw';
+        const basePrimitive = values.render.primitive;
         const primitiveState: GPUPrimitiveState | undefined = volumeBoundary
-            ? { ...values.render.primitive, cullMode: 'none' }
-            : values.render.primitive;
+            ? { ...basePrimitive, cullMode: 'none', frontFace }
+            : mirrored
+              ? { ...basePrimitive, frontFace }
+              : basePrimitive;
         let multisampleState: GPUMultisampleState | undefined;
         if (this.MSAA && values.system && values.system.MSAA == 'MSAA') {
             multisampleState = {
