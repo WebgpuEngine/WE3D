@@ -125,3 +125,42 @@ fn getTBN_ForNormalMap(normal:vec3f,WorldPos:vec3f,TexCoords:vec2f)->mat3x3f
     return mat3x3(T, B, N);                                          //切线空间的矩阵，local相当于世界的各个分量的变化量，
 } 
 
+// WebGPU UV 原点在左上角且 V 向下，与 WebGL 的 TBN 手性不同：
+// 1) dpdx/dpdy 必须在 uniform control flow 中先算完；
+// 2) f 的符号即 UV 手性，必须显式参与副切线，否则转置 / 翻转 UV 后半球会退化成平滑；
+// 3) 导数退化时优先回退到顶点 TANGENT，缺席再连续混合世界轴投影，避免 normalize(0) 与硬阈值圆斑。
+fn getTBN_ForNormalMapSafe(
+    normal : vec3f,
+    WorldPos : vec3f,
+    TexCoords : vec2f,
+    fallbackTangent : vec3f) -> mat3x3f
+{
+    let Q1 = dpdx(WorldPos);
+    let Q2 = dpdy(WorldPos);
+    let st1 = dpdx(TexCoords);
+    let st2 = dpdy(TexCoords);
+    let f = st1.x * st2.y - st2.x * st1.y;
+    let N = normalize(normal);
+
+    var T = f * (Q1 * st2.y - Q2 * st1.y);
+    if (abs(f) < 1e-8 || dot(T, T) < 1e-8) {
+        T = fallbackTangent - N * dot(N, fallbackTangent);
+        if (dot(T, T) < 1e-8) {
+            // 不再用 abs(N.y) > 0.9 的硬阈值；硬切换会在球顶形成圆形区域。
+            // 用 Y/X 两个投影按连续性混合，极点附近自然过渡到 X 轴投影。
+            let yProj = vec3f(0.0, 1.0, 0.0) - N * N.y;
+            let xProj = vec3f(1.0, 0.0, 0.0) - N * N.x;
+            let wY = dot(yProj, yProj);
+            let wX = dot(xProj, xProj);
+            let mixY = smoothstep(0.0, 1.0, wY / max(wX + wY, 1e-6));
+            T = mix(xProj, yProj, mixY);
+        }
+    }
+    T = normalize(T);
+    // WebGPU 的 UV V 轴与 WebGL 相反，f 的符号必须显式进入副切线；
+    // 否则转置 UV 后的半球会因手性不变而产生方向翻转 / 退化。
+    let handedness = select(1.0, -1.0, f < 0.0);
+    let B = normalize(cross(T, N)) * handedness;
+    return mat3x3f(T, B, N);
+}
+

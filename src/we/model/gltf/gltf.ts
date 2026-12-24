@@ -27,6 +27,16 @@ import { BaseTexture } from '../../core/texture/baseTexture';
 import { ModelDataLoader } from '../../core/model/ModelDataLoader';
 import { GltfDataAtTransform } from './gltfTransformLoaders';
 import type { T_ExtensionDependencyProviders } from './extensionDependencies';
+import { validateGltfExtensions } from './extensionValidator';
+import { GltfParseError } from './gltfParseError';
+import { loadGltfPunctualLights } from './sceneContextLoader';
+import { E_lightType } from '../../core/light/baseLight';
+import { DirectionalLight, type IV_DirectionalLight } from '../../core/light/DirectionalLight';
+import { PointLight, type IV_PointLight } from '../../core/light/pointLight';
+import { SpotLight, type IV_SpotLight } from '../../core/light/SpotLight';
+import { PerspectiveCamera } from '../../core/camera/perspectiveCamera';
+import { OrthographicCamera } from '../../core/camera/orthographicCamera';
+import { rotateByQuaternion } from './sceneContextLoader';
 import { AnimationGroup } from '../../core/animation/animationGroup';
 import {
     E_AnimationTargetType,
@@ -49,6 +59,16 @@ import { SkinsEntity } from '../../core/entity/animationEntity/skinsEntity';
 import * as gltfTextures from './gltfTextures';
 import * as gltfMaterials from './gltfMaterials';
 import * as gltfPrimitive from './gltfPrimitive';
+import {
+    buildVariantMapping,
+    listMaterialVariants,
+    type T_VariantMapping,
+} from './variantResolver';
+import { resolvePrimitiveMaterial } from './primitiveMaterialResolver';
+import { handlePointerChannel } from './animationPointerChannelLoader';
+import type { BaseAnimation } from '../../core/animation/BaseAnimation';
+import type { BlockPointerCoordinator } from '../../core/bufferBlock/BPC';
+import type { I_pointerStruct, Pointers } from '../../core/bufferBlock/pointer';
 
 /** glTF 插值字符串 → 引擎枚举：大小写不敏感的显式映射（不改动枚举值） */
 const INTERPOLATION_MODES = new Map<string, E_InterpolationModes>([
@@ -96,8 +116,15 @@ export async function createGLTFModel(
         input.scene.device,
         gltf,
         dependencyOverrides,
+        gltf.BPC,
+        gltf.pointers,
     );
     await DataLoader.init();
+    // S2-C1/C2：资产级扩展校验先于任何材质语义消费；required 拒载优先于视觉 fallback。
+    const extensionValidation = validateGltfExtensions(DataLoader.gltfJSON());
+    if (!extensionValidation.accepted) {
+        throw new GltfParseError(extensionValidation.diagnostics);
+    }
     callBack?.beforeGltfInit?.(gltf, DataLoader);
     await gltf.initData(DataLoader);
     callBack?.afterGltfInit?.(gltf);
@@ -106,8 +133,17 @@ export async function createGLTFModel(
 
 export class GLTFModel extends BaseModel {
     DataLoader!: ModelDataLoader;
+    BPC?: BlockPointerCoordinator;
+    pointers?: Pointers;
+    gltfStaticBolIds: { vertex?: number; index?: number } = {};
+    private _detached: boolean = false;
+    private _activeInstances: Set<NodeObject> = new Set();
     url: string;
     dataTypeOfAttribute: 'BOL' | 'inModel' = 'inModel';
+    /** S2-B4/D5：材质路径开关；批次 3 仍默认 legacy，待 C1 纹理链与 C5 morph/skin 验收后翻转。 */
+    materialMode: 'gltfPbr' | 'legacy' | 'minimalClusteredPbr';
+    readonly activeVariant?: string; // S9-2-b：加载期 variant，切换需重载
+    variantMapping: T_VariantMapping = new Map();
 
     /** gltf当前场景索引 */
     currentScene: number = 0;
@@ -115,7 +151,7 @@ export class GLTFModel extends BaseModel {
     override modelRes: {
         [key: string]: Map<any, any>;
     } = {
-        GPUBuffers: new Map<any, GPUBuffer>(),
+        GPUBuffers: new Map<any, GPUBuffer | I_pointerStruct>(),
         /**
          * 采样器
          */
@@ -147,12 +183,16 @@ export class GLTFModel extends BaseModel {
         super(input);
         // this.gltfType = input.type;
         this.url = input.url;
+        this.materialMode = input.materialMode ?? 'legacy';
+        this.activeVariant = input.variant;
         if (input.name) {
             this._name = input.name;
         }
         // this.modelData = input.data;
         this.scene = input.scene;
         this.device = input.scene.device;
+        this.BPC = input.scene.BPC;
+        this.pointers = input.scene.pointers;
         this.debug = input.debug || false;
         if (input.dataTypeOfAttribute != undefined) {
             this.dataTypeOfAttribute = input.dataTypeOfAttribute;
@@ -175,6 +215,23 @@ export class GLTFModel extends BaseModel {
         );
         await this.initAnimationsForInstance(nodeOfScene);
         await this.initSkinsForInstance(nodeOfScene);
+        // S2-C4：punctual lights 作为场景级语义实例化，不改 lightsManager 与 shadow 绑定。
+        for (const descriptor of loadGltfPunctualLights(this.DataLoader.gltfJSON())) {
+            const options = {
+                ...descriptor.options,
+                intensity: descriptor.options.intensity ?? 1,
+                position: (descriptor.options.position ?? [0, 0, 0]) as [number, number, number],
+            };
+            const light =
+                descriptor.type === E_lightType.direction
+                    ? new DirectionalLight(options as IV_DirectionalLight)
+                    : descriptor.type === E_lightType.point
+                      ? new PointLight(options as IV_PointLight)
+                      : new SpotLight(options as IV_SpotLight);
+            await this.scene.add(light);
+        }
+        await this.initCamerasForInstance(nodeOfScene);
+        this._activeInstances.add(nodeOfScene);
         if (this.debug === false) {
             this.instanceNodes.delete(nodeOfScene); //必须，否则map的资源不会被GC（在instance注销的情况）。debug模式时开启
         }
@@ -342,18 +399,16 @@ export class GLTFModel extends BaseModel {
         for (const i in animationGroupsJSON) {
             const perAnimationGroupJSON = animationGroupsJSON[i];
             const name = perAnimationGroupJSON.name || i;
-            const perGroupList: (KeyFrameAnimation | MorphTargetAnimation)[] = [];
+            const perGroupList: BaseAnimation[] = [];
             // D4：收集本组所有 channel 的 target.node，供 skin 绑定时与 skin.joints 求交集
             const perGroupTargetNodes = new Set<number>();
             for (const j in perAnimationGroupJSON.channels) {
                 const perChannels = perAnimationGroupJSON.channels[j];
-                // glTF 规范中 target.node 可选（可能由扩展定义），引擎不支持该扩展：
-                // 跳过该 channel + warn，避免把 undefined 传给 KeyFrameAnimation。
                 const targetNodeID = perChannels.target.node;
                 if (targetNodeID === undefined) {
-                    console.warn(
-                        `[GLTFModel] animation channel[${j}] 缺少 target.node，跳过该 channel`,
-                    );
+                    // S9-2-c：pointer channel 构造材质动画；非支持目标内部 warn skip。
+                    // prettier-ignore
+                    await handlePointerChannel(perChannels, perAnimationGroupJSON, this, nodeOfScene, perGroupList, j);
                     continue;
                 }
                 const perSampler = perAnimationGroupJSON.samplers[perChannels.sampler];
@@ -443,11 +498,57 @@ export class GLTFModel extends BaseModel {
         }
         nodeOfScene.AnimationGroup = animationGroups;
     }
-    initCamerasForInstance() {}
+    /** S2-C5：glTF cameras + node.camera → 引擎相机（O1 §3.10）。 */
+    async initCamerasForInstance(_nodeOfScene: NodeObject): Promise<void> {
+        const gltf = this.DataLoader.gltfJSON();
+        const cameras = gltf.cameras ?? [];
+        const nodes = gltf.nodes ?? [];
+        for (let nodeIndex = 0; nodeIndex < nodes.length; nodeIndex += 1) {
+            const node = nodes[nodeIndex];
+            if (typeof node.camera !== 'number' || !cameras[node.camera]) continue;
+            const cameraDef = cameras[node.camera] as unknown as Record<string, unknown>;
+            const translation = Array.isArray(node.translation) ? node.translation : [0, 0, 0];
+            const position: [number, number, number] = [
+                Number(translation[0]) || 0,
+                Number(translation[1]) || 0,
+                Number(translation[2]) || 0,
+            ];
+            const rotation = Array.isArray(node.rotation) ? node.rotation : [0, 0, 0, 1];
+            const forward = rotateByQuaternion([0, 0, -1], rotation);
+            const lookAt: [number, number, number] = [
+                position[0] + forward[0],
+                position[1] + forward[1],
+                position[2] + forward[2],
+            ];
+            const near = Number(cameraDef['znear'] ?? 0.01);
+            const far = Number(cameraDef['zfar'] ?? 100);
+            const camera =
+                cameraDef['type'] === 'orthographic'
+                    ? new OrthographicCamera({
+                          position,
+                          lookAt,
+                          near,
+                          far,
+                          left: -(Number(cameraDef['xmag']) || 1),
+                          right: Number(cameraDef['xmag']) || 1,
+                          top: Number(cameraDef['ymag']) || 1,
+                          bottom: -(Number(cameraDef['ymag']) || 1),
+                      })
+                    : new PerspectiveCamera({
+                          position,
+                          lookAt,
+                          near,
+                          far,
+                          fov: Number(cameraDef['yfov']) || Math.PI / 3,
+                          aspect: Number(cameraDef['aspectRatio']) || this.scene.aspect || 1,
+                      });
+            await this.scene.add(camera);
+        }
+    }
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////
-    // 继承BaseModel的方法
-    ////////////////////////////////////////////////////////////////////////////////////////////////////////////
-    _destroy(): void {}
+    _destroy(): void {
+        this.detachData();
+    }
 
     async readyForGPU(): Promise<void> {
         //已经在new时传入了GPUDevice，不需要再进行ready工作。
@@ -458,9 +559,17 @@ export class GLTFModel extends BaseModel {
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////
     //init part
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////
-    /** 释放模型原始资源  */
     detachData(): void {
-        throw new Error('Method not implemented.');
+        if (this._detached) return;
+        this._detached = true;
+        this.releaseGltfStaticBols();
+        this.DataLoader?.detachData();
+        for (const map of Object.values(this.modelRes)) map.clear();
+    }
+
+    releaseInstance(node: NodeObject): void {
+        if (this._activeInstances.delete(node) && this._activeInstances.size === 0)
+            this.detachData();
     }
     /**初始化模型数据,
      * 1. 解析模型数据,GPUBuffer(attributes),GPUTexture,image,
@@ -469,6 +578,7 @@ export class GLTFModel extends BaseModel {
      */
     async initData(DataLoader: ModelDataLoader) {
         this.DataLoader = DataLoader;
+        this.variantMapping = buildVariantMapping(DataLoader.gltfJSON()); // S9-2-b：先于材质初始化
         // if (this.gltfType == "gltf") {
         //     this.gltfJson = (this.modelData as GLTFWithBuffers).json;
         //     // this.modelGltfBuffers = (this.modelData as GLTFWithBuffers).buffers;
@@ -498,7 +608,14 @@ export class GLTFModel extends BaseModel {
      * 1、在场景切换时，注销当前场景的所有实体和camera
      * 2、不适用在gltf的销毁时，gltf的注销有RootGPU的destroy方法实现
      */
+    /** S7-4：委托 loader 按 owner 引用计数释放共享 BOL/pointer。 */
+    releaseGltfStaticBols(): void {
+        (this.DataLoader as GltfDataAtTransform | undefined)?.releaseStaticPointers();
+        this.gltfStaticBolIds = {};
+    }
+
     destroyScene() {
+        this.releaseGltfStaticBols();
         for (const child of this.children) {
             if (child instanceof RootGPU) {
                 //scene中的camera,也会被注销
@@ -520,7 +637,12 @@ export class GLTFModel extends BaseModel {
             premultipliedAlpha?: boolean;
         },
     ): Promise<T | false> {
-        const key = id;
+        // A glTF image or texture can be shared by sRGB color and linear data slots.
+        const key =
+            id !== 'default' &&
+            (kind === T_ModelResKind.texture || kind === T_ModelResKind.GPUTexture)
+                ? `${Number(id)}:${optione?.format ?? 'rgba8unorm-srgb'}:${optione?.premultipliedAlpha ?? false}`
+                : id;
         switch (kind) {
             case T_ModelResKind.GPUBuffers:
                 if (this.modelRes.GPUBuffers.has(key)) {
@@ -594,6 +716,9 @@ export class GLTFModel extends BaseModel {
         return false;
     }
 
+    /** S9-2-b · 资产变体名 / 当前加载期 variant（切 variant 需重载）。 */
+    listVariants = (): string[] => listMaterialVariants(this.DataLoader?.gltfJSON());
+    getActiveVariant = (): string | undefined => this.activeVariant;
     initSamplers() {
         return gltfTextures.initSamplers(this);
     }
@@ -649,36 +774,23 @@ export class GLTFModel extends BaseModel {
                     }
                     const name = (meshSource.name ?? i) + ` ${j}`;
                     /////////////////////////////////////////////////////////////////////////////////////////////////////
-                    //material part
-                    let cullMode: GPUCullMode = 'back';
-                    if (primitive.material != undefined) {
-                        const materialDataSource = this.DataLoader.getMaterial(primitive.material);
-                        if (materialDataSource?.doubleSided === true) {
-                            cullMode = 'none';
-                        }
-                        // console.log("cullMode ", cullMode, materialDataSource.doubleSided);
-                    }
-                    // else
-                    //     console.log("primitive ", primitive);
-                    let materialOfPerEntity; //当前entity的primitive的材质
-                    if (primitive.material == undefined) {
-                        //如果primitive没有材质，默认使用default材质
+                    //material part（variant 重映射外提）
+                    const resolved = resolvePrimitiveMaterial(
+                        primitive,
+                        this.activeVariant,
+                        this.variantMapping,
+                        (index) => this.DataLoader.getMaterial(index),
+                        (index) => this.modelRes.material.get(index),
+                    );
+                    const cullMode = resolved.cullMode;
+                    let materialOfPerEntity = resolved.material;
+                    if (resolved.materialIndex == undefined) {
                         materialOfPerEntity = await this.getRes(T_ModelResKind.material, 'default');
-                        // materialOfPerEntity = <PBRMaterial> this.getRes(T_ModelResKind.material,"default");
-                        // materialOfPerEntity = this.modelRes.material.get("default");
-                    } else {
-                        //如果primitive有材质，获取材质
-                        materialOfPerEntity = this.modelRes.material.get(primitive.material);
-                        if (materialOfPerEntity == undefined) {
-                            console.warn(
-                                `mesh ${name} primitive ${j} material ${primitive.material} not found`,
-                            );
-                            // throw new Error(`mesh ${name} primitive ${j} material ${primitive.material} not found`);
-                            materialOfPerEntity = await this.getRes(
-                                T_ModelResKind.material,
-                                'alert',
-                            );
-                        }
+                    } else if (materialOfPerEntity == undefined) {
+                        console.warn(
+                            `mesh ${name} primitive ${j} material ${resolved.materialIndex} not found`,
+                        );
+                        materialOfPerEntity = await this.getRes(T_ModelResKind.material, 'alert');
                     }
                     /////////////////////////////////////////////////////////////////////////////////////////////////////
                     //attribute part

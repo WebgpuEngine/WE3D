@@ -32,7 +32,7 @@ export abstract class ECSManager<T extends I_UUID> {
         }
     }
     checkDestroy() {
-        for (const perOne of this.list) {
+        for (const perOne of this.list.slice()) {
             if (perOne == undefined || perOne == null || perOne._isDestroy) {
                 this.remove(perOne);
             }

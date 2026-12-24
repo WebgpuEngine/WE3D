@@ -1,9 +1,91 @@
-import type { E_renderForDC } from '../base/coreDefine';
+import { E_renderForDC } from '../base/coreDefine';
 import type { DrawCommand } from '../command/DrawCommand';
 import type { IV_DC } from '../command/DrawCommandGenerator';
-import type { I_materialBundleOutput } from '../material/base';
+import type { I_DeferMaterialParams } from '../gbuffers/deferMaterialTable';
+import { E_materialTypeForBindGroup, type I_materialBundleOutput } from '../material/base';
+import { GltfPBRMaterial } from '../material/gltfPbr/GltfPBRMaterial';
+import { getDeferMaterialTable } from '../scene/sceneDeferDiagnostics';
 import { E_entityType } from './base';
 import type { EntityBundleMaterial } from './entityBundleMaterial';
+
+/** st_materialParams.textureFlags 高位：标记该槽为 gltfPbr，供 defer 全屏 pass 分派。 */
+const V_deferGltfPbrFlag = 0x80000000;
+
+/**
+ * S5-5：把 gltfPbr 的 per-material 常量登记进 defer 材质表。
+ * 仅 defer 不透明 pass 登记；legacy 材质保持 materialId=0，走原 calcLightAndShadow。
+ */
+function registerDeferGltfPbrMaterial(
+    scope: EntityBundleMaterial,
+    renderType: E_renderForDC,
+    bundle: I_bundleForInputValueOfDC,
+): void {
+    if (
+        renderType !== E_renderForDC.camera ||
+        bundle.fs?.materialType !== E_materialTypeForBindGroup.opacityDefer
+    ) {
+        return;
+    }
+    const material = scope._material;
+    if (!(material instanceof GltfPBRMaterial)) {
+        return;
+    }
+    if (!material.uniformArrayBufferViews) {
+        material.createUniformPointer();
+    }
+    const views = material.uniformArrayBufferViews;
+    const lowFlags = Math.round(views.specularIor[3]) | Math.round(views.clearcoat[3]);
+    const textureFlags =
+        (V_deferGltfPbrFlag |
+            (lowFlags & 0x7fffffff) |
+            views.sheenFlags[0] |
+            views.iridescenceFlags[0]) >>>
+        0;
+    const params: I_DeferMaterialParams = {
+        featureMaskLow: views.featureMaskLow[0],
+        featureMaskHigh: views.featureMaskHigh[0],
+        textureFlags,
+        gltfPbrIblIntensity: views.transmission[1],
+        specularColorFactor: [
+            views.specularColor[0],
+            views.specularColor[1],
+            views.specularColor[2],
+        ],
+        specularWeight: views.specularIor[0],
+        ior: views.specularIor[1],
+        iorF0: 0.04,
+        compat: views.specularIor[2],
+        iridescence: [
+            views.iridescence[0],
+            views.iridescence[1],
+            views.iridescence[2],
+            views.iridescence[3],
+        ],
+        anisotropy: [views.anisotropy[0], views.anisotropy[1]],
+        clearcoat: [views.clearcoat[0], views.clearcoat[1]],
+        ccTextureFlags: Math.round(views.clearcoat[3]),
+        sheenColor: [views.sheen[0], views.sheen[1], views.sheen[2]],
+        sheenRoughness: views.sheen[3],
+        sheenTextureFlags: views.sheenFlags[0],
+        acceptLight: 1,
+        shadowAccept: 1,
+        shadowKind: 0,
+        lobeFlags: (views.featureMaskLow[0] >>> 19) & 0x3f,
+        emissiveIntensity: views.emissiveFactor[3],
+    };
+    const table = getDeferMaterialTable(scope.scene);
+    const nodes = scope.outSideInstance;
+    if (nodes.length === 0) {
+        // 未挂节点的 gltfPbr mesh（直接 scene.add）兜底：沿用自身 ID。
+        table.registerMaterial(scope.ID, material.UUID, params);
+    } else {
+        // GBuffer id 解出的 nodeID 是外部实例（NodeObject）ID，而非 mesh 实体自身 scope.ID；
+        // 材质表必须按 nodeID 索引，否则 defer 光照阶段查不到 → 落到哨兵 materialId=0（featureMask=0）。
+        for (const node of nodes) {
+            table.registerMaterial(node.ID, material.UUID, params);
+        }
+    }
+}
 
 /**
  * mesh 生成DrawCommand的input value
@@ -90,6 +172,7 @@ export function generateInputValueOfDC(
             owner: scope._material,
             type: bundle.fs.materialType,
         };
+        registerDeferGltfPbrMaterial(scope, renderType, bundle);
     }
     if (scope._dynamicAttribute) {
         valueDC.dynamic = {

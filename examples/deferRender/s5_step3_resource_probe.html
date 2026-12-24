@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>S5-3 · defer 资源与 RPD 自检（console 输出）</title>
+    <style>
+        html, body { margin: 0; height: 100%; background: #101216; color: #e8e8e8; font: 13px/1.6 sans-serif; }
+        main { padding: 16px; }
+        #render { display: block; width: 480px; height: 360px; background: #000; }
+        p.note { max-width: 720px; color: #b9c2cf; }
+    </style>
+    <script src="./s5_step3_resource_probe.ts" type="module"></script>
+</head>
+<body>
+    <main>
+        <p><a href="../index.html">返回示例目录</a></p>
+        <h1>S5-3 · defer 资源与 RPD 自检</h1>
+        <p class="note">打开浏览器 DevTools 的 Console 面板查看逐项 PASS/FAIL 与 SUMMARY。
+            本示例不写 DOM 结果、不截图、不生成基线，只自检资源数量 / 字节 / binding / 版本 / 槽位预算。</p>
+        <canvas id="render"></canvas>
+    </main>
+</body>
+</html>

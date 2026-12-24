@@ -1,0 +1,32 @@
+{
+  "asset": { "version": "2.0" },
+  "extensionsUsed": [
+    "KHR_texture_transform",
+    "KHR_materials_clearcoat",
+    "KHR_materials_emissive_strength"
+  ],
+  "textures": [{ "source": 0 }],
+  "images": [{ "uri": "base.png" }],
+  "materials": [
+    {
+      "name": "varnish",
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0,
+          "texCoord": 1,
+          "extensions": {
+            "KHR_texture_transform": { "offset": [0, 0], "rotation": 0, "scale": [0.5, 0.5] }
+          }
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.4
+      },
+      "alphaMode": "MASK",
+      "alphaCutoff": 0.25,
+      "extensions": {
+        "KHR_materials_clearcoat": { "clearcoatFactor": 1, "clearcoatRoughnessFactor": 0.1 },
+        "KHR_materials_emissive_strength": { "emissiveStrength": 2 }
+      }
+    }
+  ]
+}

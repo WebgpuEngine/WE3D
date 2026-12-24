@@ -9,6 +9,7 @@
  * 3、非共性或功能不相同的，各自实现
  */
 import { E_lifeState, E_renderForDC } from '../base/coreDefine';
+import { E_BvhVisibleChannel } from '../bvh/bvhTypes';
 import { I_drawMode, I_drawModeIndexed, isDrawModeIndexed } from '../command/base';
 import { DrawCommand } from '../command/DrawCommand';
 import {
@@ -21,8 +22,10 @@ import { BaseGeometry } from '../geometry/baseGeometry';
 import { BaseLight } from '../light/baseLight';
 import { I_BundleOfMaterialForMSAA, I_materialBundleOutput } from '../material/base';
 import { BaseMaterial } from '../material/baseMaterial';
+import { GltfPBRMaterial } from '../material/gltfPbr/GltfPBRMaterial';
 import { boundingBox } from '../math/Box';
 import { E_renderPassName } from '../scene/renderManager';
+import { E_shaderRegisterAlianName } from '../SHR/include';
 
 import { I_EntityAttributes, IV_BaseEntity, E_entityType } from './base';
 import { BaseEntity } from './baseEntity';
@@ -96,6 +99,11 @@ export abstract class EntityBundleMaterial extends BaseEntity {
         } else this._material = input.material;
     }
     override async init(scene: Scene): Promise<void> {
+        const isSky = (this._material as { cubeType?: string } | undefined)?.cubeType === 'sky';
+        const supportsCF = this._material instanceof GltfPBRMaterial || isSky;
+        if (scene.renderMode === 'clusteredForward' && !supportsCF) {
+            throw new Error(`clusteredForward requires a gltfPbr material: ${this.ID}`);
+        }
         if (this.kind == E_entityType.mesh && this.attributes.vertices.normal == undefined) {
             if (
                 Array.isArray(this.attributes.vertices.position) &&
@@ -255,24 +263,6 @@ export abstract class EntityBundleMaterial extends BaseEntity {
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     // 处理shader代码
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-    // /**
-    //  * 获取st_output的代码，根据当前entity的locationInterpolate进行替换
-    //  * @returns string
-    //  */
-    // getSHT_st_output(): string {
-    //     let st_output = WGSL_st_output.toString();
-    //     if (this.locationInterpolate != undefined) {
-    //         for (let i in this.locationInterpolate) {
-    //             if (st_output.indexOf(i) == -1) {
-    //                 continue;
-    //             }
-    //             let location = this.locationInterpolate[i];
-    //             let replaceString = ` @interpolate(${location.type},${location.sampling}) ${i} `;
-    //             st_output = st_output.replace(i, replaceString);
-    //         }
-    //     }
-    //     return st_output;
-    // }
     // /**
     //  * 格式化shader代码
     //  * @param template
@@ -458,7 +448,6 @@ export abstract class EntityBundleMaterial extends BaseEntity {
         // 可见的实例ID数组
         const visibleInstanceIDArray: number[] = [];
         // 遍历所有实例ID：可见性可用性判断
-        // if (scope.attributes.indices) {
         for (const i in this.outSideInstance) {
             let visibleOfNode = true;
             let enableOfNode = true;
@@ -469,7 +458,7 @@ export abstract class EntityBundleMaterial extends BaseEntity {
             if (kind == E_renderForDC.camera) {
                 visibleInBVH = this.scene.cameraManager
                     .getCameraByUUID(UUID)
-                    .getVisibleInBVH(perNode);
+                    .getVisibleInBVH(perNode, E_BvhVisibleChannel.opaque);
             } else if (kind == E_renderForDC.light) {
                 const light = this.scene.lightsManager.getLightByMergeID(UUID);
                 if (light != false && light instanceof BaseLight)
@@ -482,10 +471,14 @@ export abstract class EntityBundleMaterial extends BaseEntity {
             }
         }
 
+        if (visibleInstanceIDArray.length === 0) {
+            this._visibleInstanceIDBundle = [];
+            return [];
+        }
+
         //3、聚合instance bundle，形成 instance ID 连续的实例ID
         const visibleInstanceIDBundle: { count: number; firstInstance: number }[] = [];
         let firstInstance = visibleInstanceIDArray[0];
-        // let instanceCount = visibleInstanceIDArray.length;
         let lastVisibleInstanceID = visibleInstanceIDArray[0];
 
         //3.1 bundle instance ID 连续的实例ID
@@ -669,22 +662,7 @@ export abstract class EntityBundleMaterial extends BaseEntity {
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     // 生成DC
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-    /**
-     * 生成opacity DC，并push到对应队列
-     *
-     * 1、支持的类型：
-     *      A、不透明
-     *      B、TO
-     *
-     * 2、生成类型
-     *      A、MSAA+infor
-     *      B、MSAA defer+info
-     *      C、defer
-     *      D、forward
-     * @param UUID camera UUID or light merge UUID
-     * @param TO 透明物体的uniform和shader模板
-     * @param specialMaterial 指定的材质，比如：线框（WireFrameMaterial），用于生成线框的MSAA
-     */
+    /** Creates opaque commands for the legacy forward, defer, and MSAA layouts. */
     generateOpacityDC(vsAliasName: string, _material?: BaseMaterial): DrawCommand {
         const vsCode = this.scene.shaderRegister.getAliasShaderName(
             vsAliasName,
@@ -744,45 +722,68 @@ export abstract class EntityBundleMaterial extends BaseEntity {
         return dc;
     }
 
-    /**
-     * 为每个camera创建前向渲染的DrawCommand
-     * @param sht VS shader 模板
-     */
-    // createForwardDC(camera: BaseCamera): void {
+    /** Creates the forward commands selected for the scene's render mode. */
     createForwardDC(sht: string = 'entity.mesh'): void {
-        // let UUID = camera.UUID;
         if (this.kind === E_entityType.lines) {
             sht = 'entity.lines';
         } else if (this.kind === E_entityType.points) {
             sht = 'entity.points';
         }
+        if (this.scene.renderMode === 'clusteredForward') {
+            this.createClusteredForwardDrawCommands(sht);
+            return;
+        }
         const dc = this.generateOpacityDC(sht) as DrawCommand;
-        // this.cameraDC[UUID][E_renderPassName.forward].push(dc);
         this.renderPassArray[E_renderPassName.forward]!.push(dc);
     }
-    /**
-     * 为每个light创建阴影映射的DrawCommand
-     * 注意：
-     *      1、目前VS的SHT，只使用了一个通用的SHT_MeshShadowMapVS
-     * @param sht VS shader 模板
-     */
+
+    protected createClusteredForwardDrawCommands(vsAlias: string) {
+        const { shaderRegister, cameraManager } = this.scene;
+        const vs = {
+            code: shaderRegister.getAliasShaderName(
+                vsAlias,
+                this.getUserCodeVS(),
+                this.getUserCodeFunction(),
+            ),
+        };
+        const aliases = (
+            (this._material as { cubeType?: string } | undefined)?.cubeType === 'sky'
+                ? ['material.cubeSky.clusteredForward', 'material.cubeSky.clusteredForwardPicking']
+                : (this._material as GltfPBRMaterial).clusteredForwardShaderAliases
+        ) as [keyof typeof E_shaderRegisterAlianName, keyof typeof E_shaderRegisterAlianName];
+        this.renderPassArray[E_renderPassName.clusteredForward] = [false, true].map(
+            (enablePicking) => {
+                const fsAlias = aliases[enablePicking ? 1 : 0];
+                const fs = this._material.composeShaderBundle(E_shaderRegisterAlianName[fsAlias]);
+                const values = this.generateInputValueOfDC(E_renderForDC.camera, { vs, fs });
+                values.render.fragment!.targets =
+                    cameraManager.GBufferManager.getClusteredForwardTargets(enablePicking);
+                return generateDrawCommandAndTrack(this, values);
+            },
+        );
+    }
+    /** Build the depth-only command shared by shadow layers. */
     createShadowMapDC(sht: string = 'entity.shadowmap'): void {
         if (this.inputValues.shadow?.generate === false) {
             return;
         }
         //mesh VS 模板输出
-        // let vsCode = this.scene.shaderRegister.getAliasShaderName(sht);
         const vsCode = this.scene.shaderRegister.getAliasShaderName(
             sht,
             this.getUserCodeVS(),
             this.getUserCodeFunction(),
         );
-        const valueDC = this.generateInputValueOfDC(
-            E_renderForDC.light,
-            { vs: { code: vsCode } },
-            true,
-        );
-        valueDC.label = 'shadowmap:' + valueDC.label;
+        const maskCaster =
+            this.scene.renderMode === 'clusteredForward' &&
+            this._material instanceof GltfPBRMaterial &&
+            this._material.inputValues.description.alphaMode === 'MASK';
+        const fsBundle = maskCaster
+            ? this._material.composeShaderBundle(E_shaderRegisterAlianName['entity.shadowmap.mask'])
+            : undefined;
+        const bundle = fsBundle ? { vs: { code: vsCode }, fs: fsBundle } : { vs: { code: vsCode } };
+        const valueDC = this.generateInputValueOfDC(E_renderForDC.light, bundle, !fsBundle);
+        if (fsBundle) valueDC.render.fragment!.targets = [];
+        valueDC.label = (fsBundle ? 'shadowmap-mask:' : 'shadowmap:') + valueDC.label;
         const dc = generateDrawCommandAndTrack(this, valueDC);
         this.renderPassArray[E_renderPassName.shadowmapOpaque]!.push(dc);
     }
@@ -797,7 +798,6 @@ export abstract class EntityBundleMaterial extends BaseEntity {
     createTransparent(sht: string = 'entity.mesh'): void {
         if (this.transparent === false) return;
         //材质的shader 模板输出，
-        // let vsCode = this.scene.shaderRegister.getAliasShaderName(sht);
         const vsCode = this.scene.shaderRegister.getAliasShaderName(
             sht,
             this.getUserCodeVS(),
@@ -813,7 +813,6 @@ export abstract class EntityBundleMaterial extends BaseEntity {
         //设置为透明
         valueDC.transparent = this.getBlend(); //材质的透明混合参数
         valueDC.label = 'TT mesh:' + this.Name || this.ID.toString();
-        // valueDC.label = this.ID.toString();
         const dcTT: DrawCommand = generateDrawCommandAndTrack(this, valueDC);
         this.renderPassArray[E_renderPassName.transparent]!.push(dcTT);
     }

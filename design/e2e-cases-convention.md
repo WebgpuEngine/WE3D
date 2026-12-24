@@ -11,6 +11,7 @@
 - 完整 url = `/e2e-cases/<一级目录>/<文件>.html`（由 vite dev 服务器 `localhost:5173` 提供）。
 - Playwright 在运行期自动扫描 `e2e-cases/*/*.html`（见 `tests/e2e/examples-e2e.ts`），新增用例**无需改清单**，放下 html 即自动纳入。
 - 索引页 `e2e-cases/index.html` 由 `npm run e2e-index` 生成，用于人工开发与手动测试入口；新增用例后需重跑该命令刷新索引。
+- **专用 spec 目录（例外）**：默认所有一级目录用例由 `examples.spec.ts` 扫描并用固定 2000ms 等待后截图；若某类用例需要**自定义等待/前置**（如长动画后才截图），可将目录名加入 `tests/e2e/examples-e2e.ts` 的 `DEDICATED_SPEC_DIRS`，使其从通用扫描中排除，并新建同名专用 spec。当前实例：`bol/` → `tests/e2e/bol.spec.ts`（等 `window.__e2eReady`，5s 物理动画后截图，验证 BOL 动态建销）。专用 spec 仍需遵守纯黑背景 / `@we3d` 导入 / 确定性 / GPU 基线与 `e2e-index` 收尾约定。
 
 ## 二、背景约定（必须遵守）
 

@@ -1,0 +1,177 @@
+{
+  "adapter": "amd / rdna-2",
+  "summary": {
+    "littleTokyo · forwardRender::A": {
+      "count": 8,
+      "cpuFrameMS": {
+        "median": 1.91085,
+        "min": 1.39,
+        "max": 2.5233
+      },
+      "drawcalls": {
+        "median": 74,
+        "min": 74,
+        "max": 74
+      },
+      "visibleInstances": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "culledInstances": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "sortedCommands": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "pipelineSwitches": {
+        "median": 66,
+        "min": 66,
+        "max": 66
+      },
+      "gpuTotalMS": {
+        "median": 7.73465,
+        "min": 7.6637,
+        "max": 7.8562
+      },
+      "copyResidualMS": {
+        "median": 9.65,
+        "min": 8.9,
+        "max": 9.8
+      }
+    },
+    "littleTokyo · forwardRender::B": {
+      "count": 8,
+      "cpuFrameMS": {
+        "median": 2.4275,
+        "min": 2.3633,
+        "max": 2.6583
+      },
+      "drawcalls": {
+        "median": 73.76666666666667,
+        "min": 73.7,
+        "max": 73.76666666666667
+      },
+      "visibleInstances": {
+        "median": 65.76666666666667,
+        "min": 65.7,
+        "max": 65.76666666666667
+      },
+      "culledInstances": {
+        "median": 0.23333333333333334,
+        "min": 0.23333333333333334,
+        "max": 0.3
+      },
+      "sortedCommands": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "pipelineSwitches": {
+        "median": 65.76666666666667,
+        "min": 65.7,
+        "max": 65.76666666666667
+      },
+      "gpuTotalMS": {
+        "median": 7.725,
+        "min": 7.6605,
+        "max": 7.8529
+      },
+      "copyResidualMS": {
+        "median": 9.8,
+        "min": 9.1,
+        "max": 9.8
+      }
+    },
+    "littleTokyo · forwardRender::C": {
+      "count": 8,
+      "cpuFrameMS": {
+        "median": 2.375,
+        "min": 2.3417,
+        "max": 2.4417
+      },
+      "drawcalls": {
+        "median": 74,
+        "min": 74,
+        "max": 74
+      },
+      "visibleInstances": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "culledInstances": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "sortedCommands": {
+        "median": 60,
+        "min": 60,
+        "max": 60
+      },
+      "pipelineSwitches": {
+        "median": 66,
+        "min": 66,
+        "max": 66
+      },
+      "gpuTotalMS": {
+        "median": 7.7423,
+        "min": 7.6856,
+        "max": 7.8858
+      },
+      "copyResidualMS": {
+        "median": 9.775,
+        "min": 9.65,
+        "max": 9.8
+      }
+    },
+    "littleTokyo · forwardRender::D": {
+      "count": 8,
+      "cpuFrameMS": {
+        "median": 2.41835,
+        "min": 2.325,
+        "max": 2.4933
+      },
+      "drawcalls": {
+        "median": 73.76666666666667,
+        "min": 73.7,
+        "max": 73.8
+      },
+      "visibleInstances": {
+        "median": 65.76666666666667,
+        "min": 65.7,
+        "max": 65.8
+      },
+      "culledInstances": {
+        "median": 0.23333333333333334,
+        "min": 0.2,
+        "max": 0.3
+      },
+      "sortedCommands": {
+        "median": 59.766666666666666,
+        "min": 59.7,
+        "max": 59.8
+      },
+      "pipelineSwitches": {
+        "median": 65.76666666666667,
+        "min": 65.7,
+        "max": 65.8
+      },
+      "gpuTotalMS": {
+        "median": 7.73525,
+        "min": 7.6909,
+        "max": 7.8847
+      },
+      "copyResidualMS": {
+        "median": 9.8,
+        "min": 9.7,
+        "max": 9.8
+      }
+    }
+  }
+}

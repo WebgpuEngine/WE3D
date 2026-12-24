@@ -3,7 +3,10 @@ import { mat4 } from 'wgpu-matrix';
 import { BaseEntity } from '../../core/entity/baseEntity';
 import { GLTFModel } from './gltf';
 import { T_ModelResKind } from '../../core/model/BaseModel';
+import { E_accessorUseFor } from './base';
 import { NodeObject, newNode } from '../../core/organization/nodeObject';
+import { applyGltfNodeExtensions } from './nodeExtensionApplier';
+import { applyGpuInstancing } from './gpuInstancingApplier';
 
 /**
  * 实例化节点到实例化场景中
@@ -62,6 +65,15 @@ export async function addNode(
         if (node.weights !== undefined) {
             // mesh.setWeights(node.weights);
         }
+        // S9-2-a：EXT_mesh_gpu_instancing → I_entityInstance（TRANSLATION/SCALE/ROTATION）。
+        // D2=A：多 primitive 的子实体同步注入同一 instance 数据。
+        const instance = await applyGpuInstancing(
+            node.extensions as Record<string, unknown> | undefined,
+            (index) => gltf.DataLoader.getAccessorArray(index, E_accessorUseFor.array),
+        );
+        if (instance) {
+            mesh.instance = instance;
+        }
         oneNode.attachEntity(mesh);
         // D1：单 mesh 多 primitive。第 1 个 primitive 挂主 node，第 2..N 个各建子 NodeObject 承载，
         // TRS 继承父节点，不写入 instanceNodes.nodes（避免污染 node 索引映射）。
@@ -71,6 +83,10 @@ export async function addNode(
                 `${meshID}_${j}`,
             )) as BaseEntity;
             if (!childEntity) continue;
+            // S9-2-a D2=A：多 primitive 子实体同步注入同一 instance 数据。
+            if (instance) {
+                childEntity.instance = instance;
+            }
             const childNode = await newNode(oneNode, NodeObject);
             childNode.Name = `${oneNode.Name} ${j}`;
             await childNode.attachEntity(childEntity);
@@ -93,6 +109,11 @@ export async function addNode(
         oneNode.Matrix = mat4.create(...node.matrix);
     }
     await parent.addChild(oneNode);
+
+    // S9-1-a：节点类扩展（visibility → Enable 递归；hoverable/selectable 数据落点）。
+    // 置于 children 递归之前：Enable=false 时子节点尚未挂载，不会触发 setter 递归覆盖
+    // 子节点自身的扩展设置；子节点的不可见性经 getEnableAndParents() 向上聚合继承。
+    applyGltfNodeExtensions(node, oneNode);
 
     ////////////////////////////////////////////////
     //child node

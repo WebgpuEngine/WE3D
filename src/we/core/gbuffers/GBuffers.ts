@@ -5,7 +5,11 @@
  * @requires
  */
 
-import { V_weLinearFormat } from '../base/coreDefine';
+import { V_weDepthFormat, V_weLinearFormat } from '../base/coreDefine';
+import { CopyCommandT2T } from '../command/copyCommandT2T';
+import type { I_viewport } from '../command/base';
+import { numMipLevels } from '../texture/base';
+import { BaseTexture } from '../texture/baseTexture';
 import {
     E_GBufferNames,
     getColorAttachmentTargetsOfForward,
@@ -33,14 +37,50 @@ export interface IV_GBuffer {
     depthClearValue: number;
     name?: string;
     MSAA: boolean;
+    clusteredForward?: { enablePicking: boolean; presentationFormat: GPUTextureFormat };
 }
+interface I_ClusteredForwardCameraGBuffer {
+    color: GPUTexture;
+    depth: GPUTexture;
+    id?: GPUTexture;
+}
+
+type T_CameraGBufferEntry =
+    | (I_GBufferGroup[string] & { clusteredForward?: undefined })
+    | {
+          clusteredForward: {
+              GBuffer: I_ClusteredForwardCameraGBuffer;
+              RPD: GPURenderPassDescriptor;
+              blendRPD: GPURenderPassDescriptor;
+              colorAttachmentTargets: GPUColorTargetState[];
+          };
+          finalRender: I_GBufferGroup[string]['finalRender'];
+          forward?: undefined;
+          MSAA?: undefined;
+      };
+
+interface I_TransmissionBackdrop {
+    readonly view: GPUTextureView;
+    readonly viewport: GPUBuffer;
+    readonly width: number;
+    readonly height: number;
+    readonly mipLevelCount: number;
+    readonly version: number;
+}
+
 export class GBuffers {
     parent: any;
     device: GPUDevice;
     /**
      * 每个camera的forward GBuffer及参数集合
      */
-    GBuffer: I_GBufferGroup = {};
+    GBuffer: Record<string, T_CameraGBufferEntry> = {};
+    private readonly transmissionBackdrops = new Map<
+        string,
+        { source: GPUTexture; texture: GPUTexture; backdrop: I_TransmissionBackdrop }
+    >();
+    private readonly readyTransmissionBackdrops = new Set<string>();
+    private transmissionBackdropVersion = 0;
     /**
      * TTP 使用
      */
@@ -103,10 +143,14 @@ export class GBuffers {
      * @param id ：GBuffer的id
      * @param input ：GBuffer的初始化参数
      */
-    async initGBuffer(id: string, input: IV_GBuffer) {
+    initGBuffer(id: string, input: IV_GBuffer) {
         const isMSAA = input.MSAA;
         if (this.GBuffer[id]) {
             console.warn('GBuffer id:' + id + ' already exist');
+            return;
+        }
+        if (input.clusteredForward) {
+            this.initClusteredForwardGBuffer(id, input, input.clusteredForward);
             return;
         }
         const name = input.name || id;
@@ -307,11 +351,167 @@ export class GBuffers {
             };
         }
     }
-    removeGBuffer(id: string) {
-        for (const key in this.GBuffer[id].forward.GBuffer) {
-            this.GBuffer[id].forward.GBuffer[key].destroy();
+    getClusteredForwardTargets(enablePicking: boolean): GPUColorTargetState[] {
+        const targets: GPUColorTargetState[] = [{ format: V_weLinearFormat }];
+        if (enablePicking) targets.push({ format: 'r32uint' });
+        return targets;
+    }
+
+    private initClusteredForwardGBuffer(
+        id: string,
+        input: IV_GBuffer,
+        options: NonNullable<IV_GBuffer['clusteredForward']>,
+    ) {
+        const targets = this.getClusteredForwardTargets(options.enablePicking);
+        const createAttachment = (
+            label: string,
+            format: GPUTextureFormat,
+            usage: GPUTextureUsageFlags,
+        ) =>
+            input.device.createTexture({
+                label: `clusteredForward ${id} ${label}`,
+                size: input.surfaceSize,
+                format,
+                usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | usage,
+            });
+        const color = createAttachment('color', targets[0].format, GPUTextureUsage.TEXTURE_BINDING);
+        const depth = createAttachment('depth', V_weDepthFormat, 0);
+        const textures: I_ClusteredForwardCameraGBuffer = { color, depth };
+        const colorAttachments: GPURenderPassColorAttachment[] = [
+            {
+                view: color.createView(),
+                loadOp: 'clear',
+                storeOp: 'store',
+                clearValue: this.getBackgroudColor(input.premultipliedAlpha, input.backGroudColor),
+            },
+        ];
+        if (options.enablePicking) {
+            textures.id = createAttachment('id', targets[1].format, 0);
+            colorAttachments.push({
+                view: textures.id.createView(),
+                loadOp: 'clear',
+                storeOp: 'store',
+                clearValue: [0, 0, 0, 0],
+            });
         }
-        if (this.GBuffer[id].finalRender.color) this.GBuffer[id].finalRender.color.destroy();
+        const finalColor = createAttachment('tone mapping output', options.presentationFormat, 0);
+        const depthView = depth.createView();
+        this.GBuffer[id] = {
+            clusteredForward: {
+                GBuffer: textures,
+                colorAttachmentTargets: targets,
+                RPD: {
+                    label: `clusteredForward opaque ${id}`,
+                    colorAttachments,
+                    depthStencilAttachment: {
+                        view: depthView,
+                        depthClearValue: input.depthClearValue,
+                        depthLoadOp: 'clear',
+                        depthStoreOp: 'store',
+                    },
+                },
+                blendRPD: {
+                    label: `clusteredForward transparent ${id}`,
+                    colorAttachments: [{ ...colorAttachments[0], loadOp: 'load' }],
+                    depthStencilAttachment: {
+                        view: depthView,
+                        depthLoadOp: 'load',
+                        depthStoreOp: 'store',
+                    },
+                },
+            },
+            finalRender: {
+                color: finalColor,
+                colorAttachmentTargets: [{ format: finalColor.format }],
+                rpd: {
+                    label: `clusteredForward tone mapping ${id}`,
+                    colorAttachments: [
+                        { view: finalColor.createView(), loadOp: 'clear', storeOp: 'store' },
+                    ],
+                },
+            },
+        };
+    }
+
+    clearTransmissionBackdropReadiness() {
+        this.readyTransmissionBackdrops.clear();
+    }
+
+    getTransmissionBackdrop(id: string): I_TransmissionBackdrop | undefined {
+        if (this.readyTransmissionBackdrops.has(id)) {
+            return this.transmissionBackdrops.get(id)?.backdrop;
+        }
+    }
+
+    captureTransmissionBackdrop(id: string, encoder: GPUCommandEncoder, viewport?: I_viewport) {
+        if (this.readyTransmissionBackdrops.has(id)) return;
+        const source = this.getTextureByNameAndUUID(id, E_GBufferNames.color);
+        let entry = this.transmissionBackdrops.get(id);
+        if (entry?.source !== source) {
+            const { width, height, format } = source;
+            const mipLevelCount = numMipLevels([width, height]);
+            const texture = this.device.createTexture({
+                label: `Transmission backdrop ${id}`,
+                size: { width, height },
+                format,
+                mipLevelCount,
+                usage:
+                    GPUTextureUsage.COPY_DST |
+                    GPUTextureUsage.TEXTURE_BINDING |
+                    GPUTextureUsage.RENDER_ATTACHMENT,
+            });
+            const view = texture.createView();
+            entry?.texture.destroy();
+            entry?.backdrop.viewport.destroy();
+            entry = {
+                source,
+                texture,
+                backdrop: {
+                    view,
+                    viewport: this.device.createBuffer({
+                        label: `Transmission viewport ${id}`,
+                        size: 16,
+                        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+                    }),
+                    width,
+                    height,
+                    mipLevelCount,
+                    version: ++this.transmissionBackdropVersion,
+                },
+            };
+            this.transmissionBackdrops.set(id, entry);
+        }
+        const { width, height } = entry.backdrop;
+        this.device.queue.writeBuffer(
+            entry.backdrop.viewport,
+            0,
+            new Float32Array([
+                viewport?.x ?? 0,
+                viewport?.y ?? 0,
+                viewport?.width ?? width,
+                viewport?.height ?? height,
+            ]),
+        );
+        new CopyCommandT2T({
+            A: source,
+            B: entry.texture,
+            size: { width, height },
+            device: this.device,
+        }).copy(encoder);
+        BaseTexture.encodeMipmaps(this.device, encoder, entry.texture);
+        this.readyTransmissionBackdrops.add(id);
+    }
+
+    removeGBuffer(id: string) {
+        const transmission = this.transmissionBackdrops.get(id);
+        transmission?.texture.destroy();
+        transmission?.backdrop.viewport.destroy();
+        this.transmissionBackdrops.delete(id);
+        this.readyTransmissionBackdrops.delete(id);
+        const entry = this.GBuffer[id];
+        if (!entry) return;
+        for (const texture of Object.values(this.getGBufferByID(id))) texture.destroy();
+        entry.finalRender.color.destroy();
         delete this.GBuffer[id];
     }
     /**
@@ -319,21 +519,41 @@ export class GBuffers {
      * @param id ：GBuffer的id
      * @param input ：GBuffer的初始化参数
      */
-    async reInitGBuffer(id: string, input: IV_GBuffer) {
+    reInitGBuffer(id: string, input: IV_GBuffer) {
         this.removeGBuffer(id);
-        await this.initGBuffer(id, input);
+        this.initGBuffer(id, input);
     }
     getRPDByID(id: string): GPURenderPassDescriptor {
-        return this.GBuffer[id].forward.RPD;
+        const entry = this.GBuffer[id];
+        return (entry.clusteredForward ?? entry.forward).RPD;
     }
-    getGBufferByID(id: string): I_GBuffer {
-        return this.GBuffer[id].forward.GBuffer;
+    getGBufferByID(id: string): I_GBuffer | I_ClusteredForwardCameraGBuffer {
+        const entry = this.GBuffer[id];
+        return (entry.clusteredForward ?? entry.forward).GBuffer;
     }
     getColorAttachmentTargetsByID(id: string): GPUColorTargetState[] {
-        return this.GBuffer[id].forward.colorAttachmentTargets;
+        const entry = this.GBuffer[id];
+        return (entry.clusteredForward ?? entry.forward).colorAttachmentTargets;
     }
     getTextureByNameAndUUID(UUID: string, GBufferName: E_GBufferNames): GPUTexture {
-        return this.GBuffer[UUID].forward.GBuffer[GBufferName];
+        const entry = this.GBuffer[UUID];
+        if (entry.forward) return entry.forward.GBuffer[GBufferName];
+        const texture = this.findTextureByNameAndUUID(UUID, GBufferName);
+        if (!texture) throw new Error(`Camera ${UUID} has no ${GBufferName} attachment`);
+        return texture;
+    }
+
+    findTextureByNameAndUUID(uuid: string, name: E_GBufferNames): GPUTexture | undefined {
+        const entry = this.GBuffer[uuid];
+        if (entry?.forward) return entry.forward.GBuffer[name];
+        if (
+            name === E_GBufferNames.color ||
+            name === E_GBufferNames.depth ||
+            name === E_GBufferNames.id
+        ) {
+            return entry?.clusteredForward?.GBuffer[name];
+        }
+        return undefined;
     }
 
     /////////////////////////////////////////////////////////////////////////////////////////////

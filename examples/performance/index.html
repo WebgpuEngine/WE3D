@@ -39,7 +39,54 @@
                 * 1、GPUBuffer(静态资源),单次写入大约60ms,内核CPU占满<br>
                 * 2、只适合静态资源（初始化）,不适合动态资源的大规模写入。<br>
             </a></li>
-        <li><a href=""></a></li>
+        <li><a href="./perf-harness/index.html">perf-harness: <br>
+                * GPU timestamp 采样（forward / toneMapping pass 耗时）<br>
+                * 每帧更新 9 个动态 box（uniform 上传统计）<br>
+                * 加载 gltf（显存 / buffer 统计）<br>
+                * 每 60 帧聚合输出 console，并经 window.__WE3D_PERF__ 暴露<br>
+            </a></li>
+        <li>
+            <b>render-order（S8 渲染竖向优化基线，双布局：左透视 / 右俯视）</b>
+            <ul>
+                <li><a href="./render-order/renderOrder.html?mode=overlap">overlap · 高 overdraw（多层重叠 Box）</a></li>
+                <li><a href="./render-order/renderOrder.html?mode=sparse">sparse · 低 overdraw 对照（均匀铺开）</a></li>
+                <li><a href="./render-order/renderOrder.html?mode=culling&visibility=0">culling · 大量视锥外 entity（visibility=0 无优化）</a></li>
+                <li><a href="./render-order/renderOrder.html?mode=culling&visibility=1">culling · 大量视锥外 entity（visibility=1 BVH 剔除生效）</a></li>
+            </ul>
+            * 左透视视图为 perf 度量场景，右俯视视图（2D canvas）展示全场景点位与视锥近似覆盖；<br>
+            * 每帧统计 entity / node / DC / 提交实例 / drawcall（window.s8SceneStats），perf 报告 window.__WE3D_PERF__；<br>
+            * visibility 已在 S8-2 接入，sort 将在 S8-3 接入。
+        </li>
+        <li>
+            <b>littleTokyo · forwardRender（S8-3 · BVH + 距离排序四档对照，人工示例）</b>
+            <ul>
+                <li><a href="./littleTokyo/littleTokyo.html?renderMode=forwardRender&visibility=0&sort=0">A 双关（基线）</a></li>
+                <li><a href="./littleTokyo/littleTokyo.html?renderMode=forwardRender&visibility=1&sort=0">B 只 BVH</a></li>
+                <li><a href="./littleTokyo/littleTokyo.html?renderMode=forwardRender&visibility=0&sort=1">C 只排序</a></li>
+                <li><a href="./littleTokyo/littleTokyo.html?renderMode=forwardRender&visibility=1&sort=1">D BVH+距离双开</a></li>
+            </ul>
+        </li>
+        <li>
+            <b>littleTokyo · deferRender（S8-3 · BVH + 距离排序四档对照，单独列出）</b>
+            <ul>
+                <li><a href="./littleTokyo/littleTokyo.html?renderMode=deferRender&visibility=0&sort=0">A 双关（基线）</a></li>
+                <li><a href="./littleTokyo/littleTokyo.html?renderMode=deferRender&visibility=1&sort=0">B 只 BVH</a></li>
+                <li><a href="./littleTokyo/littleTokyo.html?renderMode=deferRender&visibility=0&sort=1">C 只排序</a></li>
+                <li><a href="./littleTokyo/littleTokyo.html?renderMode=deferRender&visibility=1&sort=1">D BVH+距离双开</a></li>
+            </ul>
+            * 两种模式同一真实 skinned 模型（LittlestTokyo.gltf）、同一 IBL + skybox 场景，仅 renderMode 不同；<br>
+            * HUD 显示 drawcall / GPU / visible / culled / sorted / pipelineSwitches；无参数默认 forwardRender + D 双开；<br>
+            * defer 模式的不透明几何仍走 forward pass 写 GBuffer，距离排序同样生效；不纳入 e2e / GPU 基线。
+        </li>
+        <li>
+            <b>双 viewport 三维剔除演示（单 canvas / 左 WASD / 右固定俯视）</b>
+            <ul>
+                <li><a href="./render-order/viewport.html">viewport · 默认开启 BVH 剔除</a></li>
+                <li><a href="./render-order/viewport.html?visibility=0">viewport · visibility=0 对照</a></li>
+            </ul>
+            * 3000 个随机小几何体布满三维空间；左相机在原点用 WASD 控制，右相机固定俯视并复用左视锥剔除；<br>
+            * viewport 由相机 `viewport` 字段切分同一个 canvas，不创建第二个 canvas。
+        </li>
         <li><a href=""></a></li>
     </ul>
     <h1>...</h1>

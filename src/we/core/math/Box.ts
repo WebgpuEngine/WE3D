@@ -84,14 +84,15 @@ export function generateBox3(position: number[]): Box3 {
  * @returns 合并后的AABB盒
  */
 export function generateBox3ByArrayBox3s(Box3s: Box3[]): Box3 {
-    let box: Box3 = {
-        min: [0, 0, 0],
-        max: [0, 0, 0],
+    if (Box3s.length === 0) {
+        return { min: [0, 0, 0], max: [0, 0, 0] };
+    }
+    // 拷贝初始化：勿用 box = Box3s[0]（引用赋值会污染输入数组并让返回值与首元素共享引用）
+    const box: Box3 = {
+        min: [...Box3s[0].min] as [number, number, number],
+        max: [...Box3s[0].max] as [number, number, number],
     };
-    for (let i = 0; i < Box3s.length; i++) {
-        if (i == 0) {
-            box = Box3s[i];
-        }
+    for (let i = 1; i < Box3s.length; i++) {
         if (Box3s[i].max[0] > box.max[0]) box.max[0] = Box3s[i].max[0];
         if (Box3s[i].max[1] > box.max[1]) box.max[1] = Box3s[i].max[1];
         if (Box3s[i].max[2] > box.max[2]) box.max[2] = Box3s[i].max[2];

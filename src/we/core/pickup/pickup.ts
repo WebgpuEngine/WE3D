@@ -166,22 +166,28 @@ export class Pickup extends BaseInputControl {
     onResize() {
         this.GBufferOfID = undefined;
     }
-    async getTargetID(x: number, y: number): Promise<pickupTargetOfIDs | false> {
-        if (this.GBufferOfID == undefined) {
-            if (this.scene.defaultCamera) {
-                this.GBufferOfID = this.scene.cameraManager.getGBufferTextureByUUID(
-                    this.scene.defaultCamera.UUID,
-                    E_GBufferNames.id,
-                );
-                // this.GBufferOfWorldPosition = this.scene.cameraManager.getGBufferTextureByUUID(this.scene.defaultCamera.UUID, E_GBufferNames.worldPosition);
-            } else {
-                console.warn('pickup failed,default camera not found');
-                return false;
-            }
-        }
-        if (x && y) {
+    async getTargetID(
+        x: number,
+        y: number,
+        cameraUUID?: string,
+    ): Promise<pickupTargetOfIDs | false> {
+        const { cameraManager } = this.scene;
+        const uuid = cameraUUID ?? cameraManager.defaultCamera?.UUID;
+        const texture = uuid
+            ? cameraManager.GBufferManager.findTextureByNameAndUUID(uuid, E_GBufferNames.id)
+            : undefined;
+        this.GBufferOfID = texture;
+        if (
+            texture &&
+            Number.isInteger(x) &&
+            Number.isInteger(y) &&
+            x >= 0 &&
+            y >= 0 &&
+            x < texture.width &&
+            y < texture.height
+        ) {
             let ids: pickupTargetOfIDs;
-            const resultOfID = await this.copyTextureToBuffer(this.GBufferOfID, x, y);
+            const resultOfID = await this.copyTextureToBuffer(texture, x, y);
             // console.log(resultOfID);
             // const resultOfWorldPosition = await this.copyTextureToBuffer(this.GBufferOfWorldPosition!, x, y);
 
@@ -210,7 +216,7 @@ export class Pickup extends BaseInputControl {
         x: number,
         y: number,
     ): Promise<Uint32Array | false> {
-        if (x > this.scene.surface.size.width || y > this.scene.surface.size.height) return false;
+        if (x < 0 || y < 0 || x >= texture.width || y >= texture.height) return false;
         const commandEncoder = this.device.createCommandEncoder();
         // Encode a command to copy the results to a mappable buffer.
         const source: GPUTexelCopyTextureInfo = {
@@ -255,11 +261,16 @@ export class Pickup extends BaseInputControl {
                 this.eventValues.mouseValue.shiftKey = (event as PointerEvent).shiftKey;
                 const mouse = event as MouseEvent;
                 // console.log(mouse.x, mouse.y);
-                const rect = this.scene.canvas.getBoundingClientRect();
+                const canvas = this.scene.canvas;
+                const rect = canvas.getBoundingClientRect();
 
                 if (mouse) {
-                    this.pickupKey.x = mouse.x - rect.x;
-                    this.pickupKey.y = mouse.y - rect.y;
+                    this.pickupKey.x = Math.floor(
+                        ((mouse.clientX - rect.left) * canvas.width) / rect.width,
+                    );
+                    this.pickupKey.y = Math.floor(
+                        ((mouse.clientY - rect.top) * canvas.height) / rect.height,
+                    );
                     this.pickupKey.buttons = mouse.button;
                     this.pickupKey.ctrlKey = mouse.ctrlKey;
                     this.pickupKey.altKey = mouse.altKey;

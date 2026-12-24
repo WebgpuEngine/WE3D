@@ -2,6 +2,8 @@ import { I_pointerStruct, isI_pointerStruct } from '../bufferBlock/pointer';
 import { E_renderPassName } from '../scene/renderManager';
 import { I_drawMode, I_drawModeIndexed, I_viewport, T_drawMode } from './base';
 import { BaseCommand } from './BaseCommand';
+import { frameStats } from '../profile/frameStats';
+import { getActivePerfHarness } from '../profile/perfHarness';
 
 /**绘制调用选项
  * 1、passEncoder：渲染pass编码器
@@ -90,6 +92,8 @@ export class BaseDrawCommand extends BaseCommand {
     _isDestroy: boolean = false;
 
     pipeline: GPURenderPipeline;
+    /** S8-6：depth-only pipeline（同 VS/layout/primitive/depthStencil，无 fragment），供 depth prepass 复用。 */
+    depthOnlyPipeline?: GPURenderPipeline;
     vertexBuffers: (I_pointerStruct | I_VertexBufferEntry)[] = [];
     indexBuffer: I_pointerStruct | I_VertexBufferEntry | undefined;
     indexFormat: GPUIndexFormat = 'uint32';
@@ -152,12 +156,15 @@ export class BaseDrawCommand extends BaseCommand {
         }
     }
 
-    doWithRPD(commandEncoder: GPUCommandEncoder) {
+    doWithRPD(commandEncoder: GPUCommandEncoder, passName?: string) {
         if (this.renderPassDescriptor !== undefined) {
-            let passEncoder: GPURenderPassEncoder;
-            if (typeof this.renderPassDescriptor === 'function')
-                passEncoder = commandEncoder.beginRenderPass(this.renderPassDescriptor());
-            else passEncoder = commandEncoder.beginRenderPass(this.renderPassDescriptor);
+            let rpd: GPURenderPassDescriptor;
+            if (typeof this.renderPassDescriptor === 'function') rpd = this.renderPassDescriptor();
+            else rpd = this.renderPassDescriptor;
+            if (passName) {
+                rpd = getActivePerfHarness()?.stampRenderPass(rpd, passName) ?? rpd;
+            }
+            const passEncoder: GPURenderPassEncoder = commandEncoder.beginRenderPass(rpd);
             this.doWithPipeline({ passEncoder });
             passEncoder.end();
         }
@@ -243,6 +250,7 @@ export class BaseDrawCommand extends BaseCommand {
     }
     /** 绘制实例 :单个instance*/
     drawInstacnce(passEncoder: GPURenderPassEncoder, drawMode: I_drawMode | I_drawModeIndexed) {
+        frameStats.incDrawcall();
         if ('vertexCount' in drawMode) {
             const count = drawMode.vertexCount;
             let instanceCount = 1;

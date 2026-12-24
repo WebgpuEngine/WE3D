@@ -8,7 +8,7 @@ import type {
     T_rpdInfomationOfMSAA,
     T_uniformGroups,
 } from './base';
-import type { I_VertexBufferEntry } from './BaseDrawCommand';
+import { isI_pointerStruct, type I_pointerStruct } from '../bufferBlock/pointer';
 import type { I_DrawInputValueMaterial } from './DrawCommand';
 import type { Scene } from '../scene/scene';
 import type { IV_ReleaseTicket } from '../resources/gpu/types';
@@ -61,7 +61,13 @@ export interface I_vsAttribute {
      */
     offset?: 0;
 }
-export type I_baseGPUBufferBundle = I_VertexBufferEntry;
+/** glTF bundle 的 buffer 形态：独立 GPUBuffer 或 static BOL pointer。 */
+export interface I_baseGPUBufferBundle {
+    name?: string;
+    buffer: GPUBuffer | I_pointerStruct;
+    offset?: 0;
+    byteSize?: number;
+}
 
 /**
  * 顶点属性的bundle，用于绑定到DC的vertex buffer
@@ -85,7 +91,11 @@ export interface I_vsGPUBufferBundle extends I_baseGPUBufferBundle {
 }
 export function isVSGPUBufferBundle(attr: T_vsAttribute): attr is I_vsGPUBufferBundle {
     // return (attr as I_vsGPUBufferBundle).buffer && (attr as I_vsGPUBufferBundle).min !== undefined && (attr as I_vsGPUBufferBundle).max !== undefined;
-    return 'format' in attr && 'buffer' in attr && attr.buffer instanceof GPUBuffer;
+    return (
+        'format' in attr &&
+        'buffer' in attr &&
+        (attr.buffer instanceof GPUBuffer || isI_pointerStruct(attr.buffer))
+    );
 }
 /**
  * 索引buffer的bundle，用于绑定到DC的index buffer 。GLTF使用

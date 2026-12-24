@@ -1,13 +1,13 @@
 {
-    "generatedAt": "2026-11-18",
+    "generatedAt": "2026-12-21",
     "scope": "src/we 生产源码（排除 *.test.ts 与生成数据）+ 全仓备份命名文件",
     "metrics": {
-        "explicitAny": 104,
+        "explicitAny": 103,
         "typeEscapes": 0,
         "giantFiles": 0,
         "emptyStubFiles": 0,
         "backupNamedFiles": 0,
-        "commentedCodeLines": 966
+        "commentedCodeLines": 936
     },
     "details": {
         "anyTopFiles": [

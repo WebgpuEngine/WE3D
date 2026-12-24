@@ -6,18 +6,9 @@ import { Clock } from '../scene/clock';
 import { isWeColor3 } from '../base/coreFunction';
 import { LightsManager } from './lightsManager';
 import { NodeObject } from '../organization/nodeObject';
+import { E_lightType } from './lightsManagerTypes';
 
-/**
- * 光源的类型
- * 需要与WGSL shader中的struct ST_Light 的kind匹配
- */
-export enum E_lightType {
-    direction,
-    point,
-    spot,
-    area,
-    ambient,
-}
+export { E_lightType } from './lightsManagerTypes';
 export interface I_optionBaseLight extends I_Update {
     /**
      * 位置
@@ -108,6 +99,10 @@ interface optionBaseShadowMapOfST_Light {
 }
 
 export abstract class BaseLight extends NodeObject {
+    override _destroy(): void {
+        // LightsManager owns the GPU light tables and shadow resources.
+    }
+
     /**
      * type of lights
      * 光源的类型
@@ -323,8 +318,8 @@ export abstract class BaseLight extends NodeObject {
     // }
 
     async updateSelf(_clock: Clock) {
-        this._buffer = this.updateStructBuffer();
         this.MVP = this.updateMVP(this.scene);
+        this._buffer = this.updateStructBuffer();
         // let scope=this;
         // console.log("Position = ", scope.Position[0], scope.Position[1], scope.Position[2])
         // console.log("worldPosition = ", scope.worldPosition[0], scope.worldPosition[1], scope.worldPosition[2])
@@ -396,6 +391,7 @@ export abstract class BaseLight extends NodeObject {
 
         //种类
         ST_LightViews.kind[0] = this.Kind;
+        ST_LightViews.id[0] = this.ID;
 
         // let position = this.Position;
         const position = this.worldPosition;
@@ -481,6 +477,7 @@ export abstract class BaseLight extends NodeObject {
      * 判断节点是否在BVH中可见
      * @param node 节点
      * @returns 是否在BVH中可见
+     * D2=A：shadowmap 通道不接 BVH，恒为 true，避免阴影像素变化。
      */
     getVisibleInBVH(_node: NodeObject, _mergeID: string): boolean {
         return true;

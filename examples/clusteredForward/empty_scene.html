@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Clustered Forward 空场景</title>
+        <style>
+            canvas { display: block; width: 600px; height: 600px; background: black; }
+        </style>
+    </head>
+    <body>
+        <nav><a href="./index.html">返回 Clustered Forward 示例</a></nav>
+        <h1>空场景清屏</h1>
+        <p><a href="./empty_scene.html">关闭拾取</a> · <a href="./empty_scene.html?picking=1">启用拾取</a></p>
+        <button id="resize" type="button" disabled>调整相机尺寸</button>
+        <p><output id="status" role="status">正在初始化 WebGPU</output></p>
+        <canvas id="render"></canvas>
+        <script type="module" src="./empty_scene.ts"></script>
+    </body>
+</html>

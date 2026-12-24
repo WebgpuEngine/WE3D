@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>S5-5 · CompareSpecular parity 自检</title>
+    <style>
+        html, body { margin: 0; height: 100%; background: #101216; color: #e8e8e8; font: 13px/1.6 sans-serif; }
+        main { padding: 16px; }
+        p.note { max-width: 820px; color: #b9c2cf; }
+    </style>
+    <script src="./s5_step5_parity_specular.ts" type="module"></script>
+</head>
+<body>
+    <main>
+        <p><a href="./index.html">返回 deferRender 示例目录</a></p>
+        <h1>S5-5 · CompareSpecular parity 自检</h1>
+        <p class="note">官方 CompareSpecular.glb + IBL sky，分别以 forwardRender（S2 基准）与 deferRender（S5 候选）渲染，
+            在 tone mapping 前读 HDR 探针，按 D6 口径逐通道比较 ≤ max(0.002, 0.005×|S2|)。打开 Console 查看结果。</p>
+    </main>
+</body>
+</html>

@@ -9,117 +9,92 @@ import type { GLTFModel } from './gltf';
  * 函数体逐字搬移，仅把代码行里的 this. 改为 scope.；注释文本保持原样。
  */
 
+/** glTF 2.0 §5.30 sampler 枚举。 */
+const V_GLTF_NEAREST = 9728;
+const V_GLTF_LINEAR = 9729;
+const V_GLTF_NEAREST_MIPMAP_NEAREST = 9984;
+const V_GLTF_LINEAR_MIPMAP_NEAREST = 9985;
+const V_GLTF_NEAREST_MIPMAP_LINEAR = 9986;
+const V_GLTF_LINEAR_MIPMAP_LINEAR = 9987;
+const V_GLTF_CLAMP_TO_EDGE = 33071;
+const V_GLTF_MIRRORED_REPEAT = 33648;
+const V_GLTF_REPEAT = 10497;
+
+/** 按 glTF wrap 枚举映射 WebGPU addressMode；缺省（含非法值）按规范回 REPEAT。 */
+function mapGltfWrapMode(wrap: number | undefined): GPUAddressMode {
+    switch (wrap) {
+        case V_GLTF_CLAMP_TO_EDGE:
+            return 'clamp-to-edge';
+        case V_GLTF_MIRRORED_REPEAT:
+            return 'mirror-repeat';
+        case V_GLTF_REPEAT:
+        default:
+            return 'repeat';
+    }
+}
+
 /**
- * 初始化采样器
- * 1、初始化默认采样器：linear
- * 2、按照gltf的sampler，初始化采样器
+ * 初始化采样器：按 glTF 2.0 §5.30 的 sampler 定义逐一映射，不含任何资产专属分支。
+ * 缺省值：magFilter=LINEAR、minFilter=LINEAR_MIPMAP_LINEAR、wrapS/wrapT=REPEAT。
+ * bindingType 由最终生效的 min/mag/mipmap 组合推导：三者全 nearest 才是 non-filtering。
  */
 export function initSamplers(scope: GLTFModel) {
-    const defaultSampler = scope.scene.resourcesGPU.defaults.getSampler('linear');
-    scope.modelRes.sampler.set('default', defaultSampler);
+    scope.modelRes.sampler.set('default', scope.scene.resourcesGPU.defaults.getSampler('linear'));
     const samplers = scope.DataLoader.getSamplers();
+    if (!samplers) return;
 
-    if (samplers) {
-        for (const i in samplers) {
-            const perSamplerData = samplers[i];
-            let samplerBindingType: GPUSamplerBindingType = 'filtering'; //必须，手动bind group layout需要
-            let magFilter: GPUFilterMode = 'linear';
-            if (perSamplerData.magFilter && perSamplerData.magFilter == 9728) {
-                magFilter = 'nearest';
-            }
-            let minFilter: GPUFilterMode = 'linear';
-            let mipmapFilter: GPUFilterMode | undefined;
-            if (perSamplerData.minFilter) {
-                switch (perSamplerData.minFilter) {
-                    case 9728: //NEAREST
-                        minFilter = 'nearest';
-                        samplerBindingType = 'non-filtering';
-                        // mipmapFilter = "nearest";
-                        break;
-                    case 9729: //LINEAR
-                        minFilter = 'linear';
-                        samplerBindingType = 'filtering';
-                        // mipmapFilter = "linear";
-                        break;
-                    case 9984: //NEAREST_MIPMAP_NEAREST
-                        minFilter = 'nearest';
-                        mipmapFilter = 'nearest';
-                        samplerBindingType = 'non-filtering';
-                        break;
-                    case 9985: //LINEAR_MIPMAP_NEAREST
-                        minFilter = 'linear';
-                        mipmapFilter = 'nearest';
-                        samplerBindingType = 'filtering';
-                        break;
-                    case 9986: //NEAREST_MIPMAP_LINEAR
-                        minFilter = 'nearest';
-                        mipmapFilter = 'linear';
-                        samplerBindingType = 'filtering';
-                        break;
-                    case 9987: //LINEAR_MIPMAP_LINEAR
-                        minFilter = 'linear';
-                        mipmapFilter = 'linear';
-                        samplerBindingType = 'filtering';
-                        break;
-                    default:
-                        minFilter = 'linear';
-                        break;
-                }
-            }
+    for (const i in samplers) {
+        const samplerData = samplers[i];
 
-            if (perSamplerData.minFilter && perSamplerData.minFilter == 9728) {
+        const magFilter: GPUFilterMode =
+            samplerData.magFilter === V_GLTF_NEAREST ? 'nearest' : 'linear';
+
+        let minFilter: GPUFilterMode = 'linear';
+        let mipmapFilter: GPUFilterMode = 'linear';
+        switch (samplerData.minFilter ?? V_GLTF_LINEAR_MIPMAP_LINEAR) {
+            case V_GLTF_NEAREST:
                 minFilter = 'nearest';
-            } else {
+                mipmapFilter = 'nearest';
+                break;
+            case V_GLTF_LINEAR:
                 minFilter = 'linear';
-            }
-            let addressModeU: GPUAddressMode | undefined;
-            if (perSamplerData.wrapS) {
-                // 历史分支含 33072（glTF 规范 MIRRORED_REPEAT 为 33648）；本期只放宽静态类型，
-                // 值本身保持不变以免改变渲染结果，留待缺陷复核。
-                switch (perSamplerData.wrapS as number) {
-                    case 33071: //CLAMP_TO_EDGE
-                        addressModeU = 'clamp-to-edge';
-                        break;
-                    case 33072: // MIRRORED_REPEAT
-                        addressModeU = 'mirror-repeat';
-                        break;
-                    case 10497: //REPEAT
-                        addressModeU = 'repeat';
-                        break;
-                    default:
-                        addressModeU = 'repeat';
-                        break;
-                }
-            }
-            let addressModeV: GPUAddressMode | undefined;
-            if (perSamplerData.wrapT) {
-                switch (perSamplerData.wrapT as number) {
-                    case 33071: //CLAMP_TO_EDGE
-                        addressModeV = 'clamp-to-edge';
-                        break;
-                    case 33072: // MIRRORED_REPEAT
-                        addressModeV = 'mirror-repeat';
-                        break;
-                    case 10497: //REPEAT
-                        addressModeV = 'repeat';
-                        break;
-                    default:
-                        addressModeV = 'repeat';
-                        break;
-                }
-            }
-
-            const perSampler = scope.device.createSampler({
-                label: perSamplerData.name || i,
-                magFilter,
-                minFilter,
-                mipmapFilter,
-                addressModeU,
-                addressModeV,
-            });
-            scope.modelRes.sampler.set(Number(i), perSampler);
-            scope.modelRes.GPUSamplerBindingType.set(Number(i), samplerBindingType);
+                mipmapFilter = 'nearest';
+                break;
+            case V_GLTF_NEAREST_MIPMAP_NEAREST:
+                minFilter = 'nearest';
+                mipmapFilter = 'nearest';
+                break;
+            case V_GLTF_LINEAR_MIPMAP_NEAREST:
+                minFilter = 'linear';
+                mipmapFilter = 'nearest';
+                break;
+            case V_GLTF_NEAREST_MIPMAP_LINEAR:
+                minFilter = 'nearest';
+                mipmapFilter = 'linear';
+                break;
+            case V_GLTF_LINEAR_MIPMAP_LINEAR:
+            default:
+                minFilter = 'linear';
+                mipmapFilter = 'linear';
+                break;
         }
+
+        // WebGPU 要求 non-filtering sampler 的 min/mag/mipmap 全为 nearest。
+        const samplerBindingType: GPUSamplerBindingType =
+            minFilter === 'nearest' && magFilter === 'nearest' && mipmapFilter === 'nearest'
+                ? 'non-filtering'
+                : 'filtering';
+
+        const perSampler = scope.device.createSampler({
+            label: samplerData.name || i,
+            magFilter,
+            minFilter,
+            mipmapFilter,
+            addressModeU: mapGltfWrapMode(samplerData.wrapS),
+            addressModeV: mapGltfWrapMode(samplerData.wrapT),
+        });
+        scope.modelRes.sampler.set(Number(i), perSampler);
+        scope.modelRes.GPUSamplerBindingType.set(Number(i), samplerBindingType);
     }
 }
 
@@ -161,14 +136,24 @@ export async function getGPUTexture(
 ) {
     const images = scope.DataLoader.getImages();
     if (images) {
-        const perImageData = await scope.DataLoader.getImage(Number(id));
-        if (!perImageData) {
+        const colorSpaceConversion: ColorSpaceConversion =
+            format === 'rgba8unorm' ? 'none' : 'default';
+        // S9-1-b：优先走完整 mip 链（KTX2 多级）；loader 未提供时回退单 level。
+        const mipLevels = await scope.DataLoader.getImageLevels?.(Number(id), colorSpaceConversion);
+        const levels: ImageBitmap[] | undefined =
+            mipLevels && mipLevels.length > 0
+                ? mipLevels
+                : [await scope.DataLoader.getImage(Number(id), colorSpaceConversion)].filter(
+                      (item): item is ImageBitmap => Boolean(item),
+                  );
+        if (!levels || levels.length === 0) {
             console.error('getGPUTextures error, id:', id);
             return;
         }
         const gpuTexture = scope.device.createTexture({
             label: id.toString(),
-            size: [perImageData.width, perImageData.height],
+            size: [levels[0].width, levels[0].height],
+            mipLevelCount: levels.length,
             format: format,
             usage:
                 GPUTextureUsage.TEXTURE_BINDING |
@@ -176,16 +161,19 @@ export async function getGPUTexture(
                 GPUTextureUsage.COPY_DST |
                 GPUTextureUsage.RENDER_ATTACHMENT,
         });
-        scope.device.queue.copyExternalImageToTexture(
-            { source: perImageData as ImageBitmap, flipY: false }, //翻转Y轴,纹理错误
-            /**
-             * 存储的纹理像素不得进行预乘
-             * https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#reference-material-pbrmetallicroughness
-             */
-            { texture: gpuTexture, premultipliedAlpha: premultipliedAlpha },
-            [perImageData.width, perImageData.height],
-        );
-        scope.modelRes.GPUTexture.set(Number(id), gpuTexture);
+        for (let i = 0; i < levels.length; i++) {
+            const level = levels[i];
+            scope.device.queue.copyExternalImageToTexture(
+                { source: level as ImageBitmap, flipY: false }, //翻转Y轴,纹理错误
+                /**
+                 * 存储的纹理像素不得进行预乘
+                 * https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#reference-material-pbrmetallicroughness
+                 */
+                { texture: gpuTexture, premultipliedAlpha: premultipliedAlpha, mipLevel: i },
+                [level.width, level.height],
+            );
+        }
+        scope.modelRes.GPUTexture.set(`${Number(id)}:${format}:${premultipliedAlpha}`, gpuTexture);
         return gpuTexture;
     } else {
         console.error('images not found.');
@@ -264,7 +252,7 @@ export async function getTexture(
             scope.scene,
         );
         await perTexture.init(scope.scene);
-        scope.modelRes.texture.set(Number(id), perTexture);
+        scope.modelRes.texture.set(`${id}:${format}:${premultipliedAlpha}`, perTexture);
         return perTexture;
     } else {
         throw new Error('textures not found.');

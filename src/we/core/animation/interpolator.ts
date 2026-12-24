@@ -198,6 +198,9 @@ export class Interpolator {
             case E_AnimationTargetType.scale:
             // falls through
             case E_AnimationTargetType.weights:
+            // S9-2-c：KHR_animation_pointer 材质 factor 动画走同一通用 stride 插值。
+            // falls through
+            case E_AnimationTargetType.materialFactor:
                 // stride = 3;
                 // if (this.sampler.target == E_AnimationTargetType.rotation) {
                 //     stride = 4;

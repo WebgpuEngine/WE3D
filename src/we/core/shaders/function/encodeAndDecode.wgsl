@@ -37,6 +37,29 @@ fn decode_u8_to_f32(u8: u32) -> f32 {
     return f32(u8) / 255.0;
 }
 
+// S5-5：现有 rgba32uint 通道内的 16-bit unorm，不新增 GBuffer 纹理。
+fn encode_unorm16(v: f32) -> u32 {
+    return clamp(u32(clamp(v, 0.0, 1.0) * 65535.0 + 0.5), 0u, 65535u);
+}
+fn decode_unorm16(v: u32) -> f32 {
+    return f32(v & 0xffffu) / 65535.0;
+}
+fn encode_u16x2_to_u32(lo: u32, hi: u32) -> u32 {
+    return ((hi & 0xffffu) << 16u) | (lo & 0xffffu);
+}
+fn decode_u32_to_u16x2(packed: u32) -> vec2u {
+    return vec2u(packed & 0xffffu, (packed >> 16u) & 0xffffu);
+}
+fn packPbrRoughMetal(roughness: f32, metallic: f32) -> u32 {
+    return encode_u16x2_to_u32(encode_unorm16(roughness), encode_unorm16(metallic));
+}
+fn packPbrAlbedoRG(albedo: vec3f) -> u32 {
+    return encode_u16x2_to_u32(encode_unorm16(albedo.r), encode_unorm16(albedo.g));
+}
+fn packPbrAlbedoBAo(albedo: vec3f, ao: f32) -> u32 {
+    return encode_u16x2_to_u32(encode_unorm16(albedo.b), encode_unorm16(ao));
+}
+
 //////////////////////////////////////////////////////////////////////////////
 //rgbafloat32中的一个f32， 为存储格式的编解码
 //////////////////////////////////////////////////////////////////////////////
@@ -221,6 +244,23 @@ fn encodeLightAndShadowFromU8x4ToF32(
     let packedU8 = (a << 7u) | (s << 4u) | (l << 3u) | m;
     return f32(packedU8) / 255.0;
 }
+// S5 步骤 1：光/影合并字节（shadow）编解码
+// 位布局：bit7 = acceptShadow，bit6..4 = shadowKind，bit3..0 = 保留（默认 0）
+// 默认 acceptShadow=1, shadowKind=0 → shadow = 0x80 = 128
+// 该字节占用 pbr.b 低 8 位；pbr.a 低 8 位改作 lobeFlags。
+struct st_ShadowBits {
+    acceptShadow: u32,
+    shadowKind: u32,
+}
+fn encodeShadowToU8bit(acceptShadow: u32, shadowKind: u32) -> u32 {
+    let a = clamp(acceptShadow, 0u, 1u);
+    let s = clamp(shadowKind, 0u, 7u);
+    return ((a << 7u) | (s << 4u)) & 0xFFu;
+}
+fn decodeShadowFromU8bit(packed: u32) -> st_ShadowBits {
+    let p = packed & 0xFFu;
+    return st_ShadowBits((p >> 7u) & 1u, (p >> 4u) & 7u);
+}
 // light and shadow 参数编码为 u32（范围[0,255]）,按照位操作
 // 4*u8 -> u32(8bit )
 // 输入：4个u8(每个u8必须是0~255)
@@ -272,4 +312,141 @@ fn decodeLightAndShadowFromU8bitToU8x4(packedU8: u32) -> vec4u {
 fn encodeLightAndShadowToF32(acceptShadow: u32, shadowKind: u32, materialKind: u32, acceptlight: u32) -> f32 {
     let packedU32 = (acceptShadow << 7u) | (shadowKind << 4) | (acceptlight << 3) | materialKind;
     return f32(packedU32) / 255.0;
+}
+
+//////////////////////////////////////////////////////////////////////////////
+// S5-4 · lobePixel0 的 octahedral 方向编码与 16 槽打包（D3 固定槽语义）
+//////////////////////////////////////////////////////////////////////////////
+
+fn encodeOctahedralToU8x2(dir : vec3f) -> vec2u {
+    let n = normalize(dir);
+    let l = abs(n.x) + abs(n.y) + abs(n.z);
+    var p = vec2f(n.x / l, n.y / l);
+    if (n.z < 0.0) {
+        p = vec2f(1.0 - abs(p.y), 1.0 - abs(p.x)) * sign(p);
+    }
+    let q = clamp(p * 0.5 + 0.5, vec2f(0.0), vec2f(1.0));
+    return vec2u(u32(q.x * 255.0 + 0.5), u32(q.y * 255.0 + 0.5));
+}
+
+fn decodeU8x2ToOctahedral(a : u32, b : u32) -> vec3f {
+    let p = vec2f(f32(a & 0xFFu), f32(b & 0xFFu)) / 255.0 * 2.0 - 1.0;
+    var n = vec3f(p.x, p.y, 1.0 - abs(p.x) - abs(p.y));
+    // S5-6 D8：Cigol octahedral 逆折叠为 n.xy -= sign(n.xy)*t；
+    // 旧写法 += sign*t 会把 z<0 的切线解到错误方向（端面楔形根因）。
+    let t = max(-n.z, 0.0);
+    n.x = n.x + select(t, -t, n.x >= 0.0);
+    n.y = n.y + select(t, -t, n.y >= 0.0);
+    return normalize(n);
+}
+
+fn encodeOctahedralToU16x2(dir : vec3f) -> vec2u {
+    let n = normalize(dir);
+    let l = abs(n.x) + abs(n.y) + abs(n.z);
+    var p = vec2f(n.x / l, n.y / l);
+    if (n.z < 0.0) {
+        p = vec2f(1.0 - abs(p.y), 1.0 - abs(p.x)) * sign(p);
+    }
+    let q = clamp(p * 0.5 + 0.5, vec2f(0.0), vec2f(1.0));
+    return vec2u(encode_unorm16(q.x), encode_unorm16(q.y));
+}
+
+fn decodeU16x2ToOctahedral(a : u32, b : u32) -> vec3f {
+    let p = vec2f(f32(a & 0xffffu), f32(b & 0xffffu)) / 65535.0 * 2.0 - 1.0;
+    var n = vec3f(p.x, p.y, 1.0 - abs(p.x) - abs(p.y));
+    // S5-6 D8：Cigol octahedral 逆折叠为 n.xy -= sign(n.xy)*t；
+    // 旧写法 += sign*t 会把 z<0 的切线解到错误方向（端面楔形根因）。
+    let t = max(-n.z, 0.0);
+    n.x = n.x + select(t, -t, n.x >= 0.0);
+    n.y = n.y + select(t, -t, n.y >= 0.0);
+    return normalize(n);
+}
+
+struct st_anisoLobe1Fields {
+    ndotV : f32,
+    strength : f32,
+    ta : vec3f,
+    tb : vec3f,
+    iridescenceFactor : f32,
+}
+
+// S5-6 D8：rgba32uint = r(NdotV f32 位模式),
+// g(低16=anisoStrength u16 unorm, 高16=iridescenceFactor u16 unorm),
+// b(ta octahedral u16×2), a(tb octahedral u16×2)。
+// ta 从 u8×2 提升到 u16×2：端面切线绕圈旋转时 8bit oct 折叠边界会形成楔形接缝、
+// 单方向高光缺失（forward 用 f32 切线无此问题），16bit 与 tb 对齐后消除。
+// strength/iridescenceFactor 均为 [0,1]，压成 u16 unorm 腾出的 16bit 供 ta 使用；总预算不变。
+fn packAnisoLobe1(ndotV : f32, strength : f32, ta : vec3f, tb : vec3f, iridescenceFactor : f32) -> vec4u {
+    let taOct = encodeOctahedralToU16x2(ta);
+    let tbOct = encodeOctahedralToU16x2(tb);
+    let strengthBits = encode_unorm16(clamp(strength, 0.0, 1.0));
+    let iridBits = encode_unorm16(clamp(iridescenceFactor, 0.0, 1.0));
+    return vec4u(
+        bitcast<u32>(ndotV),
+        (iridBits << 16u) | strengthBits,
+        encode_u16x2_to_u32(taOct.x, taOct.y),
+        encode_u16x2_to_u32(tbOct.x, tbOct.y),
+    );
+}
+
+fn unpackAnisoLobe1(v : vec4u) -> st_anisoLobe1Fields {
+    let taOct = decode_u32_to_u16x2(v.b);
+    let tbOct = decode_u32_to_u16x2(v.a);
+    return st_anisoLobe1Fields(
+        bitcast<f32>(v.r),
+        decode_unorm16(v.g & 0xffffu),
+        decodeU16x2ToOctahedral(taOct.x, taOct.y),
+        decodeU16x2ToOctahedral(tbOct.x, tbOct.y),
+        decode_unorm16((v.g >> 16u) & 0xffffu),
+    );
+}
+
+struct st_lobePixelFields {
+    specularA : f32,
+    specularColor : vec3f,
+    ccFactor : f32,
+    ccRoughness : f32,
+    ccNormal : vec3f,
+    sheenColor : vec3f,
+    sheenRoughness : f32,
+    anisoDir : vec2f,
+}
+
+fn packLobePixel0(
+    specularA : f32,
+    specularColorTex : vec3f,
+    ccFactor : f32,
+    ccRoughness : f32,
+    _ccNormal : vec3f,
+    sheenColor : vec3f,
+    sheenRoughness : f32,
+    _anisoDir : vec2f,
+) -> vec4u {
+    let r = encode_vec3f_and_u8_to_u32(
+        vec3f(specularA, specularColorTex.r, specularColorTex.g),
+        clamp(u32(specularColorTex.b * 255.0 + 0.5), 0u, 255u),
+    );
+    // S5-5：clearcoat / sheen 改 16-bit unorm；ccNormal 取 GBuffer 16float 法线，
+    // anisoDir 用 per-material 近似（§3.5 裁决），不再占 lobePixel0 槽。
+    let g = encode_u16x2_to_u32(encode_unorm16(ccFactor), encode_unorm16(ccRoughness));
+    let b = encode_u16x2_to_u32(encode_unorm16(sheenColor.r), encode_unorm16(sheenColor.g));
+    let a = encode_u16x2_to_u32(encode_unorm16(sheenColor.b), encode_unorm16(sheenRoughness));
+    return vec4u(r, g, b, a);
+}
+
+fn unpackLobePixel0(v : vec4u) -> st_lobePixelFields {
+    let r = decode_u32_to_u8x4(v.r);
+    let g = decode_u32_to_u16x2(v.g);
+    let b = decode_u32_to_u16x2(v.b);
+    let a = decode_u32_to_u16x2(v.a);
+    return st_lobePixelFields(
+        f32(r.x) / 255.0,
+        vec3f(f32(r.y), f32(r.z), f32(r.w)) / 255.0,
+        decode_unorm16(g.x),
+        decode_unorm16(g.y),
+        vec3f(0.0, 0.0, 1.0),
+        vec3f(decode_unorm16(b.x), decode_unorm16(b.y), decode_unorm16(a.x)),
+        decode_unorm16(a.y),
+        vec2f(0.0),
+    );
 }

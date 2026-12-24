@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>S5-2 · 双相机 defer 透射快照</title>
+    <style>
+        html, body { margin: 0; height: 100%; background: #101216; color: #e8e8e8; font: 13px/1.5 sans-serif; }
+        #wrap { display: flex; gap: 16px; padding: 12px; box-sizing: border-box; }
+        figure { margin: 0; }
+        figcaption { margin-bottom: 6px; }
+        #render { display: block; width: 480px; height: 360px; background: #000; }
+        #preview { display: block; width: 320px; height: 240px; background: #000; }
+        #status { display: block; margin-top: 8px; white-space: pre-wrap; }
+        button { margin-right: 6px; margin-bottom: 4px; }
+    </style>
+    <script src="./defer_transmission_cameras.ts" type="module"></script>
+</head>
+<body>
+    <div id="wrap">
+        <figure>
+            <figcaption>相机 A · 默认相机（主画布，暖色背景）</figcaption>
+            <canvas id="render"></canvas>
+        </figure>
+        <figure>
+            <figcaption>相机 B · 非默认相机（离屏预览，冷色背景）</figcaption>
+            <canvas id="preview"></canvas>
+            <output id="status"></output>
+            <div>
+                <button id="toggle-b-backdrop">隐藏/显示 B 背板</button>
+                <button id="toggle-blocker">遮挡块 开/关</button>
+                <button id="toggle-blend">BLEND 片 开/关</button>
+                <button id="toggle-fixed">B FixedSize 开/关</button>
+            </div>
+        </figure>
+    </div>
+</body>
+</html>

@@ -61,6 +61,8 @@ export enum E_AnimationTargetType {
      * 1、权重:[w1,w2,w3,...]
      */
     weights = 'weights',
+    /** S9-2-c · KHR_animation_pointer 材质 factor 动画（写 GltfPBRMaterial uniform，不写节点 TRS）。 */
+    materialFactor = 'materialFactor',
     // /** 变形目标,使用weights
     //  * morphTarget:morphTarget数量(attribute 中position[N] 的数量)
     //  */

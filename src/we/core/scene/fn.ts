@@ -21,7 +21,7 @@ export async function initScene(config: initSceneConfig) {
     ) {
         scene.run();
     }
-    if (config.initConfig.modeNDC !== true) {
+    if (config.initConfig.modeNDC !== true && scene.renderMode !== 'clusteredForward') {
         // 全透明点
         const mesh = new Points({
             name: '全透明点',

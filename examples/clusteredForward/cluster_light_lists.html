@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>S3-2 光源归属热图</title>
+        <link rel="stylesheet" href="./cluster_debug.css" />
+    </head>
+    <body>
+        <main>
+            <nav><a href="./index.html">返回 Clustered Forward 示例</a></nav>
+            <h1>光源归属热图</h1>
+            <section aria-label="示例说明">
+                <p>
+                    每格的颜色和数字表示该簇的局部候选灯数量，点击格子可查看光源槽位。
+                    初始簇 <code>0</code> 的局部列表是 <code>[2,3]</code>，分别为有限点光和有限聚光。
+                    方向光和无限范围点光列在全局表 <code>[0,1]</code>，供所有簇共用。
+                </p>
+                <ol>
+                    <li>将点光位置依次切换到「左格」「XY 相切」「右格」。覆盖簇为 <code>[0] → [0,1] → [1]</code>。相切时两侧都保留这盏候选灯，避免漏光。</li>
+                    <li>选择「Z 相切」。点光覆盖 <code>[0,4]</code>。切换视深切片可查看同一 XY 位置在近层和远层的列表。</li>
+                    <li>将聚光方向从「朝 −X」改为「朝 +X」。聚光覆盖从 <code>[0]</code> 变为 <code>[0,1]</code>。取消勾选「启用有限灯」后，各格局部计数归零，全局列表仍是 <code>[0,1]</code>。</li>
+                </ol>
+                <p>
+                    实线为点光范围，虚线为聚光保守球，箭头为光轴。
+                    热图显示 CPU 筛选结果，片元亮度由后续着色计算。
+                </p>
+            </section>
+            <div class="controls">
+                <label>视深切片 <select id="slice" disabled></select></label>
+                <label>点光位置 <select id="point-preset" disabled></select></label>
+                <label>聚光方向 <select id="spot-preset" disabled></select></label>
+                <label><input id="local-enabled" type="checkbox" checked disabled /> 启用有限灯</label>
+            </div>
+            <div class="panels">
+                <figure>
+                    <figcaption>相机 viewport · 局部灯数量</figcaption>
+                    <canvas id="light-grid" aria-label="局部光源数量热图"></canvas>
+                </figure>
+                <dl class="light-details">
+                    <dt>全局灯槽位</dt>
+                    <dd id="global-lights"></dd>
+                    <dt>点光覆盖簇</dt>
+                    <dd id="point-clusters"></dd>
+                    <dt>聚光覆盖簇</dt>
+                    <dd id="spot-clusters"></dd>
+                    <dt>选中簇的局部灯</dt>
+                    <dd id="selected-cluster"></dd>
+                </dl>
+            </div>
+            <p id="light-status" role="status">正在加载固定样本</p>
+        </main>
+        <script type="module" src="./cluster_light_lists.ts"></script>
+    </body>
+</html>

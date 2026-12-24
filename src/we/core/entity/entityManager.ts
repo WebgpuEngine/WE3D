@@ -5,6 +5,7 @@ import { NodeObject } from '../organization/nodeObject';
 import { pickupTargetOfIDs } from '../pickup/base';
 import { Clock } from '../scene/clock';
 import { RenderManager, E_renderPassName } from '../scene/renderManager';
+import { computeVisibleNearestDistance, isSortableOpaqueEntity } from '../scene/renderOrder';
 import { Scene } from '../scene/scene';
 import { BaseEntity } from './baseEntity';
 import { Mesh } from './mesh/mesh';
@@ -47,6 +48,30 @@ export class EntityManager extends ECSManager<BaseEntity> {
                 entity.visible === true
             ) {
                 entity.update(clock);
+                const clustered = entity.renderPassArray[E_renderPassName.clusteredForward];
+                if (clustered.length > 0) {
+                    for (const camera of this.scene.cameraManager.list) {
+                        const drawData = entity.getDrawModeArrayOfInstances(
+                            camera.UUID,
+                            E_renderForDC.camera,
+                        );
+                        if (drawData.length === 0) continue;
+                        const command = clustered[camera.enablePicking ? 1 : 0];
+                        this.renderManager.push({
+                            command,
+                            kind: E_renderPassName.clusteredForward,
+                            uuid: camera.UUID,
+                            pipeline: command.pipeline,
+                            drawData,
+                            distance: computeVisibleNearestDistance(
+                                entity,
+                                camera,
+                                this.instances.get(entity)!,
+                            ),
+                            sortable: isSortableOpaqueEntity(entity),
+                        });
+                    }
+                }
                 //camera opacity
                 if (
                     entity.renderPassArray[E_renderPassName.forward].length > 0 ||
@@ -81,6 +106,12 @@ export class EntityManager extends ECSManager<BaseEntity> {
                                             uuid: perCamera.UUID,
                                             pipeline: perDC.pipeline,
                                             drawData: instanaceArray,
+                                            distance: computeVisibleNearestDistance(
+                                                entity,
+                                                perCamera,
+                                                this.instances.get(entity)!,
+                                            ),
+                                            sortable: isSortableOpaqueEntity(entity),
                                         });
                                     } else {
                                         //如果是线框
@@ -97,6 +128,12 @@ export class EntityManager extends ECSManager<BaseEntity> {
                                                 uuid: perCamera.UUID,
                                                 pipeline: perDC.pipeline,
                                                 drawData: wireFrameInstanceAarray,
+                                                distance: computeVisibleNearestDistance(
+                                                    entity,
+                                                    perCamera,
+                                                    this.instances.get(entity)!,
+                                                ),
+                                                sortable: isSortableOpaqueEntity(entity),
                                             });
                                         else throw new Error('线框的DrawModeArray为空');
                                     }
@@ -182,6 +219,7 @@ export class EntityManager extends ECSManager<BaseEntity> {
                                 mergeID,
                                 E_renderForDC.light,
                             );
+                            if (clustered.length > 0 && instanaceArray.length === 0) continue;
                             //遍历shadowmap 的render pass，获得DC集合
                             const shadowMapDC =
                                 entity.renderPassArray[E_renderPassName.shadowmapOpaque];

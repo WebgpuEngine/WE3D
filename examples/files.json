@@ -463,6 +463,79 @@
     "performance/GPU/GPUBuffer_lotsof_small",
     "performance/GPU/GPUBuffer_lotsof_small_uniform"
   ],
+  "性能测试 / littleTokyo": [
+    "performance/littleTokyo/littleTokyo"
+  ],
+  "性能测试 / perf-harness": [
+    "performance/perf-harness/perfHarness"
+  ],
+  "性能测试 / render-order": [
+    "performance/render-order/renderOrder",
+    "performance/render-order/viewport"
+  ],
+  "性能测试 / sponza": [
+    "performance/sponza/sponza"
+  ],
+  "clusteredForward": [
+    "clusteredForward/LittlestTokyo_glb",
+    "clusteredForward/benchmark",
+    "clusteredForward/cluster_grid",
+    "clusteredForward/cluster_light_lists",
+    "clusteredForward/cluster_light_updates",
+    "clusteredForward/clustered_forward_attachments",
+    "clusteredForward/clustered_forward_direct_lights",
+    "clusteredForward/clustered_forward_materials",
+    "clusteredForward/clustered_forward_transmission_cameras",
+    "clusteredForward/clustered_forward_transmission_exit",
+    "clusteredForward/clustered_forward_transparent_depth",
+    "clusteredForward/empty_scene",
+    "clusteredForward/toji_sponza"
+  ],
+  "deferRender": [
+    "deferRender/LittlestTokyo_glb",
+    "deferRender/defer_transmission_cameras",
+    "deferRender/fox_gltfPbr_defer",
+    "deferRender/hen_gltfPbr_defer",
+    "deferRender/s5_step3_resource_probe",
+    "deferRender/s5_step4_lobe_write",
+    "deferRender/s5_step5_parity_clearcoat",
+    "deferRender/s5_step5_parity_identity",
+    "deferRender/s5_step5_parity_legacy",
+    "deferRender/s5_step5_parity_sheen",
+    "deferRender/s5_step5_parity_specular",
+    "deferRender/s5_step5_parity_unlit",
+    "deferRender/s5_step6_parity_anisotropy",
+    "deferRender/s5_step6_parity_iridescence"
+  ],
+  "gltfPbr": [
+    "gltfPbr/LittlestTokyo_glb",
+    "gltfPbr/fox_gltfPbr",
+    "gltfPbr/hen_gltfPbr",
+    "gltfPbr/ibl_gltfPbr"
+  ],
+  "gltfPbr / extensions": [
+    "gltfPbr/extensions/ext_animation_pointer",
+    "gltfPbr/extensions/ext_anisotropy",
+    "gltfPbr/extensions/ext_clearcoat",
+    "gltfPbr/extensions/ext_gpu_instancing",
+    "gltfPbr/extensions/ext_ior",
+    "gltfPbr/extensions/ext_iridescence",
+    "gltfPbr/extensions/ext_sheen",
+    "gltfPbr/extensions/ext_specular",
+    "gltfPbr/extensions/ext_transmission",
+    "gltfPbr/extensions/ext_variants",
+    "gltfPbr/extensions/ext_volume"
+  ],
+  "gltfPbr / material": [
+    "gltfPbr/material/gltfPbr_basic_mr",
+    "gltfPbr/material/gltfPbr_batch_b",
+    "gltfPbr/material/gltfPbr_core_mr",
+    "gltfPbr/material/gltfPbr_texture_chain",
+    "gltfPbr/material/pbr_basic_mr_legacy"
+  ],
+  "indexClaude": [
+    "indexClaude"
+  ],
   "ShaderToy / base": [
     "shaderToy/base/ndc_base_1",
     "shaderToy/base/ndc_base_cube_rayMarch"

@@ -15,7 +15,8 @@
 | --- | --- | --- |
 | `vite.config.ts` | `resolve.alias['@we3d']` | **运行时/打包**：Vite dev server 与 examples 构建时解析别名 |
 | `tsconfig.json` | `compilerOptions.baseUrl` + `paths['@we3d']` | **类型检查（src）**：`tsc -p tsconfig.json` 时解析别名 |
-| `tsconfig.examples.json` | `compilerOptions.baseUrl` + `paths['@we3d']` | **类型检查（src+examples）**：IDE / 针对 examples 的检查时解析别名 |
+| `tsconfig.examples.json` | `compilerOptions.baseUrl` + `paths['@we3d']` | **手动全量检查（src+examples）**：`tsc -p tsconfig.examples.json` 时解析别名 |
+| `examples/tsconfig.json` / `e2e-cases/tsconfig.json` | 就近 `extends` + `include`（`paths` 继承根配置） | **IDE 就近工程**：tsserver 只认「就近目录里的 tsconfig.json」，否则文件退回 inferred project 丢失 `paths`，报 `找不到模块 "@we3d"` |
 | `tsconfig.lib.json` | （无需改动） | lib 构建入口就是 `src/we/index.ts`，内部用相对路径，不依赖别名 |
 
 ## 三、各配置详解
@@ -112,5 +113,6 @@ import type { IV_Scene, IV_MeshEntity } from '@we3d';
 ## 七、落地范围（当前进度）
 
 - ✅ 别名三处配置已就位（`vite.config.ts` + 两个 tsconfig）。
+- ✅ IDE 就近工程：`e2e-cases/tsconfig.json`、`examples/tsconfig.json`（2026-12-08 补齐，修复 examples 下 `@we3d` 报 TS2307 红线）。
 - ✅ `e2e-cases/geometry/box.ts`、`sphere.ts` 已改为 `from '@we3d'`。
 - ⏳ `examples/` 源码本次未迁移（沿用深层相对路径），后续按需逐步替换。

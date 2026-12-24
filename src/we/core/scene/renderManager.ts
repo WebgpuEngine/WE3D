@@ -7,17 +7,34 @@ import { CopyCommandT2T } from '../command/copyCommandT2T';
 import { DrawCommand } from '../command/DrawCommand';
 import { SimpleDrawCommand } from '../command/SimpleDrawCommand';
 import { E_GBufferNames } from '../gbuffers/base';
+import { mergeLightUUID } from '../light/lightsManagerTypes';
+import { frameStats } from '../profile/frameStats';
 import { Scene } from './scene';
 import { E_renderPassName } from './renderPassName';
+import { compareOpaquePipelineGroups } from './renderOrder';
 import type {
     I_renderDrawCommand,
     I_renderDrawOfDistancesLine,
+    I_renderDrawOfOpaqueLine,
+    I_renderDrawOfOpaquePass,
     I_renderDrawOfQuad,
     I_renderPassOptions,
 } from './renderManagerTypes';
 
+/** S8-3：排序开关默认值；收口后默认开启（对齐上位 D8=B），显式 sorting:false 可关闭。 */
+const V_sortingDefault = true;
+/** S8-3：支持排序的三个不透明通道（sortedOpaque 的键）。 */
+const V_sortedPasses = ['forward', 'clusteredForward', 'MSAA'] as const;
+
 export { E_renderPassName } from './renderPassName';
 export type { I_renderPassOptions } from './renderManagerTypes';
+
+const V_preRenderPasses = [
+    E_renderPassName.compute,
+    E_renderPassName.texture,
+    E_renderPassName.material,
+    E_renderPassName.renderTarget,
+] as const;
 
 /**
  * 渲染管理器
@@ -45,6 +62,7 @@ export class RenderManager {
          * 前向渲染通道：forward,TO,MSAA info
          */
         [E_renderPassName.forward]: I_renderDrawCommand;
+        [E_renderPassName.clusteredForward]: I_renderDrawCommand;
         [E_renderPassName.MSAA]: I_renderDrawCommand;
         [E_renderPassName.sprite]: I_renderDrawCommand;
         [E_renderPassName.defer]: I_renderDrawOfQuad;
@@ -67,6 +85,7 @@ export class RenderManager {
         [E_renderPassName.shadowmapTransparent]: {},
         [E_renderPassName.MSAA]: {},
         [E_renderPassName.forward]: {},
+        [E_renderPassName.clusteredForward]: {},
         [E_renderPassName.defer]: {},
         [E_renderPassName.afterDeferRender]: [],
         [E_renderPassName.transparent]: {},
@@ -80,14 +99,20 @@ export class RenderManager {
         [E_renderPassName.ndc]: [],
     };
     /**
+     * S8-3：不透明距离队列（保留 pipeline 聚合），按相机 UUID 索引。
+     * 与 RC 平行、不占用 RC 键；仅 forward / clusteredForward / MSAA 使用。
+     */
+    sortedOpaque: I_renderDrawOfOpaquePass = {
+        forward: {},
+        clusteredForward: {},
+        MSAA: {},
+    };
+    /**
      * 前四个连续的渲染通道，为了render时，省些代码
      */
-    listCommandType: any[] = [
-        this.RC[E_renderPassName.compute],
-        this.RC[E_renderPassName.texture],
-        this.RC[E_renderPassName.material],
-        this.RC[E_renderPassName.renderTarget],
-    ];
+    get listCommandType(): commmandType[][] {
+        return V_preRenderPasses.map((pass) => this.RC[pass]);
+    }
     // /**
     //  * TTP早期测试使用
     //  */
@@ -107,6 +132,11 @@ export class RenderManager {
     cameraRendered: {
         [name: string]: number;
     } = {};
+    private readonly camerasWithColor = new Set<string>();
+    private readonly camerasWithDepth = new Set<string>();
+    private readonly camerasWithDeferColor = new Set<string>();
+    /** S8-6：本帧已做过 depth prepass 的相机；正式 pass 据此把 depthLoadOp 改 load。 */
+    private readonly prepassCameras = new Set<string>();
 
     constructor(scene: Scene) {
         this.scene = scene;
@@ -118,6 +148,9 @@ export class RenderManager {
      * @param UUID
      */
     initRenderCommandForCamera(UUID: string) {
+        if (this.scene.renderMode === 'clusteredForward') {
+            this.RC[E_renderPassName.clusteredForward][UUID] ??= new Map();
+        }
         if (!this.RC[E_renderPassName.MSAA][UUID]) {
             this.RC[E_renderPassName.MSAA][UUID] = new Map();
         }
@@ -134,9 +167,25 @@ export class RenderManager {
         if (!this.RC[E_renderPassName.sprite][UUID]) {
             this.RC[E_renderPassName.sprite][UUID] = new Map();
         }
+        for (const pass of V_sortedPasses) {
+            this.sortedOpaque[pass][UUID] ??= new Map();
+        }
         // if (!this.RC[E_renderPassName.spriteTransparent][UUID]) {
         //     this.RC[E_renderPassName.spriteTransparent][UUID] = [];
         // }
+    }
+
+    removeCameraCommands(uuid: string) {
+        delete this.RC[E_renderPassName.clusteredForward][uuid];
+        delete this.RC[E_renderPassName.forward][uuid];
+        delete this.RC[E_renderPassName.MSAA][uuid];
+        delete this.RC[E_renderPassName.sprite][uuid];
+        delete this.RC[E_renderPassName.defer][uuid];
+        delete this.RC[E_renderPassName.toneMapping][uuid];
+        delete this.RC[E_renderPassName.transparent][uuid];
+        for (const pass of V_sortedPasses) {
+            delete this.sortedOpaque[pass][uuid];
+        }
     }
     /**
      * 初始化光源的shadow map 渲染通道,初始化包括：shadowmapOpaque,shadowmapTransparent
@@ -156,6 +205,11 @@ export class RenderManager {
      */
     clean() {
         this.cameraRendered = {};
+        this.camerasWithColor.clear();
+        this.camerasWithDepth.clear();
+        this.camerasWithDeferColor.clear();
+        this.prepassCameras.clear();
+        this.scene.cameraManager?.GBufferManager.clearTransmissionBackdropReadiness();
         this.RC[E_renderPassName.compute] = [];
         this.RC[E_renderPassName.texture] = [];
         this.RC[E_renderPassName.material] = [];
@@ -170,10 +224,17 @@ export class RenderManager {
             this.RC[E_renderPassName.forward][UUID as E_renderPassName].clear();
             this.RC[E_renderPassName.MSAA][UUID as E_renderPassName].clear();
             this.RC[E_renderPassName.sprite][UUID as E_renderPassName].clear();
+            for (const pass of V_sortedPasses) {
+                this.sortedOpaque[pass][UUID]?.clear();
+            }
             this.RC[E_renderPassName.defer][UUID as E_renderPassName] = [];
             this.RC[E_renderPassName.toneMapping][UUID as E_renderPassName] = [];
             this.RC[E_renderPassName.transparent][UUID as E_renderPassName] = [];
             // this.RC[E_renderPassName.spriteTransparent][UUID as E_renderPassName] = [];
+        }
+        for (const UUID in this.RC[E_renderPassName.clusteredForward]) {
+            this.RC[E_renderPassName.clusteredForward][UUID].clear();
+            this.sortedOpaque[E_renderPassName.clusteredForward][UUID]?.clear();
         }
         this.RC[E_renderPassName.postprocess] = [];
         this.RC[E_renderPassName.stage1] = [];
@@ -196,6 +257,7 @@ export class RenderManager {
         if (!option.uuid) {
             if (
                 option.kind == E_renderPassName.forward ||
+                option.kind == E_renderPassName.clusteredForward ||
                 option.kind == E_renderPassName.transparent ||
                 option.kind == E_renderPassName.MSAA ||
                 option.kind == E_renderPassName.defer ||
@@ -217,6 +279,7 @@ export class RenderManager {
         if (!option.pipeline || !option.drawData) {
             if (
                 option.kind == E_renderPassName.forward ||
+                option.kind == E_renderPassName.clusteredForward ||
                 option.kind == E_renderPassName.transparent ||
                 option.kind == E_renderPassName.MSAA ||
                 // kind == E_renderPassName.defer ||
@@ -246,10 +309,32 @@ export class RenderManager {
                 });
                 break;
 
-            case E_renderPassName.shadowmapOpaque:
             case E_renderPassName.forward:
+            case E_renderPassName.clusteredForward:
             case E_renderPassName.MSAA:
+            case E_renderPassName.shadowmapOpaque:
             case E_renderPassName.sprite:
+                if (
+                    (option.kind === E_renderPassName.forward ||
+                        option.kind === E_renderPassName.clusteredForward ||
+                        option.kind === E_renderPassName.MSAA) &&
+                    (this.scene.inputValue?.renderOrderOptimization?.sorting ?? V_sortingDefault) &&
+                    option.uuid
+                ) {
+                    const queue = (this.sortedOpaque[option.kind][option.uuid] ??= new Map());
+                    const group = queue.get(option.pipeline!) ?? [];
+                    group.push({
+                        command: option.command as BaseDrawCommand,
+                        drawData: option.drawData!,
+                        distance: option.sortable
+                            ? (option.distance ?? Number.POSITIVE_INFINITY)
+                            : Number.POSITIVE_INFINITY,
+                        sortable: option.sortable === true,
+                        seq: group.length,
+                    });
+                    queue.set(option.pipeline!, group);
+                    break;
+                }
                 if (!this.RC[option.kind][option.uuid!]) {
                     this.RC[option.kind][option.uuid!] = new Map();
                 }
@@ -311,24 +396,48 @@ export class RenderManager {
             this.commandEncoder = this.device.createCommandEncoder({ label: 'RenderManager' });
 
             //compute ,texture ,material ,renderTarget
-            for (const onePass of this.listCommandType) {
-                this.doCommand(onePass, E_renderPassName.renderTarget);
-            }
+            for (const pass of V_preRenderPasses) this.doCommand(this.RC[pass], pass);
 
             //不透明shadowmap
-            this.renderForwaredDC(
-                this.RC[E_renderPassName.shadowmapOpaque],
-                E_renderPassName.shadowmapOpaque,
-            );
+            const shadowCommands = this.RC[E_renderPassName.shadowmapOpaque];
+            if (this.scene.renderMode === 'clusteredForward') {
+                const lights = this.scene.lightsManager;
+                for (const layer of lights.getShdowMapsStructArray()) {
+                    const light = lights.getByID(layer.light_id);
+                    if (light)
+                        shadowCommands[mergeLightUUID(light.UUID, layer.matrix_self_index)] ??=
+                            new Map();
+                }
+            }
+            this.renderForwaredDC(shadowCommands, E_renderPassName.shadowmapOpaque);
 
             //透明shadowmap
             // this.renderTimelineDC(this.RC[E_renderPassName.shadowmapTransparent]);
 
+            // S8-6：depth-only 预通道（默认关闭；开启时先写深度，正式 pass 以 load 复用）
+            this.renderDepthPrepass();
+
             //不透明enity
-            this.renderForwaredDC(this.RC[E_renderPassName.forward], E_renderPassName.forward);
+            if (this.scene.renderMode === 'clusteredForward') {
+                this.renderForwaredDC(
+                    this.RC[E_renderPassName.clusteredForward],
+                    E_renderPassName.clusteredForward,
+                    this.sortedOpaque[E_renderPassName.clusteredForward],
+                );
+            } else {
+                this.renderForwaredDC(
+                    this.RC[E_renderPassName.forward],
+                    E_renderPassName.forward,
+                    this.sortedOpaque[E_renderPassName.forward],
+                );
+            }
 
             //MSAA,未开启MSAA
-            this.renderForwaredDC(this.RC[E_renderPassName.MSAA], E_renderPassName.MSAA);
+            this.renderForwaredDC(
+                this.RC[E_renderPassName.MSAA],
+                E_renderPassName.MSAA,
+                this.sortedOpaque[E_renderPassName.MSAA],
+            );
 
             //defer render
             this.renderComplexQuad(this.RC[E_renderPassName.defer], E_renderPassName.defer);
@@ -353,6 +462,11 @@ export class RenderManager {
                 this.RC[E_renderPassName.toneMapping],
                 E_renderPassName.toneMapping,
             );
+            if (this.scene.renderMode === 'clusteredForward') {
+                this.scene.cameraManager.toneMappingDCG.encodeClusteredForwardPresentation(
+                    this.commandEncoder,
+                );
+            }
             //pp
             this.doCommand(this.RC[E_renderPassName.postprocess], E_renderPassName.postprocess);
 
@@ -362,7 +476,73 @@ export class RenderManager {
             // await this.doCommand(this.RC[E_renderPassName.stage2]);
             // //ui
             // await this.doCommand(this.RC[E_renderPassName.ui]);
+            this.scene.perfHarness?.resolve(this.commandEncoder);
             this.device.queue.submit([this.commandEncoder.finish()]);
+        }
+    }
+
+    /**
+     * S8-6：depth-only 预通道。在几何 pass 之前为每个相机写一遍深度，
+     * 正式 pass 以 depthLoadOp='load' 复用，靠 Early-Z 跳过被遮挡片元的昂贵 FS。
+     * 仅 sortable OPAQUE（sortedOpaque 中 sortable=true）参与；defer/shadow/transparent 不作用。
+     */
+    renderDepthPrepass(): void {
+        const opt = this.scene.inputValue?.renderOrderOptimization;
+        if (opt?.depthPrepass !== true) return;
+        const mode = this.scene.renderMode;
+        if (mode !== 'forwardRender' && mode !== 'clusteredForward') return;
+        const passName =
+            mode === 'clusteredForward'
+                ? E_renderPassName.clusteredForward
+                : E_renderPassName.forward;
+        const sortedMap = this.sortedOpaque[passName];
+        if (!sortedMap) return;
+        for (const uuid in sortedMap) {
+            const groups = sortedMap[uuid];
+            if (!groups || groups.size === 0) continue;
+            const anySortable = [...groups.values()].some((list) =>
+                list.some((item) => item.sortable),
+            );
+            if (!anySortable) continue;
+            const baseRPD = this.scene.getRenderPassDescriptor(uuid, E_renderForDC.camera);
+            if (!baseRPD.depthStencilAttachment) continue;
+            // prepass 只写深度：colorAttachments 为空，depth clear。
+            const prepassRPD: GPURenderPassDescriptor = {
+                ...baseRPD,
+                colorAttachments: [],
+                depthStencilAttachment: {
+                    ...baseRPD.depthStencilAttachment,
+                    depthLoadOp: 'clear',
+                    depthStoreOp: 'store',
+                },
+            };
+            const stamped =
+                this.scene.perfHarness?.stampRenderPass(
+                    prepassRPD,
+                    E_renderPassName.depthPrepass,
+                ) ?? prepassRPD;
+            const passEncoder = this.commandEncoder.beginRenderPass(stamped);
+            for (const [, commandList] of groups) {
+                // 用 depth-only pipeline 替换原 pipeline（保留 VS/layout/primitive/depthStencil，无 fragment）。
+                let currentPipeline: GPURenderPipeline | undefined;
+                for (const item of commandList) {
+                    if (!item.sortable) continue;
+                    const depthPipeline = item.command.depthOnlyPipeline;
+                    if (!depthPipeline) continue;
+                    if (currentPipeline !== depthPipeline) {
+                        passEncoder.setPipeline(depthPipeline);
+                        currentPipeline = depthPipeline;
+                    }
+                    item.command.doDraw({
+                        passEncoder,
+                        renderPassName: E_renderPassName.depthPrepass,
+                        mergeID: uuid,
+                        drawModeData: item.drawData,
+                    });
+                }
+            }
+            passEncoder.end();
+            this.prepassCameras.add(uuid);
         }
     }
 
@@ -372,7 +552,15 @@ export class RenderManager {
      * 2、每个camera的在第一个绘制增加一个透明像素绘制，防止场景清空后，没有submit命令，GBuffer的texture保持上一帧的问题；  
      * @param commands
      */
-    renderForwaredDC(commands: I_renderDrawCommand, renderPassName: E_renderPassName) {
+    renderForwaredDC(
+        commands: I_renderDrawCommand,
+        renderPassName: E_renderPassName,
+        sortedCommands?: I_renderDrawOfOpaqueLine,
+    ) {
+        const clusteredForward = renderPassName === E_renderPassName.clusteredForward;
+        const clearClusteredShadow =
+            this.scene.renderMode === 'clusteredForward' &&
+            renderPassName === E_renderPassName.shadowmapOpaque;
         /**
          *for camears by ID
          *  1 获取RPD：loadOp这时为clear
@@ -392,7 +580,18 @@ export class RenderManager {
          */
         for (const mergeID in commands) {
             const perMapOfPipelineOfCamera = commands[mergeID];
-            if (perMapOfPipelineOfCamera.size == 0) continue;
+            if (clearClusteredShadow && !this.scene.lightsManager.getLightByMergeID(mergeID))
+                continue;
+            // S8-3：排序开启时命令迁入 sortedOpaque，RC Map 为空；空队列守卫须同时看两处。
+            const sortedMapForGuard = sortedCommands?.[mergeID];
+            const hasSortedCommands = Boolean(sortedMapForGuard && sortedMapForGuard.size > 0);
+            if (
+                !clusteredForward &&
+                !clearClusteredShadow &&
+                perMapOfPipelineOfCamera.size === 0 &&
+                !hasSortedCommands
+            )
+                continue;
             //1 获取RPD
             let rpd: GPURenderPassDescriptor;
             const uuid: string = mergeID;
@@ -414,11 +613,22 @@ export class RenderManager {
                         );
                 } else rpd = this.scene.getRenderPassDescriptor(mergeID, E_renderForDC.camera);
             }
-            this.autoChangeRPDloadOP(rpd, mergeID + '_' + renderPassName); //每个renderPassName的rpd是不同的,但camera或light的mergeID（uuid）是相同的，所有增加renderPassName的后缀
+            if (!clusteredForward) this.autoChangeRPDloadOP(rpd, mergeID + '_' + renderPassName);
+            // S8-6：prepass 已写深度的相机，正式 pass 的 depth 改为 load 复用（color 仍按 autoChangeRPDloadOP 结果 clear/load）。
+            if (
+                this.prepassCameras.has(mergeID) &&
+                (renderPassName === E_renderPassName.forward ||
+                    renderPassName === E_renderPassName.clusteredForward ||
+                    renderPassName === E_renderPassName.MSAA) &&
+                rpd.depthStencilAttachment
+            ) {
+                rpd.depthStencilAttachment.depthLoadOp = 'load';
+            }
             // console.warn(`${renderPassName}: ${mergeID},loadOp: ${rpd.colorAttachments[0]!.loadOp},${rpd.depthStencilAttachment!.depthLoadOp}`);
             // debugger;
 
             //2 生成 passEncoder
+            rpd = this.scene.perfHarness?.stampRenderPass(rpd, renderPassName) ?? rpd;
             const passEncoder: GPURenderPassEncoder = this.commandEncoder.beginRenderPass(rpd);
             // console.warn(`renderForwaredDC: ${mergeID},loadOp: ${rpd.colorAttachments[0]!.loadOp}`);
             // debugger;
@@ -427,26 +637,59 @@ export class RenderManager {
             // todo
 
             //4 遍历每个pipeline，
-            for (const [perPipeLine, dcMap] of perMapOfPipelineOfCamera) {
-                //4.1  设置pipeline
-                passEncoder.setPipeline(perPipeLine);
-                //4.2  遍历每个drawCommand
-                for (const [perDrawCommand, drawModeData] of dcMap) {
-                    const optionOfDraw: I_drawCallOption = {
-                        passEncoder,
-                        renderPassName,
-                        mergeID,
-                        drawModeData,
-                    };
-                    //4.2.1执行DC.doDraw(),
-                    perDrawCommand.doDraw(optionOfDraw);
+            const canDraw =
+                !clusteredForward || this.scene.cameraManager.canDrawClusteredForward(mergeID);
+            const sortedMap = sortedCommands?.[mergeID];
+            if (canDraw && sortedMap && sortedMap.size > 0) {
+                // S8-3：保留 pipeline 聚合，组间按最近距离、组内按距离升序提交。
+                const groups = [...sortedMap.entries()].sort(compareOpaquePipelineGroups);
+                let sortedCount = 0;
+                for (const [perPipeLine, commandList] of groups) {
+                    passEncoder.setPipeline(perPipeLine);
+                    frameStats.incPipelineSwitch();
+                    commandList.sort((a, b) => {
+                        if (a.distance !== b.distance) return a.distance - b.distance;
+                        return a.seq - b.seq;
+                    });
+                    for (const item of commandList) {
+                        if (item.sortable) sortedCount++;
+                        item.command.doDraw({
+                            passEncoder,
+                            renderPassName,
+                            mergeID,
+                            drawModeData: item.drawData,
+                        });
+                    }
+                }
+                frameStats.incSorted(sortedCount);
+            } else {
+                for (const [perPipeLine, dcMap] of canDraw ? perMapOfPipelineOfCamera : []) {
+                    //4.1  设置pipeline
+                    passEncoder.setPipeline(perPipeLine);
+                    frameStats.incPipelineSwitch();
+                    //4.2  遍历每个drawCommand
+                    for (const [perDrawCommand, drawModeData] of dcMap) {
+                        const optionOfDraw: I_drawCallOption = {
+                            passEncoder,
+                            renderPassName,
+                            mergeID,
+                            drawModeData,
+                        };
+                        //4.2.1执行DC.doDraw(),
+                        perDrawCommand.doDraw(optionOfDraw);
+                    }
                 }
             }
             passEncoder.end();
+            if (clusteredForward || renderPassName === E_renderPassName.forward) {
+                this.camerasWithDepth.add(mergeID);
+                if (!this.scene.MSAA) this.camerasWithColor.add(mergeID);
+            }
+            if (clusteredForward) continue;
             if (this.scene.MSAA) {
                 if (renderPassName == E_renderPassName.MSAA) {
                     // 启动 resolve 渲染通道：仅配置附件，不绑定管线、不绘制
-                    const resolvePass = this.commandEncoder.beginRenderPass({
+                    let resolveRPD: GPURenderPassDescriptor = {
                         // 颜色 resolve：输入 MSAA 颜色，输出到单样本颜色
                         colorAttachments: [
                             {
@@ -462,9 +705,16 @@ export class RenderManager {
                                 storeOp: 'discard', // 解析后可丢弃 MSAA 样本（若后续不再使用）
                             },
                         ],
-                    });
+                    };
+                    resolveRPD =
+                        this.scene.perfHarness?.stampRenderPass(
+                            resolveRPD,
+                            `${renderPassName}-resolve`,
+                        ) ?? resolveRPD;
+                    const resolvePass = this.commandEncoder.beginRenderPass(resolveRPD);
                     // 无需调用 draw()！GPU 自动执行 resolve 操作
                     resolvePass.end(); // 结束通道，触发 resolve 数据写入
+                    this.camerasWithColor.add(mergeID);
                 }
             }
 
@@ -483,6 +733,10 @@ export class RenderManager {
         for (const mergeID in commands) {
             const list = commands[mergeID];
             if (list.length == 0) continue;
+            const clustered =
+                this.scene.renderMode === 'clusteredForward' &&
+                renderPassName === E_renderPassName.transparent;
+            if (clustered && !this.scene.cameraManager.canDrawClusteredForward(mergeID)) continue;
             //1 获取RPD
             let rpd: GPURenderPassDescriptor;
             const uuid: string = mergeID;
@@ -497,9 +751,17 @@ export class RenderManager {
                     mergeID,
                     E_renderForDC.camera,
                 );
-                this.autoChangeRPDloadOP(rpd, mergeID + '_' + E_renderPassName.forward);
+                if (
+                    renderPassName === E_renderPassName.transparent &&
+                    this.hasTransmissionDraw(list)
+                ) {
+                    rpd = this.prepareTransmissionPass(mergeID, rpd);
+                } else if (!clustered) {
+                    this.autoChangeRPDloadOP(rpd, mergeID + '_' + E_renderPassName.forward);
+                }
             }
             //2 生成 passEncoder
+            rpd = this.scene.perfHarness?.stampRenderPass(rpd, renderPassName) ?? rpd;
             const passEncoder: GPURenderPassEncoder = this.commandEncoder.beginRenderPass(rpd);
             //3 排序，按距离从远到近
             list.sort((a, b) => b.distance - a.distance);
@@ -538,6 +800,65 @@ export class RenderManager {
             passEncoder.end();
         }
     }
+
+    private hasTransmissionDraw(list: I_renderDrawOfDistancesLine[string] | undefined): boolean {
+        return (
+            list?.some(
+                ({ command }) =>
+                    command instanceof DrawCommand && command.requiresTransmissionBackdrop,
+            ) ?? false
+        );
+    }
+
+    private prepareTransmissionPass(
+        uuid: string,
+        descriptor: GPURenderPassDescriptor,
+    ): GPURenderPassDescriptor {
+        const cameraManager = this.scene.cameraManager;
+        const needsColor = !this.camerasWithColor.has(uuid);
+        const needsDepth = !this.camerasWithDepth.has(uuid);
+        const colorAttachments = Array.from(descriptor.colorAttachments, (attachment) =>
+            attachment ? { ...attachment, loadOp: 'load' as const } : attachment,
+        );
+        const depthStencilAttachment = descriptor.depthStencilAttachment
+            ? { ...descriptor.depthStencilAttachment, depthLoadOp: 'load' as const }
+            : undefined;
+
+        if (needsColor || needsDepth) {
+            const cameraColor = Array.from(cameraManager.getRPDByUUID(uuid).colorAttachments)[0];
+            const clearPass = this.commandEncoder.beginRenderPass({
+                label: 'Initialize transmission attachments',
+                colorAttachments: needsColor
+                    ? colorAttachments.map((attachment) =>
+                          attachment
+                              ? {
+                                    ...attachment,
+                                    loadOp: 'clear',
+                                    clearValue: cameraColor?.clearValue,
+                                }
+                              : attachment,
+                      )
+                    : [],
+                depthStencilAttachment:
+                    needsDepth && depthStencilAttachment
+                        ? { ...depthStencilAttachment, depthLoadOp: 'clear' }
+                        : undefined,
+            });
+            clearPass.end();
+            this.camerasWithColor.add(uuid);
+            this.camerasWithDepth.add(uuid);
+        }
+        if (!cameraManager.deferRender || this.camerasWithDeferColor.has(uuid)) {
+            const frame = this.scene.clusterLightManager?.getFrame(uuid);
+            const viewport = frame ? frame.viewport : cameraManager.getCameraByUUID(uuid).viewport;
+            cameraManager.GBufferManager.captureTransmissionBackdrop(
+                uuid,
+                this.commandEncoder,
+                viewport,
+            );
+        }
+        return { ...descriptor, colorAttachments, depthStencilAttachment };
+    }
     /**
      * 有camera聚合的复合命令:
      * 1、包括：绘制，计算，复制命令
@@ -547,23 +868,53 @@ export class RenderManager {
      * @param list I_renderDrawOfQuad  有camera聚合的命令的列表
      * @param renderPassName E_renderPassName
      */
-    renderComplexQuad(list: I_renderDrawOfQuad, _renderPassName: E_renderPassName) {
+    renderComplexQuad(list: I_renderDrawOfQuad, renderPassName: E_renderPassName) {
         for (const id in list) {
             const perSetOfCommand = list[id];
-            // let rpd: GPURenderPassDescriptor = this.scene.getRenderPassDescriptor(id, E_renderForDC.camera);
+            const deferColorCopy =
+                renderPassName === E_renderPassName.defer
+                    ? this.findDeferColorCopy(id, perSetOfCommand)
+                    : undefined;
+            if (
+                deferColorCopy &&
+                !this.camerasWithColor.has(id) &&
+                this.hasTransmissionDraw(this.RC[E_renderPassName.transparent][id])
+            ) {
+                // The defer shader reads the full GBuffer even when the opaque queue is empty.
+                const descriptor = this.scene.cameraManager.getRPDByUUID(id);
+                this.autoChangeRPDloadOP(descriptor, id + '_' + E_renderPassName.forward);
+                this.commandEncoder.beginRenderPass(descriptor).end();
+                this.camerasWithDepth.add(id);
+            }
             for (const perCommand of perSetOfCommand) {
                 if (
                     perCommand instanceof SimpleDrawCommand ||
                     perCommand instanceof BaseDrawCommand
                 ) {
-                    perCommand.doWithRPD(this.commandEncoder);
+                    perCommand.doWithRPD(this.commandEncoder, renderPassName);
                 } else if (perCommand instanceof ComputeCommand) {
-                    perCommand.doWithComputePass(this.commandEncoder);
+                    perCommand.doWithComputePass(this.commandEncoder, renderPassName);
                 } else if (perCommand instanceof CopyCommand) {
                     perCommand.copy(this.commandEncoder);
+                    if (perCommand === deferColorCopy) {
+                        this.camerasWithColor.add(id);
+                        this.camerasWithDeferColor.add(id);
+                    }
                 }
             }
         }
+    }
+
+    private findDeferColorCopy(uuid: string, commands: commmandType[]) {
+        const camera = this.scene.cameraManager.GBufferManager.GBuffer[uuid];
+        if (!camera?.forward) return;
+        const gBufferColor = camera.forward.GBuffer[E_GBufferNames.color];
+        return commands.find(
+            (command) =>
+                command instanceof CopyCommandT2T &&
+                command.input.A === camera.finalRender.color &&
+                command.input.B === gBufferColor,
+        );
     }
     // /**相同RPD情况下的绘制命令 */
     // renderQuadDC(list: I_renderDrawOfQuad, renderPassName: E_renderPassName) {
@@ -584,18 +935,18 @@ export class RenderManager {
     /** 执行命令集合
      * 1、命令集合为数组
      */
-    doCommand(list: commmandType[], _renderPassName: E_renderPassName) {
+    doCommand(list: commmandType[], renderPassName: E_renderPassName) {
         for (const perCommand of list) {
             if (perCommand instanceof SimpleDrawCommand) {
-                perCommand.doWithRPD(this.commandEncoder);
+                perCommand.doWithRPD(this.commandEncoder, renderPassName);
             } else if (perCommand instanceof BaseDrawCommand) {
-                perCommand.doWithRPD(this.commandEncoder);
+                perCommand.doWithRPD(this.commandEncoder, renderPassName);
             }
             // else if (perCommand instanceof DrawCommand) {
             //     perCommand.doWithRPD(this.commandEncoder);
             // }
             else if (perCommand instanceof ComputeCommand) {
-                perCommand.doWithComputePass(this.commandEncoder);
+                perCommand.doWithComputePass(this.commandEncoder, renderPassName);
             } else if (perCommand instanceof CopyCommandT2T) {
                 perCommand.copy(this.commandEncoder);
             } else {

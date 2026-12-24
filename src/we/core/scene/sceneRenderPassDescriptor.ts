@@ -27,9 +27,11 @@ export function refreshSystemBindGroupAndBindGroupLayoutZeroForCamera(scope: Sce
         // bindGroup = undefined;
         scope.getBindGroupZeroOfCamera(perCamera.UUID);
     }
-    scope.cameraManager.deferDCG.clear();
-    for (const perCamera of scope.cameraManager.list) {
-        scope.cameraManager.deferDCG.add(perCamera.UUID);
+    if (scope.cameraManager.deferRender) {
+        scope.cameraManager.deferDCG.clear();
+        for (const perCamera of scope.cameraManager.list) {
+            scope.cameraManager.deferDCG.add(perCamera.UUID);
+        }
     }
 }
 

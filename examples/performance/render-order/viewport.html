@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="data:,">
+    <title>S8 · 双 viewport 三维剔除演示</title>
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            background: #11141a;
+            color: #e8ecf1;
+            font-family: system-ui, sans-serif;
+        }
+        #wrap {
+            position: relative;
+            width: 1200px;
+            height: 600px;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            width: 1200px;
+            height: 600px;
+            background: #1b1d22;
+        }
+        .label {
+            position: absolute;
+            top: 0;
+            width: 600px;
+            box-sizing: border-box;
+            padding: 8px 12px;
+            font-size: 13px;
+            background: rgba(10, 12, 16, 0.62);
+            pointer-events: none;
+        }
+        .label.left { left: 0; }
+        .label.right { left: 600px; border-left: 1px solid #666; }
+        #stats {
+            position: absolute;
+            left: 0;
+            bottom: 0;
+            width: 1200px;
+            box-sizing: border-box;
+            padding: 8px 12px;
+            font-size: 12px;
+            line-height: 1.5;
+            white-space: pre-wrap;
+            background: rgba(10, 12, 16, 0.72);
+            pointer-events: none;
+        }
+        #hint {
+            padding: 8px 12px;
+            font-size: 12px;
+            color: #9fb0c3;
+        }
+    </style>
+    <script src="./viewport.ts" type="module"></script>
+</head>
+<body>
+    <div id="hint">
+        单 canvas · 双 viewport · 3000 个随机小几何体满布三维空间（9 种随机色）；
+        <b>左视口</b>WASD 相机初始在原点，WASD 移动、鼠标拖拽转向；
+        <b>右视口</b>为固定俯视图（位置不动），与左视口共享<b>左相机视锥</b>的 BVH 剔除结果，随左相机联动；
+        <code>?visibility=0</code> 可关闭 BVH 剔除，看到全量几何体作对照。
+    </div>
+    <div id="wrap">
+        <canvas id="render"></canvas>
+        <div class="label left"><b>左视口</b> · WASD 相机 · 初始在原点</div>
+        <div class="label right"><b>右视口</b> · 固定俯视图 · 复用左相机视锥剔除</div>
+        <div id="stats">加载中…</div>
+    </div>
+</body>
+</html>

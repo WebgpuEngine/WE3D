@@ -16,6 +16,7 @@ import { isGPUBindGroup, isGPUBindGroupLayout } from './baseFunction';
 import { DrawCommand, IV_DrawCommand } from './DrawCommand';
 import { E_renderForDC } from '../base/coreDefine';
 import { Clock } from '../scene/clock';
+import { frameStats } from '../profile/frameStats';
 import { BaseDrawCommand, I_VertexBufferEntry } from './BaseDrawCommand';
 import { I_pointerCreateParams, I_pointerStruct, Pointers } from '../bufferBlock/pointer';
 import { E_BOLBufferType } from '../bufferBlock/base';
@@ -28,7 +29,9 @@ import {
     getColorAttachmentTargetsOfMSAAinfo,
 } from '../gbuffers/base';
 import { MD5 } from '../../reExport/md5';
+import { E_materialTypeForBindGroup } from '../material/base';
 import { PBRMaterial } from '../material/PBR/PBRMaterial';
+import { GltfPBRMaterial } from '../material/gltfPbr/GltfPBRMaterial';
 
 import { stableStringify } from './stableStringify';
 import { computeReflectionSignature, computeVariantKey } from '../resources/gpu/shaderVariantKey';
@@ -111,12 +114,16 @@ export class DrawCommandGenerator {
         const { vertex, fragment, vertexName, fragmentName, variantKey, reflectionSignature } =
             this.initShaderModule(values, DC_vertexNames, DC_localtions, DC_verticesBufferLayout);
 
-        //4、pipeline 部分
+        //4、pipeline 部分（S8-6：同时派生 depth-only pipeline）
+        let depthOnlyPipeline: GPURenderPipeline | undefined;
         const pipeline = this.initPipeLine(
             values,
             { vs: vertex, name: vertexName, variantKey, reflectionSignature },
             { fs: fragment, name: fragmentName },
             DC_bindGroupLayouts,
+            (p) => {
+                depthOnlyPipeline = p;
+            },
         );
 
         //5、传参，生产DC
@@ -154,8 +161,9 @@ export class DrawCommandGenerator {
             commandOption.baseInfo!.traget = {
                 type: values.system.type,
             };
-            //6 创建DC
+            //6 创建DC（S8-6：挂 depth-only pipeline 供 prepass 复用）
             const drawCommand = new DrawCommand(commandOption);
+            if (depthOnlyPipeline) drawCommand.depthOnlyPipeline = depthOnlyPipeline;
             return drawCommand;
         } else {
             //4、GPURenderPassDescriptor
@@ -168,8 +176,9 @@ export class DrawCommandGenerator {
                 return this.scene.getRenderPassDescriptorForNDC();
             };
             commandOption.drawInfo.renderPassDescriptor = renderPassDescriptor;
-            //6 创建DC
+            //6 创建DC（S8-6：挂 depth-only pipeline 供 prepass 复用）
             const drawCommand = new BaseDrawCommand(commandOption);
+            if (depthOnlyPipeline) drawCommand.depthOnlyPipeline = depthOnlyPipeline;
             return drawCommand;
         }
     }
@@ -248,7 +257,9 @@ export class DrawCommandGenerator {
                 DC_bindGroups[UNIFORM_SLOT.entity] = undefined;
                 DC_bindGroupLayouts[UNIFORM_SLOT.entity] = bindGroupLayout;
 
-                // slot2 = material：仅摄像机 + material.type 定义时占用
+                // slot2 = material：摄像机路径必须定义 material.type；
+                // S3-4：light 路径（MASK 阴影片元裁剪带 FS 的 caster）在 material 存在时也占用 slot2，
+                // 使 caster FS 能读取 group(2) 的 u_gltfPbr_uniform / baseColor 纹理做 alpha cutoff。
                 if (values.system?.type == E_renderForDC.camera) {
                     if (values.system.material?.type == undefined) {
                         throw new Error('material type do not define');
@@ -270,14 +281,27 @@ export class DrawCommandGenerator {
                             DC_bindGroupLayouts[UNIFORM_SLOT.material] = bindGroupLayout;
                         }
                     }
+                } else if (
+                    values.system?.type == E_renderForDC.light &&
+                    values.system.material?.type !== undefined
+                ) {
+                    if ((values.system?.parent as EntityBundleMaterial)._material) {
+                        const bindGroupLayout = (
+                            values.system?.parent as EntityBundleMaterial
+                        )._material.getBindGroupLayout(values.system.material.type);
+                        DC_bindGroups[UNIFORM_SLOT.material] = undefined;
+                        DC_bindGroupLayouts[UNIFORM_SLOT.material] = bindGroupLayout;
+                    }
                 }
             }
 
-            // slot3 = IBL：非必须，有 IBL 且材质为 PBR 时才占用，否则保持空槽位
+            // slot3 = IBL：非必须，仅摄像机路径有 IBL 且材质为 PBR 时占用；light 路径不消费 IBL。
             if (
+                values.system.type == E_renderForDC.camera &&
                 this.scene.IBL != undefined &&
                 values.system.material &&
-                values.system.material.owner instanceof PBRMaterial
+                (values.system.material.owner instanceof PBRMaterial ||
+                    values.system.material.owner instanceof GltfPBRMaterial)
             ) {
                 DC_bindGroupLayouts[UNIFORM_SLOT.ibl] = this.scene.IBL!.bindGroupLayout();
                 DC_bindGroups[UNIFORM_SLOT.ibl] = this.scene.IBL!.bindGroup();
@@ -513,6 +537,7 @@ export class DrawCommandGenerator {
                 DC_localtions,
             );
         const md5OfVScode = MD5(shadercode);
+        frameStats.incWGSLMD5();
 
         //3.2、VS shaderModule 编译（C4：stage + finalCodeHash 命中派生缓存）
         const acquireVS = this.scene.resourcesGPU.derived.shaderModules.acquire(
@@ -550,6 +575,7 @@ export class DrawCommandGenerator {
                 const fragmentState = values.render.fragment;
                 const codeFS: string = fragmentState.code!;
                 md5OfFScode = MD5(codeFS);
+                frameStats.incWGSLMD5();
 
                 //可以缓存透明材质的FS shader model（C4：stage + finalCodeHash 命中派生缓存）
                 const acquireFS = this.scene.resourcesGPU.derived.shaderModules.acquire(
@@ -574,18 +600,17 @@ export class DrawCommandGenerator {
             //如果没有指定targets,则使用默认的targets
             else if (values.system && values.render.fragment.targets == undefined) {
                 //获取camera CATs
-                if (this.MSAA) {
+                if (values.transparent && values.system.MSAA === undefined) {
+                    // The transparent pass draws to the resolved single-sample color.
+                    targets = getColorAttachmentTargetsOfBlend();
+                } else if (this.MSAA) {
                     if (values.system.MSAA != undefined) {
                         if (values.system.MSAA == 'MSAA')
                             targets = getColorAttachmentTargetsOfMSAA();
                         else targets = getColorAttachmentTargetsOfMSAAinfo();
                     } else throw new Error('MSAA渲染,需要在system中指定MSAA信息');
                 } else {
-                    if (values.transparent) {
-                        targets = getColorAttachmentTargetsOfBlend();
-                    } else {
-                        targets = getColorAttachmentTargetsOfForward();
-                    }
+                    targets = getColorAttachmentTargetsOfForward();
                 }
             } else {
                 throw new Error('fragment targets 为空或未设置DCG生成参数种的获取途径。');
@@ -659,10 +684,39 @@ export class DrawCommandGenerator {
         },
         fragment: { fs: GPUFragmentState | undefined; name: string },
         DC_bindGroupLayouts: GPUBindGroupLayout[],
+        onDepthOnlyPipeline?: (pipeline: GPURenderPipeline) => void,
     ): GPURenderPipeline {
         //1、组装 descriptor 的可序列化状态（layout 依赖 GPUPipelineLayout，延迟到未命中时创建）
         const fragmentState = fragment.fs;
-        const primitiveState = values.render.primitive;
+        const material = values.system?.material;
+        // Volume instances can have opposite winding within one draw.
+        const volumeBoundary =
+            material?.type === E_materialTypeForBindGroup.TT &&
+            material.owner instanceof GltfPBRMaterial &&
+            material.owner.hasVolumeBoundary;
+        // S3-4 镜像绕序：负行列式（world 矩阵含负 scale）在光栅化时翻转三角形绕序，
+        // 硬件按默认 frontFace='ccw' 会把几何正面判成背面并剔除（镜像单面探针双黑）。
+        // 判定与 code_entity_output.vs.wgsl 的 orientation=sign(dot(cross(worldX,worldY),worldZ)) 同源，
+        // 使用实体自身 matrix（与 updateWorldMatrixBuffer 写入的 world_matrix 行列式一致），
+        // 对负行列式实体切 frontFace='cw' 补偿绕序，使 front_facing 与几何正面一致。
+        // 按 P5 本轮不拆批，仅处理纯镜像/纯正常实例；混合奇偶实例为已知边界。
+        const parent = values.system?.parent;
+        let mirrored = false;
+        if (parent) {
+            const m = parent.matrix;
+            const det =
+                m[0] * (m[5] * m[10] - m[9] * m[6]) -
+                m[4] * (m[1] * m[10] - m[9] * m[2]) +
+                m[8] * (m[1] * m[6] - m[5] * m[2]);
+            mirrored = det < 0;
+        }
+        const frontFace: GPUFrontFace = mirrored ? 'cw' : 'ccw';
+        const basePrimitive = values.render.primitive;
+        const primitiveState: GPUPrimitiveState | undefined = volumeBoundary
+            ? { ...basePrimitive, cullMode: 'none', frontFace }
+            : mirrored
+              ? { ...basePrimitive, frontFace }
+              : basePrimitive;
         let multisampleState: GPUMultisampleState | undefined;
         if (this.MSAA && values.system && values.system.MSAA == 'MSAA') {
             multisampleState = {
@@ -677,8 +731,16 @@ export class DrawCommandGenerator {
                 depthStencilState = values.render.depthStencil;
             } else {
                 if (values.transparent) {
-                    //透明渲染，使用透明模板
-                    depthStencilState = this.scene.depthMode.depthStencilTT;
+                    // Full-coverage transmission has already composed its background.
+                    // Keep the nearest covered surface when one draw submits overlapping triangles.
+                    const writesTransmissionDepth =
+                        material?.type === E_materialTypeForBindGroup.TT &&
+                        material.owner instanceof GltfPBRMaterial &&
+                        material.owner.requiresTransmissionBackdrop &&
+                        material.owner.inputValues.description.alphaMode !== 'BLEND';
+                    depthStencilState = writesTransmissionDepth
+                        ? this.scene.depthMode.depthStencil
+                        : this.scene.depthMode.depthStencilTT;
                 } else {
                     //MSAA渲染，分成两种情况
                     if (this.MSAA) {
@@ -770,6 +832,36 @@ export class DrawCommandGenerator {
             { variantKey: vertex.variantKey, reflectionSignature: vertex.reflectionSignature },
         );
         releaseTickets?.push(acquireResult.ticket);
-        return acquireResult.value as GPURenderPipeline;
+        const pipeline = acquireResult.value as GPURenderPipeline;
+
+        // S8-6：派生 depth-only pipeline（同 VS/layout/primitive/depthStencil，去掉 fragment），
+        // 供 depth prepass 复用；仅对有 depthStencil 的不透明几何管线生成，缓存键复用主 key + 后缀。
+        if (onDepthOnlyPipeline && depthStencilState) {
+            const depthKey = `${nameOfCacheFlag}|depthOnly`;
+            const acquireDepth = this.scene.resourcesGPU.derived.pipelines.acquire(
+                depthKey,
+                () => {
+                    const pipelineLayoutDescriptor: GPUPipelineLayoutDescriptor = {
+                        label: `${values.label}:depthOnly`,
+                        bindGroupLayouts: DC_bindGroupLayouts,
+                    };
+                    const pipelineLayout =
+                        this.device.createPipelineLayout(pipelineLayoutDescriptor);
+                    const descriptor: GPURenderPipelineDescriptor = {
+                        label: `${values.label}:depthOnly`,
+                        vertex: vertex.vs,
+                        layout: pipelineLayout,
+                    };
+                    if (primitiveState) descriptor.primitive = primitiveState;
+                    if (multisampleState) descriptor.multisample = multisampleState;
+                    descriptor.depthStencil = depthStencilState;
+                    return this.device.createRenderPipeline(descriptor);
+                },
+                { variantKey: vertex.variantKey, reflectionSignature: vertex.reflectionSignature },
+            );
+            releaseTickets?.push(acquireDepth.ticket);
+            onDepthOnlyPipeline(acquireDepth.value as GPURenderPipeline);
+        }
+        return pipeline;
     }
 }

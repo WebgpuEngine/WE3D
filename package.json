@@ -15,13 +15,16 @@
     "dist",
     "public/draco",
     "public/basis",
-    "public/IBL/brdfLut/dfg_lut_128.hdr"
+    "public/IBL/brdfLut/dfg_lut_128.hdr",
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "build:lib": "vite build --config vite.lib.config.ts && node scripts/build-draco-worker.mjs",
+    "build:lib": "vite build --config vite.lib.config.ts && node scripts/build-draco-worker.mjs && node scripts/build-meshopt-worker.mjs",
     "build:draco-worker": "node scripts/build-draco-worker.mjs",
+    "build:meshopt-worker": "node scripts/build-meshopt-worker.mjs",
     "preview": "vite preview",
     "examples:generate": "node scripts/generate-examples-json.mjs",
     "e2e-index": "node scripts/generate-e2e-index.mjs",
@@ -43,6 +46,7 @@
     "test:e2e:software": "playwright test -c playwright.software.config.ts",
     "test:baseline": "playwright test --update-snapshots",
     "check:exports": "node scripts/check-exports.mjs",
+    "exports:baseline": "node scripts/check-exports.mjs --update",
     "optimize:gltf": "node scripts/optimize-gltf.mjs",
     "typecheck": "tsc --noEmit",
     "ci": "npm run lint && npm run format:check && npm run check:quality && npm run typecheck && npm run test:run && npm run test:browser && npm run check:exports && npm run build:lib && npm run test:e2e",

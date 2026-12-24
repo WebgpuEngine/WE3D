@@ -79,6 +79,16 @@ export function getBindGroupLayoutZeroOfCamera(scope: Scene): GPUBindGroupLayout
                 },
             ],
         };
+        if (scope.clusterLightManager.supportsFragmentTable()) {
+            bindGroupLayoutDescriptor.entries = [
+                ...bindGroupLayoutDescriptor.entries,
+                {
+                    binding: 5,
+                    visibility: GPUShaderStage.FRAGMENT,
+                    buffer: { type: 'read-only-storage' },
+                },
+            ];
+        }
         scope._bindGroupLayoutZeroOfCamera =
             scope.device.createBindGroupLayout(bindGroupLayoutDescriptor);
     }
@@ -131,6 +141,9 @@ export function getBindGroupZeroOfCamera(scope: Scene, UUID: string): GPUBindGro
                           }),
                 },
             ];
+            const clusterBuffer = scope.clusterLightManager.getFragmentBuffer(UUID);
+            if (clusterBuffer)
+                entriesGroup.push({ binding: 5, resource: { buffer: clusterBuffer } });
             const bindGroupDescriptor: GPUBindGroupDescriptor = {
                 label: 'System BGD(0) Camera:' + UUID,
                 layout: scope.getBindGroupLayoutZeroOfCamera(),

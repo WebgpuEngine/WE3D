@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Clustered Forward 双相机灯表更新</title>
+        <link rel="stylesheet" href="./cluster_debug.css" />
+    </head>
+    <body>
+        <main>
+            <a href="./index.html">返回 Clustered Forward 示例</a>
+            <h1>双相机灯表更新</h1>
+            <p>操作后检查下一帧的探针和光照。删除首灯会使后续槽位前移。上限为 1 时重叠簇应溢出，恢复后溢出计数归零。</p>
+            <fieldset id="controls" class="controls" disabled>
+                <label>建表 <select id="backend"><option value="gpu">GPU</option><option value="cpu">CPU</option></select></label>
+                <button id="move">移动点光</button>
+                <button id="flip">翻转聚光</button>
+                <button id="remove">删除首灯</button>
+                <button id="add">添加点光</button>
+                <button id="resize">调整 B 的尺寸与 viewport</button>
+                <label><input id="limit" type="checkbox" /> 每簇局部上限 1</label>
+            </fieldset>
+            <div class="panels">
+                <figure><figcaption>相机 A</figcaption><canvas id="primary" style="width:384px;height:384px"></canvas><output id="a"></output></figure>
+                <figure><figcaption>相机 B · 含拾取</figcaption><canvas id="secondary"></canvas><output id="b"></output></figure>
+            </div>
+            <output id="status" role="status">正在初始化 WebGPU</output>
+        </main>
+        <script type="module" src="./cluster_light_updates.ts"></script>
+    </body>
+</html>

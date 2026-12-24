@@ -1,0 +1,61 @@
+{
+  "grid": {
+    "size": { "width": 96, "height": 64 },
+    "viewports": [
+      { "x": 16, "y": 8, "width": 70, "height": 50 },
+      { "x": 32, "y": 16, "width": 48, "height": 32 }
+    ],
+    "fovDegrees": 60,
+    "near": 1,
+    "far": 9,
+    "tileWidth": 16,
+    "tileHeight": 16,
+    "depthSlices": 4,
+    "expectedDepthEdges": [1, 3, 5, 7, 9],
+    "probes": [
+      { "label": "起点与近面", "sample": [16, 8, 1], "expected": [[0, 0, 0, 0], null] },
+      { "label": "接缝前", "sample": [31.5, 23.5, 2.999], "expected": [[0, 0, 0, 0], null] },
+      { "label": "XY 和 Z 接缝", "sample": [32, 24, 3], "expected": [[1, 1, 1, 26], [0, 0, 1, 6]] },
+      { "label": "裁切 tile 与远面", "sample": [85.5, 57.5, 9], "expected": [[4, 3, 3, 79], null] },
+      { "label": "右边缘", "sample": [86, 40, 3], "expected": [null, null] },
+      { "label": "下边缘", "sample": [48, 58, 3], "expected": [null, null] },
+      { "label": "近面外", "sample": [48, 32, 0.999], "expected": [null, null] },
+      { "label": "远面外", "sample": [48, 32, 9.001], "expected": [null, null] },
+      { "label": "双相机对照", "sample": [48, 32, 3], "expected": [[2, 1, 1, 27], [1, 1, 1, 10]], "expectedDepth": [0.75, 0.25] }
+    ],
+    "worldPoint": [0, 0, -2],
+    "cameraMotion": [
+      { "eye": [0, 0, 0], "expectedSample": [51, 33, 2], "expectedIndex": 7 },
+      { "eye": [0, 0, 1], "expectedSample": [51, 33, 3], "expectedIndex": 27 }
+    ]
+  },
+  "lightLists": {
+    "size": { "width": 64, "height": 64 },
+    "fovDegrees": 90,
+    "near": 1,
+    "far": 5,
+    "tileWidth": 32,
+    "tileHeight": 32,
+    "depthSlices": 2,
+    "lights": [
+      { "kind": 0 },
+      { "kind": 1, "distance": 0, "position": [0, 0, -2] },
+      { "kind": 1, "distance": 0.25, "position": [-1, 1, -2] },
+      { "kind": 2, "distance": 0.75, "position": [-0.25, 1, -2], "direction": [-1, 0, 0], "outerAngle": 0.5235987755982988 }
+    ],
+    "expectedGlobal": [0, 1],
+    "expectedInitial": [[2, 3], [], [], [], [], [], [], []],
+    "expectedGlobalsOnly": [[], [], [], [], [], [], [], []],
+    "pointPresets": [
+      { "label": "左格", "position": [-1, 1, -2], "expectedClusters": [0] },
+      { "label": "XY 相切", "position": [-0.25, 1, -2], "expectedClusters": [0, 1] },
+      { "label": "右格", "position": [1, 1, -2], "expectedClusters": [1] },
+      { "label": "Z 相切", "position": [-1, 1, -2.75], "expectedClusters": [0, 4] },
+      { "label": "视锥外", "position": [0, -1, -6], "expectedClusters": [] }
+    ],
+    "spotPresets": [
+      { "label": "朝 −X", "direction": [-1, 0, 0], "expectedClusters": [0] },
+      { "label": "朝 +X", "direction": [1, 0, 0], "expectedClusters": [0, 1] }
+    ]
+  }
+}

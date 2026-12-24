@@ -17,7 +17,8 @@ export interface IV_PerspectiveCamera extends I_BaseCameraValue {
 
 export class PerspectiveCamera extends BaseCamera {
     _destroy(): void {
-        throw new Error('Method not implemented.');
+        this._control?.destroy();
+        this.systemUniformBuffersOfGPU?.destroy();
     }
     saveJSON() {
         throw new Error('Method not implemented.');
@@ -74,7 +75,11 @@ export class PerspectiveCamera extends BaseCamera {
      * @param option 透视相机的初始化参数
      */
     updateProjectionMatrix() {
-        const aspect = this.scene.aspect;
+        const aspect =
+            this.scene.renderMode === 'clusteredForward'
+                ? (this.getClusteredForwardAspect() ?? this.aspect)
+                : this.scene.aspect;
+        this.aspect = aspect;
         this.inpuValues.aspect = aspect;
 
         this.projectionMatrix = mat4.perspective(
@@ -105,6 +110,34 @@ export class PerspectiveCamera extends BaseCamera {
             this.projectionMatrix = mat4.multiply(reversedZ, this.projectionMatrix);
         } // console.log(this.projectionMatrix)
         this.updateBoundingBox();
+    }
+
+    getClusteredForwardAspect(): number | undefined {
+        const size = this.size ?? this.scene.surface.size;
+        if (
+            !Number.isInteger(size.width) ||
+            !Number.isInteger(size.height) ||
+            size.width <= 0 ||
+            size.height <= 0
+        )
+            return undefined;
+        const viewport = this.viewport;
+        if (!viewport) return size.width / size.height;
+        const { x, y, width, height, minDepth = 0, maxDepth = 1 } = viewport;
+        if (!(
+            [x, y, width, height, minDepth, maxDepth].every(Number.isFinite) &&
+            x >= 0 &&
+            y >= 0 &&
+            width > 0 &&
+            height > 0 &&
+            x + width <= size.width &&
+            y + height <= size.height &&
+            minDepth >= 0 &&
+            maxDepth <= 1 &&
+            minDepth <= maxDepth
+        ))
+            return undefined;
+        return width / height;
     }
 
     updateBoundingBox(): void {

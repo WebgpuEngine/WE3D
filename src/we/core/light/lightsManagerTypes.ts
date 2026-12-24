@@ -7,6 +7,15 @@
 import type { Mat4 } from 'wgpu-matrix';
 import type { Scene } from '../scene/scene';
 
+/** Matches the kind field of the system light table in WGSL. */
+export enum E_lightType {
+    direction,
+    point,
+    spot,
+    area,
+    ambient,
+}
+
 export interface IV_LightSManager {
     scene: Scene;
     lightCount: number;

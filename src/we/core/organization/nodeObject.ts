@@ -20,6 +20,7 @@ import { IV_NodeSpace, NodeSpace } from './nodeSpace';
 import { PhysicBody } from '../physics/physicBody';
 import { E_BVHSpaceType } from './nodeObjectTypes';
 import type { IV_Node } from './nodeObjectTypes';
+import { getBvhOwnerBounds, removeBvhOwnerBounds } from './bvhOwnerBounds';
 
 // 再导出（保持 nodeObject.ts 对外可见，barrel 兼容）
 export { newNode } from './nodeObjectFactory';
@@ -288,6 +289,12 @@ export class NodeObject extends NodeSpace {
     get Enable(): boolean {
         return this.enable;
     }
+
+    /** S9-1-a · glTF KHR_node_hoverability：仅数据落点，不接交互链、不参与渲染过滤。 */
+    hoverable: boolean = true;
+    /** S9-1-a · glTF KHR_node_selectability：仅数据落点，不接交互链、不参与渲染过滤。 */
+    selectable: boolean = true;
+
     /**
      * 向上递归，判断是否可用性
      */
@@ -379,6 +386,8 @@ export class NodeObject extends NodeSpace {
         //     });
         //     this._particle = undefined;
         // }
+        // 注销 S8 BVH owner 映射（默认未启用时 no-op）
+        removeBvhOwnerBounds(this.scene, this);
         //注销BVH和物理引擎中的相关数据
         // if (this.BVH) {
         //     this.BVH.destroy();
@@ -387,6 +396,9 @@ export class NodeObject extends NodeSpace {
         //     this.PhysicsBody.destroy();
         // }
 
+        const origin = this._modelOrigin as
+            { releaseInstance?: (node: NodeObject) => void } | undefined;
+        origin?.releaseInstance?.(this);
         super.destroy();
     }
     // _destroy(): void {
@@ -411,11 +423,14 @@ export class NodeObject extends NodeSpace {
             console.warn('NodeObject already has an entity, remove it first');
         } else {
             this.Entity = entity;
+            // 先挂到 entityManager（填充 outSideInstance）再 init，
+            // 使 init→createDrawCommands→defer 材质登记时能读到外部实例的 nodeID（GBuffer id 的 node 位），
+            // 否则 defer 材质表会以 mesh 自身 scope.ID 登记，光照阶段按 nodeID 查不到 → 落哨兵 materialId=0。
+            this.scene.entityManager.add(entity, this);
             if (entity._state == E_lifeState.constructed) {
                 //如果entity已经constructed,但没有init,则init entity
                 await entity.init(this.scene);
             }
-            this.scene.entityManager.add(entity, this); //将entity添加到entityManager中
         }
     }
     // /** 从NodeObject上分离entity     */
@@ -699,10 +714,13 @@ export class NodeObject extends NodeSpace {
             const box = this.Entity.boundingBox;
             const min = vec3.transformMat4(box.min, this.matrixWorld);
             const max = vec3.transformMat4(box.max, this.matrixWorld);
-            this.scene.Box3s.push({
-                min: [min[0], min[1], min[2]],
-                max: [max[0], max[1], max[2]],
-            }); //更新scene的包围盒数组
+            const worldBox = {
+                min: [min[0], min[1], min[2]] as [number, number, number],
+                max: [max[0], max[1], max[2]] as [number, number, number],
+            };
+            this.scene.Box3s.push(worldBox); //更新scene的包围盒数组
+            // S8 BVH owner 映射：仅在外部启用时写入（WeakMap，默认零副作用）
+            getBvhOwnerBounds(this.scene)?.set(this, worldBox);
         }
     }
     /**

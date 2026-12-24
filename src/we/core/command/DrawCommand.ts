@@ -4,6 +4,7 @@ import { BaseEntity } from '../entity/baseEntity';
 import { E_TransparentType, E_materialTypeForBindGroup } from '../material/base';
 import { BaseMaterial } from '../material/baseMaterial';
 import { PBRMaterial } from '../material/PBR/PBRMaterial';
+import { GltfPBRMaterial } from '../material/gltfPbr/GltfPBRMaterial';
 import { Scene } from '../scene/scene';
 import { I_drawMode, I_drawModeIndexed } from './base';
 import { BaseDrawCommand, I_drawCallOption, IV_BaseDrawCommand } from './BaseDrawCommand';
@@ -61,6 +62,16 @@ export class DrawCommand extends BaseDrawCommand {
      * 2、无值：NDC等
      */
     traget: I_DrawInputValueTarget | undefined;
+
+    /** @internal Whether this camera draw needs a transmission background. */
+    get requiresTransmissionBackdrop(): boolean {
+        const material = this.material;
+        return (
+            material?.type === E_materialTypeForBindGroup.TT &&
+            material.owner instanceof GltfPBRMaterial &&
+            material.owner.requiresTransmissionBackdrop
+        );
+    }
 
     constructor(input: IV_DrawCommand) {
         super(input);
@@ -131,7 +142,10 @@ export class DrawCommand extends BaseDrawCommand {
         if (option.mergeID?.includes('__')) {
             // light ,忽略viewport
         } else if (option.mergeID !== undefined) {
-            const viewport = this.scene.cameraManager.getCameraByUUID(option.mergeID).viewport;
+            const frame = this.scene.clusterLightManager.getFrame(option.mergeID);
+            const viewport = frame
+                ? frame.viewport
+                : this.scene.cameraManager.getCameraByUUID(option.mergeID).viewport;
             if (viewport != undefined) {
                 let minDepth = 0;
                 let maxDepth = 1;
@@ -209,7 +223,8 @@ export class DrawCommand extends BaseDrawCommand {
                 } else if (
                     i == '3' &&
                     this.material &&
-                    this.material.owner instanceof PBRMaterial
+                    (this.material.owner instanceof PBRMaterial ||
+                        this.material.owner instanceof GltfPBRMaterial)
                 ) {
                     if (this.bindGroups[i] !== undefined && this.scene.IBL !== undefined) {
                         const iblBindGroup = this.scene.IBL.bindGroup();

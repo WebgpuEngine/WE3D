@@ -1,6 +1,7 @@
 import { I_BolRebulidPercent, I_BolSize, I_BolStrideSizeOfUpdate } from '../bufferBlock/base';
 import { commmandType } from '../command/base';
 import { IV_DirectionalLight } from '../light/DirectionalLight';
+import type { IV_PerfHarnessOptions } from '../profile/perfHarness';
 import { Scene } from './scene';
 /**场景单位 */
 export interface I_SceneBaseUnit {
@@ -13,6 +14,16 @@ export interface I_SceneBaseUnit {
     /**当前长度到公里的转换因子，默认：1/1000;用途：大气层*/
     scaleFactorToKm?: number;
 }
+/** S8 渲染竖向优化开关；visibility/sorting 默认开启，depthPrepass 由 S8-6 接入默认关闭。 */
+export interface I_RenderOrderOptimization {
+    /** BVH 可见性裁剪；默认 true。 */
+    visibility?: boolean;
+    /** 不透明距离排序；默认 true，S8-3 接入。 */
+    sorting?: boolean;
+    /** depth-only 预通道（S8-6）；默认 false，实施期关态验零漂移，perf 达标后另拍默认开启。 */
+    depthPrepass?: boolean;
+}
+
 /**
  * 场景配置
  */
@@ -34,7 +45,7 @@ export interface IV_Scene {
     /**backgroudColor ,默认是[0,0,0,1]*/
     backgroudColor?: [number, number, number, number];
     /**渲染模式，默认：deferRender */
-    renderMode?: 'deferRender' | 'MSAARender' | 'forwardRender';
+    renderMode?: 'deferRender' | 'MSAARender' | 'forwardRender' | 'clusteredForward';
     // surface?: optionSurface,
     /** 是否进行实时渲染*/
     realTimeRender?: boolean;
@@ -55,6 +66,10 @@ export interface IV_Scene {
     useDevicePixelRatio?: boolean;
     /** 场景单位 */
     baseUnit?: I_SceneBaseUnit;
+    /** perf-harness 配置（S0 性能诊断）；enabled=false 时不创建 PerfHarness */
+    perf?: IV_PerfHarnessOptions;
+    /** S8 渲染竖向优化开关；未配置时 visibility / sorting 均默认 true */
+    renderOrderOptimization?: I_RenderOrderOptimization;
 }
 
 /**

@@ -1,0 +1,54 @@
+{
+  "asset": { "version": "2.0" },
+  "extensionsUsed": [
+    "KHR_materials_specular",
+    "KHR_materials_ior",
+    "KHR_materials_clearcoat",
+    "KHR_materials_sheen",
+    "KHR_materials_iridescence",
+    "KHR_materials_anisotropy",
+    "KHR_materials_transmission",
+    "KHR_materials_volume"
+  ],
+  "materials": [
+    {
+      "name": "batch-b-all",
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [0.8, 0.7, 0.6, 1],
+        "metallicFactor": 0.1,
+        "roughnessFactor": 0.4
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularFactor": 0.75,
+          "specularColorFactor": [0.9, 0.8, 0.7]
+        },
+        "KHR_materials_ior": { "ior": 1.7 },
+        "KHR_materials_clearcoat": {
+          "clearcoatFactor": 0.6,
+          "clearcoatRoughnessFactor": 0.15
+        },
+        "KHR_materials_sheen": {
+          "sheenColorFactor": [0.2, 0.3, 0.4],
+          "sheenRoughnessFactor": 0.35
+        },
+        "KHR_materials_iridescence": {
+          "iridescenceFactor": 0.5,
+          "iridescenceIor": 1.4,
+          "iridescenceThicknessMinimum": 120,
+          "iridescenceThicknessMaximum": 480
+        },
+        "KHR_materials_anisotropy": {
+          "anisotropyStrength": 0.8,
+          "anisotropyRotation": 0.3
+        },
+        "KHR_materials_transmission": { "transmissionFactor": 0.65 },
+        "KHR_materials_volume": {
+          "thicknessFactor": 1.2,
+          "attenuationDistance": 2.5,
+          "attenuationColor": [0.5, 0.6, 0.7]
+        }
+      }
+    }
+  ]
+}

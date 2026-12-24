@@ -19,7 +19,7 @@ fn fs(fsInput: st_vertex_output) -> ST_GBuffer {
 
 #weStart 
   #renderMode  MsaaInfo  
-  #renderMode forward defer Msaa       
+  #renderMode forward defer Msaa clusteredForward clusteredForwardPicking
     materialColor= textureSample(u_cubeTexture, u_Sampler, cubemapVec); 
 #weEnd
 

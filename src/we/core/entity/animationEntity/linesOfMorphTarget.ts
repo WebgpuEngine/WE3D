@@ -41,6 +41,12 @@ export class LinesMorphTarget extends MorphTargetEntity {
         throw new Error('Method not implemented.');
     }
     override createForwardDC(): void {
+        if (this.scene.renderMode === 'clusteredForward') {
+            this.createClusteredForwardDrawCommands(
+                E_shaderRegisterAlianName['entity.morphTarget'],
+            );
+            return;
+        }
         const dc = this.generateOpacityDC(
             E_shaderRegisterAlianName['entity.morphTarget'],
         ) as DrawCommand;

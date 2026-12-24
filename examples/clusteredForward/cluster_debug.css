@@ -1,0 +1,57 @@
+:root {
+    font: 16px/1.55 system-ui, sans-serif;
+    color: #192434;
+    background: #f4f7fb;
+}
+
+main {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 1.5rem 1rem 3rem;
+}
+
+a { color: #174a8a; }
+h1 { margin-bottom: 0.25rem; }
+p { margin: 0.5rem 0; }
+
+.controls, .panels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin: 1rem 0;
+}
+
+.controls { align-items: center; }
+
+button, select {
+    font: inherit;
+    color: inherit;
+    background: #fff;
+    border: 1px solid #8d9db0;
+    border-radius: 0.35rem;
+    padding: 0.2rem 0.55rem;
+}
+
+figure {
+    margin: 0;
+    padding: 0.85rem;
+    border: 1px solid #c8d3e0;
+    border-radius: 0.5rem;
+    background: #fff;
+    min-width: 0;
+}
+
+figcaption { margin-bottom: 0.5rem; font-weight: 650; }
+canvas { display: block; max-width: 100%; height: auto; cursor: crosshair; border-radius: 0.25rem; }
+output { display: block; padding-top: 0.5rem; font-variant-numeric: tabular-nums; }
+
+.light-details {
+    min-width: 15rem;
+    align-self: start;
+    padding: 0.75rem;
+    background: #eaf0f7;
+    border-radius: 0.4rem;
+}
+
+.light-details dt { font-weight: 650; }
+.light-details dd { margin: 0 0 0.5rem; }

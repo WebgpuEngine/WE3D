@@ -86,4 +86,30 @@ export interface I_renderPassOptions {
     distance?: number;
     /**entity的nodeObject 。透明通道的使用。*/
     nodeObject?: NodeObject;
+    /** S8-3：是否参与不透明距离排序（实体侧从材质 alphaMode 推导，默认 false）。 */
+    sortable?: boolean;
+}
+
+/** S8-3：不透明距离队列命令；pipeline 由外层 Map 键持有，元素内不重复存。 */
+export interface I_opaqueDrawCommand {
+    command: BaseDrawCommand;
+    drawData: I_drawMode[] | I_drawModeIndexed[];
+    /** 该 command 可见实例的最近相机距离；非排序对象为 +∞。 */
+    distance: number;
+    /** 是否参与距离排序（MASK / 未知材质 / 销毁态为 false）。 */
+    sortable: boolean;
+    /** 每帧每相机单调递增值，排序破平用。 */
+    seq: number;
+}
+
+/** S8-3：单个 pass 的不透明距离队列，按相机 UUID 索引到 pipeline 聚合 Map。 */
+export interface I_renderDrawOfOpaqueLine {
+    [name: string]: Map<GPURenderPipeline, I_opaqueDrawCommand[]>;
+}
+
+/** S8-3：三个支持排序的 pass 各自的距离队列。 */
+export interface I_renderDrawOfOpaquePass {
+    forward: I_renderDrawOfOpaqueLine;
+    clusteredForward: I_renderDrawOfOpaqueLine;
+    MSAA: I_renderDrawOfOpaqueLine;
 }

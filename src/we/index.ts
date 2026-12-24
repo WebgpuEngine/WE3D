@@ -4,7 +4,7 @@
 // 注意：value 与 type 必须分开导出（interface / type 只能 `export type`，否则 lib 打包会报 not exported）。
 
 // scene
-export type { IV_Scene } from './core/scene/base';
+export type { IV_Scene, I_RenderOrderOptimization } from './core/scene/base';
 export { E_ToneMappingType } from './core/scene/base';
 export type { initSceneConfig, userDefineEventCall } from './core/scene/base';
 export { Scene } from './core/scene/scene';
@@ -17,6 +17,21 @@ export { NodeSpace } from './core/organization/nodeSpace';
 export type { IV_NodeSpace, T_worldRelationTransmit } from './core/organization/nodeSpace';
 export { NodeObject, newNode } from './core/organization/nodeObject';
 export type { NodeObjectJSON, IV_Node } from './core/organization/nodeObject';
+export {
+    enableBvhOwnerBounds,
+    getBvhOwnerBounds,
+    removeBvhOwnerBounds,
+} from './core/organization/bvhOwnerBounds';
+
+// bvh (S8)
+export { BvhTree } from './core/bvh/BvhTree';
+export { buildBvhNodes, expandBoxByMargin, unionBox, containsBox } from './core/bvh/bvhBuilder';
+export { E_FrustumTest, E_BvhMargin, E_BvhVisibleChannel } from './core/bvh/bvhTypes';
+export type { I_BvhLeaf, I_BvhNode, IV_BvhBuild } from './core/bvh/bvhTypes';
+export { computeFrustumPlanes, testBoxFrustum, queryFrustum } from './core/bvh/frustum';
+export type { I_FrustumPlanes } from './core/bvh/frustum';
+export { isVisibleInBvh } from './core/bvh/visibility';
+export { generateBvhVisibilityBundles, syncSceneBvh } from './core/bvh/sceneBvh';
 
 // animation
 export { AnimationGroup } from './core/animation/animationGroup';
@@ -68,6 +83,12 @@ export { OrthographicCamera } from './core/camera/orthographicCamera';
 export type { IV_OrthographicCamera } from './core/camera/orthographicCamera';
 export { PerspectiveCamera } from './core/camera/perspectiveCamera';
 export type { IV_PerspectiveCamera } from './core/camera/perspectiveCamera';
+
+// clustered forward CPU reference
+export { ClusterGrid } from './core/clusteredForward/clusterGrid';
+export type { IV_ClusterGrid } from './core/clusteredForward/clusterGrid';
+export { buildClusterLightLists } from './core/clusteredForward/clusterLightLists';
+export type { I_ClusterLight } from './core/clusteredForward/clusterLightLists';
 
 // command
 export type { commmandType, I_drawMode, I_drawModeIndexed, I_viewport } from './core/command/base';
@@ -178,6 +199,12 @@ export type { IV_VideoMaterial } from './core/material/standard/videoMaterial';
 export { WireFrameMaterial } from './core/material/standard/wireFrameMaterial';
 export { PBRMaterial } from './core/material/PBR/PBRMaterial';
 export type { IV_PBRMaterial, I_TextureForPBR } from './core/material/PBR/PBRMaterial';
+export { GltfPBRMaterial } from './core/material/gltfPbr/GltfPBRMaterial';
+export { MinimalClusteredPBRMaterial } from './core/material/gltfPbr/minimalClusteredPBRMaterial';
+export type {
+    IV_GltfPBRMaterial,
+    T_GltfPbrTextureSlot,
+} from './core/material/gltfPbr/GltfPBRMaterial';
 export { PhongMaterial } from './core/material/phong/phongMaterial';
 export type { IV_PhongMaterial } from './core/material/phong/phongMaterial';
 
@@ -232,6 +259,128 @@ export type {
     T_GltfExtensionDeclaration,
 } from './model/gltf/extensionDependencies';
 
+// glTF PBR v2 · 扩展校验与唯一消费点（S2-A1/A2/A3）
+export {
+    E_GltfDiagnosticSeverity,
+    E_GltfDiagnosticCode,
+    ExtensionValidator,
+    validateGltfExtensions,
+    createS2ExtensionSupportSet,
+} from './model/gltf/extensionValidator';
+export type {
+    I_GltfDiagnostic,
+    T_GltfExtensionStatus,
+    T_GltfExtensionSupportSet,
+    I_GltfExtensionObservation,
+    I_GltfExtensionValidationResult,
+    IV_ExtensionValidator,
+} from './model/gltf/extensionValidator';
+export {
+    GltfMaterialParser,
+    parseGltfMaterial,
+    createDefaultGltfMaterialDescription,
+} from './model/gltf/gltfMaterialParser';
+export { GltfParseError } from './model/gltf/gltfParseError';
+export {
+    V_GltfExtensionMatrix,
+    getExtensionMatrixEntry,
+    getExtensionDecision,
+    getExtensionDeviation,
+    getExtensionsWithDeviation,
+} from './model/gltf/extensionSupportMatrix';
+export type {
+    T_GltfExtensionDecision,
+    I_GltfExtensionMatrixEntry,
+} from './model/gltf/extensionSupportMatrix';
+export { applyGltfNodeExtensions } from './model/gltf/nodeExtensionApplier';
+export { applyGpuInstancing, quaternionToAxisAngle } from './model/gltf/gpuInstancingApplier';
+export {
+    listMaterialVariants,
+    buildVariantMapping,
+    resolveVariantMaterialIndex,
+} from './model/gltf/variantResolver';
+export type { T_VariantMapping } from './model/gltf/variantResolver';
+export { resolvePrimitiveMaterial } from './model/gltf/primitiveMaterialResolver';
+export type { I_PrimitiveMaterialResult } from './model/gltf/primitiveMaterialResolver';
+export { parseMaterialFactorPointer } from './model/gltf/animationPointerResolver';
+export type {
+    T_AnimatedMaterialFactor,
+    I_MaterialFactorPointer,
+} from './model/gltf/animationPointerResolver';
+export {
+    bindMaterialFactorWriter,
+    tryCreateMaterialPointerAnimation,
+    handlePointerChannel,
+    createPointerScope,
+    loadPointerChannelAnimation,
+} from './model/gltf/animationPointerChannelLoader';
+export type {
+    I_PointerChannelScope,
+    I_PointerChannelContext,
+} from './model/gltf/animationPointerChannelLoader';
+export { MaterialPointerAnimation } from './core/animation/materialPointerAnimation';
+export type {
+    T_MaterialFactorWriter,
+    IV_MaterialPointerAnimation,
+} from './core/animation/materialPointerAnimation';
+export type { I_GpuInstancingAccessorData } from './model/gltf/gpuInstancingApplier';
+export { predecodeMeshoptViaWorker } from './model/gltf/meshoptPredecode';
+export { loadGltfPunctualLights, rotateByQuaternion } from './model/gltf/sceneContextLoader';
+export type {
+    I_GltfPunctualLightDescriptor,
+    T_GltfPunctualLightType,
+} from './model/gltf/sceneContextLoader';
+export {
+    createS2ExtensionHandlers,
+    createS2ExtensionStatusSet,
+    countPunctualLights,
+} from './model/gltf/gltfExtensionHandlers';
+export {
+    registerTextureMipTranscoder,
+    getTextureMipTranscoder,
+    transcodeTextureMips,
+} from './model/gltf/textureTranscoders';
+export type { T_TextureMipTranscoder } from './model/gltf/textureTranscoders';
+export { transcodeKTX2ToMipLevels } from './model/gltf/ktx2ImageDecoder';
+export { V_GltfMaterialSchemaVersion } from './model/gltf/gltfMaterialTypes';
+export type {
+    T_GltfShadingModel,
+    T_GltfAlphaMode,
+    T_GltfTextureSourceStatus,
+    I_GltfSamplerState,
+    I_GltfTextureTransform,
+    I_GltfTextureRef,
+    I_GltfPbrMetallicRoughness,
+    I_GltfVertexColor,
+    I_NormalizedMaterialDescription,
+    I_GltfFeatureSet,
+    I_GltfExtensionHandlerContext,
+    I_GltfExtensionReadResult,
+    I_GltfExtensionHandler,
+    I_GltfPrimitiveContext,
+    IV_GltfMaterialParseInput,
+    I_GltfMaterialParseResult,
+} from './model/gltf/gltfMaterialTypes';
+export {
+    V_GltfFeatureBits,
+    V_GltfVariantSchema,
+    normalizeGltfFeatureIds,
+    applyGltfFeatureExclusions,
+    gltfFeatureIdsToMask,
+    formatGltfMaskHex,
+    deriveGltfLightingMode,
+    computeGltfVariantSeed,
+    computeGltfVariantSeedFromFeatures,
+    fnv1a64,
+    computeGltfVariantHash,
+    parseGltfVariantSeed,
+} from './core/material/gltfPbr/variantKey';
+export type {
+    T_GltfVariantRenderMode,
+    T_GltfLightingMode,
+    T_GltfVariantSeed,
+} from './core/material/gltfPbr/variantKey';
+
 // pickup
 export type { IV_Pickup, T_PickupFunction, I_PickupMouseKeyEvent } from './core/pickup/base';
 export { Pickup } from './core/pickup/pickup';
@@ -244,6 +393,32 @@ export { FXAA } from './core/postprocess/FXAA';
 export type { I_FXAAValues } from './core/postprocess/FXAA';
 export { Blur3x3 } from './core/postprocess/blur3x3';
 export { PP_RedToOne } from './core/postprocess/RedToOne';
+
+// profile
+export { GpuProfiler } from './core/profile/gpuProfiler';
+export type {
+    I_GpuPassTiming,
+    I_GpuProfilerReport,
+    IV_GpuProfilerOptions,
+} from './core/profile/gpuProfiler';
+export { FrameStats, frameStats } from './core/profile/frameStats';
+export { PhaseStats, phaseStats, E_FramePhase } from './core/profile/phaseStats';
+export type { I_PhaseTiming, I_PhaseStatsReport } from './core/profile/phaseStats';
+export type { I_FrameStatsSnapshot, I_FrameStatsReport } from './core/profile/frameStats';
+export { GpuBufferStats, gpuBufferStats } from './core/profile/gpuBufferStats';
+export type { I_GpuBufferStats, I_GpuBufferStatsBolType } from './core/profile/gpuBufferStats';
+export {
+    PerfHarness,
+    getActivePerfHarness,
+    E_GpuPhase,
+    gpuPhaseOfPass,
+    aggregateGpuPhaseAvg,
+} from './core/profile/perfHarness';
+export type {
+    I_PerfHarnessReport,
+    IV_PerfHarnessOptions,
+    I_GpuPhaseAvg,
+} from './core/profile/perfHarness';
 
 // texture
 export { E_TextureChannel } from './core/texture/base';
@@ -292,7 +467,46 @@ export type { pickupTargetOfIDs } from './core/pickup/base';
 export { eventOfScene } from './core/scene/base';
 export type { IJ_Scene } from './core/scene/base';
 export { E_renderPassName } from './core/scene/renderManager';
+export type {
+    I_opaqueDrawCommand,
+    I_renderDrawOfOpaqueLine,
+    I_renderDrawOfOpaquePass,
+} from './core/scene/renderManagerTypes';
+export {
+    isSortableOpaqueEntity,
+    computeVisibleNearestDistance,
+    compareOpaqueDrawCommands,
+    compareOpaquePipelineGroups,
+} from './core/scene/renderOrder';
+export type { T_OpaquePipelineGroup } from './core/scene/renderOrder';
 export { RootManager } from './core/scene/rootManager';
 export { Texture3D } from './core/texture/texture3D';
 export { GltfDataAtTransform } from './model/gltf/gltfTransformLoaders';
 export { MD5 } from './reExport/md5';
+
+// --- S5-3 · defer B+ 资源与 RPD 自检 ---
+export { E_GBufferNames } from './core/gbuffers/base';
+export type {
+    I_DeferResourceDiagnostics,
+    I_DeferMaterialParams,
+    I_DeferMaterialLookup,
+    I_LobePixelSlotBudget,
+    IV_DeferMaterialTable,
+} from './core/gbuffers/deferMaterialTable';
+export {
+    DeferMaterialTableManager,
+    computeDeferLobePixelSlots,
+    ST_materialParam_Size,
+    V_materialParamCapacity,
+    V_lobePixel0SlotCapacity,
+    V_lobePixelBudgetCombos,
+} from './core/gbuffers/deferMaterialTable';
+export {
+    getDeferResourceDiagnostics,
+    getDeferMaterialTable,
+} from './core/scene/sceneDeferDiagnostics';
+export { getDeferLobeWriteDiagnostics } from './core/scene/sceneDeferLobeDiagnostics';
+export type {
+    I_DeferLobePixelSlots,
+    I_DeferLobeWriteDiagnostics,
+} from './core/scene/sceneDeferLobeDiagnostics';

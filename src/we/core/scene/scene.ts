@@ -9,6 +9,7 @@ import { EntityManager } from '../entity/entityManager';
 import { InputManager } from '../input/inputManager';
 import { LightsManager } from '../light/lightsManager';
 import { MaterialManager } from '../material/materialManager';
+import { SceneLightingVariantTracker } from './sceneLightingVariant';
 import type { boundingBox } from '../math/Box';
 import type { boundingSphere } from '../math/sphere';
 import { pickupManager } from '../pickup/pickupManager';
@@ -31,12 +32,16 @@ import { SkinsManager } from '../animation/skinsManager';
 import { RootManager } from './rootManager';
 import { TextureManager } from '../texture/textureManager';
 import { DrawCommandGenerator } from '../command/DrawCommandGenerator';
+import { frameStats, phaseStats, E_FramePhase as E_Phase } from '../profile/frameStats';
+import { gpuBufferStats } from '../profile/gpuBufferStats';
+import { PerfHarness } from '../profile/perfHarness';
 import { MemoryBlockManager } from '../bufferBlock/MBM';
 import { Pointers } from '../bufferBlock/pointer';
 import { BlockPointerCoordinator } from '../bufferBlock/BPC';
 import { I_BolRebulidPercent, I_BolSize, I_BolStrideSizeOfUpdate } from '../bufferBlock/base';
-// import type { PBRMaterial } from "../material/PBR/PBRMaterial";
+import { generateBvhVisibilityBundles } from '../bvh/sceneBvh';
 import { ShaderRegister } from '../SHR/shaderRegister';
+import ClusterLightManager from '../clusteredForward/clusterLightManager';
 import { IBL } from '../ibl/ibl';
 import { FeatureManager } from '../organization/featureManager';
 import * as events from './sceneEvents';
@@ -148,16 +153,15 @@ export class Scene {
     webGPUFeaturesSupported: GPUFeatureName[] = [];
     /**webgpu的限制配置
      * https://gpuweb.github.io/gpuweb/#gpusupportedlimits
-     * 1、maxColorAttachmentBytesPerSample: 每个样本的颜色附件字节上限，规范默认 32。
-     *    按当前实际最大用量申请 36 B，来自 forward/defer GBuffer pass 的 4 个 color attachments：
-     *      color rgba16float(8) + id r32uint(4) + normal rgba16float(8) + pbr rgba32uint(16) = 36。
-     *    其余 pass 更小：MSAAinfo = 28，MSAA / blend / toneMapping / resolve = 8（MSAA 为每样本）。
-     *    depth 属于 depthStencil，不计入本限制。
-     *    GBuffer 格式或附件数量变更时必须同步更新此值，并回归 forward / defer / MSAA 三种模式。
+     * 1、maxColorAttachmentBytesPerSample: 每样本颜色附件字节上限，规范默认 32。
+     *    按最大用量申请 68 B：forward/defer 的 color(8)+id(4)+normal(8)+pbr(16)+lobePixel0(16)+lobePixel1(16)；
+     *    MSAAinfo=60，其余 pass=8；depth 不计入。格式/附件数变更须同步此值并回归三模式。
+     *    S5-3：新增 lobePixel0（36 → 52）；S5-5：新增 lobePixel1 r32float（52 → 56）；S5-6 D8 修复扩为 rgba32uint（56 → 68）。
+     *    adapter 上限校验见 init()。
      * 2、有初始化参数可用申请限制，todo；
      */
     webGPULimits: Record<string, number> = {
-        maxColorAttachmentBytesPerSample: 36,
+        maxColorAttachmentBytesPerSample: 68,
     };
     /**
      * depth: 配套finalTarget的深度纹理， 为了在DC中的RAW模式中可以使用深度而设置的
@@ -278,7 +282,8 @@ export class Scene {
      * 2、MSAARender：MSAA渲染，MSAA=true
      * 3、forwardRender：前向渲染，MSAA=false
      */
-    renderMode: 'deferRender' | 'MSAARender' | 'forwardRender' = 'forwardRender';
+    renderMode: NonNullable<IV_Scene['renderMode']> = 'forwardRender';
+    readonly clusterLightManager = new ClusterLightManager(this);
     /**是否使用MSAA，只有renderMode为MSAARender时，才有效。 默认：false     */
     MSAA: boolean = false;
     ////////////////////////////////////////////////////////////////////////////////
@@ -295,6 +300,8 @@ export class Scene {
     resourcesGPU!: ResourceManagerOfGPU;
     /**渲染管理器 */
     renderManager!: RenderManager;
+    /**perf-harness 主控（enabled 时才创建） */
+    perfHarness?: PerfHarness;
     /**相机管理器
      * 1、TTPF的buffer管理
      * 2、todo：20260313，迁移cameraManager的公共性质的资源
@@ -308,6 +315,7 @@ export class Scene {
     materialManager!: MaterialManager;
     /**光源管理器 */
     lightsManager!: LightsManager;
+    private lightingVariant = new SceneLightingVariantTracker();
     /**输入管理器 */
     inputManager!: InputManager;
     /**拾取管理器 */
@@ -504,6 +512,10 @@ export class Scene {
         if (!device) throw new Error("Couldn't request WebGPU device.");
         this.device = device;
 
+        if (this.inputValue.perf?.enabled) {
+            this.perfHarness = new PerfHarness(this.device, this.inputValue.perf);
+        }
+
         this.canvas = document.getElementById(this.inputValue.canvas) as HTMLCanvasElement;
         // 焦点
         this.canvas.tabIndex = 0;
@@ -538,6 +550,7 @@ export class Scene {
         this.skinsManager = new SkinsManager(this);
         this.entityManager = new EntityManager(this);
         this.lightsManager = new LightsManager(this);
+        this.lightingVariant.initialize(this);
         this.cameraManager = new CameraManager({ scene: this });
         this.inputManager = new InputManager(this);
         this.pickupManager = new pickupManager(this);
@@ -628,6 +641,10 @@ export class Scene {
      * @param height 高度
      */
     reSize(width: number, height: number) {
+        if (this.renderMode === 'clusteredForward') {
+            width = Math.max(1, width);
+            height = Math.max(1, height);
+        }
         console.log('Scene Size:', width, height);
         if (width != this.surface.size.width || height != this.surface.size.height) {
             this.surface.size.width = width;
@@ -696,6 +713,8 @@ export class Scene {
                 const dpr = this.getDPR();
                 const width = Math.ceil(entry.contentRect.width * dpr);
                 const height = Math.ceil(entry.contentRect.height * dpr);
+                if (this.renderMode === 'clusteredForward' && (width === 0 || height === 0))
+                    continue;
                 if (width != this.surface.size.width || height != this.surface.size.height) {
                     this.aspect = width / height;
                     this.flags.reSize.width = width;
@@ -716,6 +735,7 @@ export class Scene {
     }
 
     load(_config: IJ_Scene) {}
+
     ////////////////////////////////////////////////////////////////////////////////////////////
     // update event
 
@@ -766,28 +786,29 @@ export class Scene {
     }
 
     async update() {
+        if (this.renderMode === 'clusteredForward')
+            await this.clusterLightManager.applyPendingChanges();
         this.onUpdate();
-
         //texture manager
         this.textureManager.update(this.clock);
         //material manager
         this.materialManager.update(this.clock);
-
         //render target manager
         //physices engine manager
-
         //animation manager update, 动画更新需要在entity更新之前(插值会改变TRS值)
         this.animationManager.update(this.clock); //动画更新
         this.animationGroupManager.update(this.clock); //动画组更新,需要在动画更新之前
-
         //root update :entiy ,light,camera 共性基础（位置、旋转、缩放、矩阵）
+        if (this.renderMode === 'clusteredForward')
+            this.cameraManager.prepareClusteredForwardCameras();
         this.root.update(this.clock);
-
         /**skins manager update,更新全局的逆绑定矩阵
         在root ECS之后更新。（在这里更新就是每帧同步的更新）
         */
         this.skinsManager.update(this.clock);
 
+        this.updateBVH();
+        this.lightingVariant.sync(this);
         //entity 与 instance的更新（uniform，storage）
         this.entityManager.update(this.clock);
 
@@ -800,6 +821,7 @@ export class Scene {
         this.lightsManager.update(this.clock);
         //push DC of MSAA,ToneMapping,Defer to render manager
         this.cameraManager.update(this.clock);
+        if (this.renderMode === 'clusteredForward') this.clusterLightManager.update();
 
         //其他管理器更新（大气层）,在后处理之前
         this.otherManager.update(this.clock);
@@ -811,8 +833,6 @@ export class Scene {
         //更新包围盒数据，下一帧使用
         this.generateBox();
         this.generateSphere();
-        //更新BVH
-        this.updateBVH();
         this.resourcesGPU.tick(this.clock);
     }
     /**每帧循环 onBeforeRender */
@@ -826,7 +846,9 @@ export class Scene {
     /**
      * 生成相机（包括camera 和 light的shadowmap）和BVH的bundle
      */
-    async generateBundleOfCameraAndBVH() {}
+    async generateBundleOfCameraAndBVH() {
+        generateBvhVisibilityBundles(this);
+    }
 
     //每帧清除数据
     async cleanUp() {
@@ -840,20 +862,24 @@ export class Scene {
             if (this.flags.realTimeRender) {
                 //是否开启实时更新
                 //时间更新
-                const timerNow = Date.now();
-                const _timerLast = timerNow;
-                this.clock.update();
-                await this.onBeforeUpdate();
-                await this.pickup(); //pickup 在当前帧的update开始之前
-                await this.update();
-                await this.onAfterUpdate();
-                await this.onBeforeRender();
-                this.render();
-                await this.onAfterRender();
+                const timerNow = performance.now();
+                frameStats.beginFrame(this.clock.frame);
+                gpuBufferStats.beginFrame(this.perfHarness ? this.resourcesGPU.stats() : undefined);
+                this.perfHarness?.beginFrame();
+                phaseStats.wrap(E_Phase.clock, () => this.clock.update());
+                await phaseStats.wrapA(E_Phase.beforeUpdate, () => this.onBeforeUpdate());
+                await phaseStats.wrapA(E_Phase.pickup, () => this.pickup()); //pickup 在当前帧的update开始之前
+                await phaseStats.wrapA(E_Phase.update, () => this.update());
+                await phaseStats.wrapA(E_Phase.afterUpdate, () => this.onAfterUpdate());
+                await phaseStats.wrapA(E_Phase.beforeRender, () => this.onBeforeRender());
+                phaseStats.wrap(E_Phase.render, () => this.render());
+                await phaseStats.wrapA(E_Phase.afterRender, () => this.onAfterRender());
                 // await this.renderToneMappingAndMSAA();//test
-                await this.showGBuffersVisualize();
-                await this.renderToSurface();
-                await this.cleanUp();
+                await phaseStats.wrapA(E_Phase.gbufferVis, () => this.showGBuffersVisualize());
+                await phaseStats.wrapA(E_Phase.toSurface, () => this.renderToSurface());
+                await phaseStats.wrapA(E_Phase.cleanup, () => this.cleanUp());
+                frameStats.endFrame(performance.now() - timerNow);
+                await this.perfHarness?.collect();
                 requestAnimationFrame(perFrameRun);
             }
         };
@@ -867,6 +893,7 @@ export class Scene {
         this.onRender();
         // this.lightManger.render()
         this.renderManager.render(); //包括不透明和透明，depth
+        this.clusterLightManager.markSubmitted();
     }
     /**每帧循环 onAfterRender
      * 1、用户自定义事件
@@ -899,14 +926,19 @@ export class Scene {
         return surface.getBoundingSphere(this);
     }
     async addChild(child: NodeObject | BaseEntity | IV_Node, modelAttachValue?: IV_NodeSpace) {
-        return surface.addChild(this, child, modelAttachValue);
+        const add = () => surface.addChild(this, child, modelAttachValue);
+        return child instanceof NodeObject
+            ? this.clusterLightManager.deferAddition(child, add)
+            : add();
     }
     add = this.addChild;
     remove(child: NodeObject) {
-        return surface.remove(this, child);
+        return this.clusterLightManager.deferChange(child, () => surface.remove(this, child));
     }
     removeFromScene(child: NodeObject) {
-        return surface.removeFromScene(this, child);
+        return this.clusterLightManager.deferChange(child, () =>
+            surface.removeFromScene(this, child),
+        );
     }
 
     //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

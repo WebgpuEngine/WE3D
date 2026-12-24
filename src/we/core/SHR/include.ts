@@ -1,3 +1,4 @@
+import WGSL_buildLightTable from '../shaders/clusteredForward/buildLightTable.wgsl?raw';
 import include_toneMappingWGSL from '../shaders/colorSpace/toneMapping.wgsl?raw';
 import DeferRenderFS_WGSL from '../shaders/defer/deferRender.fs.wgsl?raw';
 import toneMappingWGSL from '../shaders/toneMapping/toneMapping.wgsl?raw';
@@ -16,6 +17,8 @@ import meshMain_wgsl from '../shaders/entity/mesh/main.vs.wgsl?raw';
 // import lineMain_wgsl from "../shaders/entity/mesh/main.vs.wgsl?raw";
 // import pointsMain_wgsl from "../shaders/entity/point/main.vs.wgsl?raw"
 import shadowmapMain_wgsl from '../shaders/entity/shadowmap/main.vs.wgsl?raw';
+import shadowmapMaskFS_wgsl from '../shaders/entity/shadowmap/mask.fs.wgsl?raw';
+import st_gltfPbr_common_wgsl from '../shaders/material/gltfPBR/st_gltfPbr_common.wgsl?raw';
 import sprite_wgsl from '../shaders/entity/sprite/main.vs.wgsl?raw';
 // import wireFrame_wgsl from "../shaders/entity/mesh/wireframe.vs.wgsl?raw"
 import oneCubeColor_wgsl from '../shaders/entity/oneColorCube/oneColorCube.vs.wgsl?raw';
@@ -33,6 +36,10 @@ import tag_st_GBuffer_wgsl from '../shaders/gbuffers/st_gbuffer.fs.wgsl?raw';
 import tag_st_MSAA_GBuffer_wgsl from '../shaders/gbuffers/st_MSAA_gbuffer.fs.wgsl?raw';
 import tag_st_MSAAinfo_GBuffer_wgsl from '../shaders/gbuffers/st_MSAAinfo_gbuffer.fs.wgsl?raw';
 import tag_st_blend_GBuffer_wgsl from '../shaders/gbuffers/st_blend_gbuffer.fs.wgsl?raw';
+import WGSL_ClusteredForwardGBuffer from '../shaders/gbuffers/st_clustered_forward_gbuffer.fs.wgsl?raw';
+import WGSL_ClusteredForwardPickingGBuffer from '../shaders/gbuffers/st_clustered_forward_picking_gbuffer.fs.wgsl?raw';
+import WGSL_ClusteredForwardOutput from '../shaders/gbuffers/replace_clustered_forward_gbuffer_output.fs.wgsl?raw';
+import WGSL_ClusteredForwardPickingOutput from '../shaders/gbuffers/replace_clustered_forward_picking_gbuffer_output.fs.wgsl?raw';
 
 // import include_st_transgparent_GBuffer_wgsl from "../shaders/gbuffers/st_transgparentbuffer.fs.wgsl?raw";
 import tag_gbuffer_output_wgsl from '../shaders/gbuffers/replace_gbuffer_output.fs.wgsl?raw';
@@ -70,6 +77,25 @@ import phongMaterialWGSL from '../shaders/material/phong/phongcolor.fs.wgsl?raw'
 
 import include_PBR_function_WGSL from '../shaders/material/PBR/PBRfunction.wgsl?raw';
 import PBRMaterialWGSL from '../shaders/material/PBR/PBR.fs.wgsl?raw';
+
+// S2-B1/B2：共享 BRDF 纯函数 include + 新 glTF PBR 主 FS。
+import include_brdf_f_WGSL from '../shaders/function/brdf/brdf_f.wgsl?raw';
+import include_brdf_d_WGSL from '../shaders/function/brdf/brdf_d.wgsl?raw';
+import include_brdf_g_WGSL from '../shaders/function/brdf/brdf_g.wgsl?raw';
+import include_brdf_metal_dielectric_WGSL from '../shaders/function/brdf/brdf_metal_dielectric.wgsl?raw';
+import include_brdf_ibl_WGSL from '../shaders/function/brdf/brdf_ibl.wgsl?raw';
+// S2-D1/D2/D3：批 B 扩展 lobe 纯函数（7 项，ior 折入 specular）。
+import include_lobe_specular_WGSL from '../shaders/function/brdf/lobe_specular.wgsl?raw';
+import include_lobe_clearcoat_WGSL from '../shaders/function/brdf/lobe_clearcoat.wgsl?raw';
+import include_lobe_sheen_WGSL from '../shaders/function/brdf/lobe_sheen.wgsl?raw';
+import include_lobe_iridescence_WGSL from '../shaders/function/brdf/lobe_iridescence.wgsl?raw';
+import include_lobe_anisotropy_WGSL from '../shaders/function/brdf/lobe_anisotropy.wgsl?raw';
+import include_lobe_transmission_WGSL from '../shaders/function/brdf/lobe_transmission.wgsl?raw';
+import include_lobe_volume_WGSL from '../shaders/function/brdf/lobe_volume.wgsl?raw';
+// S5-5：forward / defer 共用的 gltfPbr 光照数学体（纯函数 include）。
+import include_gltfPbrLight_WGSL from '../shaders/function/brdf/gltfPbrLight.wgsl?raw';
+import gltfPBRMaterialWGSL from '../shaders/material/gltfPBR/gltfPBR.fs.wgsl?raw';
+import minimalClusteredPBRMaterialWGSL from '../shaders/material/gltfPBR/minimalClusteredPBR.fs.wgsl?raw';
 //////////////////////////////////////////////////////////////////////////////////
 //pp
 import PP_Blur3x3_FS_WGSL from '../shaders/PostProcess/blur/blur3x3.fs.wgsl?raw';
@@ -88,10 +114,34 @@ import structOfCamera_wgsl from '../shaders/system/structOfCamera.wgsl?raw';
 import include_bindgroup3_wgsl from '../shaders/graphic/bindgroup3/bindgroup.wgsl?raw';
 // import  include_struct_ibl_wgsl from "../shaders/graphic/ibl/struct_ibl.wgsl?raw"
 import include_ibl_fn_wgsl from '../shaders/graphic/ibl/ibl_fn.wgsl?raw';
+// S5-3：defer B+ per-material 参数表（st_materialParams + group2 声明）
+import include_deferMaterialParams_wgsl from '../shaders/defer/deferMaterialParams.wgsl?raw';
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /**渲染模式 */
-export type T_SHR_RenderMode = 'forward' | 'defer' | 'Msaa' | 'MsaaInfo' | 'blend';
+export type T_SHR_RenderMode =
+    | 'forward'
+    | 'defer'
+    | 'Msaa'
+    | 'MsaaInfo'
+    | 'blend'
+    | 'transmission'
+    | 'clusteredForward'
+    | 'clusteredForwardPicking';
+
+/**
+ * legacy PBRfunction 的注册值 = 共享 BRDF 纯函数 + 原有 legacy 特有函数。
+ * `#includeFile` 是单遍不递归展开，故在此层拼接；PBR.fs.wgsl 的 include 行零改动。
+ * 拼接顺序：F/D/G/metal-dielectric/IBL → legacy 光照循环；数值运算顺序与搬移前一致。
+ */
+const V_PBRFunctionWithBrdf = [
+    include_brdf_f_WGSL,
+    include_brdf_d_WGSL,
+    include_brdf_g_WGSL,
+    include_brdf_metal_dielectric_WGSL,
+    include_brdf_ibl_WGSL,
+    include_PBR_function_WGSL,
+].join('\n');
 
 /**include代码 ：基础代码
  * 1、为vs、fs的wgsl代码服务，提供include资源
@@ -116,8 +166,24 @@ export const WGSL_Include: Record<string, string> = {
 
     // "material/bindgroup_material_base.wgsl": include_bindgroup_material_base_wgsl,
 
-    'material/PBR/PBRfunction.wgsl': include_PBR_function_WGSL,
+    'material/PBR/PBRfunction.wgsl': V_PBRFunctionWithBrdf,
     'material/phong/phongfunction.wgsl': include_Phong_function_WGSL,
+
+    'function/brdf/brdf_f.wgsl': include_brdf_f_WGSL,
+    'function/brdf/brdf_d.wgsl': include_brdf_d_WGSL,
+    'function/brdf/brdf_g.wgsl': include_brdf_g_WGSL,
+    'function/brdf/brdf_metal_dielectric.wgsl': include_brdf_metal_dielectric_WGSL,
+    'function/brdf/brdf_ibl.wgsl': include_brdf_ibl_WGSL,
+
+    'function/brdf/lobe_specular.wgsl': include_lobe_specular_WGSL,
+    'function/brdf/lobe_clearcoat.wgsl': include_lobe_clearcoat_WGSL,
+    'function/brdf/lobe_sheen.wgsl': include_lobe_sheen_WGSL,
+    'function/brdf/lobe_iridescence.wgsl': include_lobe_iridescence_WGSL,
+    'function/brdf/lobe_anisotropy.wgsl': include_lobe_anisotropy_WGSL,
+    'function/brdf/lobe_transmission.wgsl': include_lobe_transmission_WGSL,
+    'function/brdf/lobe_volume.wgsl': include_lobe_volume_WGSL,
+    // S5-5：共享函数体只放函数/结构体；宿主 shader 负责提供 hook 与依赖 include。
+    'function/brdf/gltfPbrLight.wgsl': include_gltfPbrLight_WGSL,
 
     'math/baseconst.wgsl': include_mathConst_wgsl,
     'math/TBN.wgsl': include_mathTBN_wgsl,
@@ -135,6 +201,8 @@ export const WGSL_Include: Record<string, string> = {
     'graphic/bindgroup3/bindgroup.wgsl': include_bindgroup3_wgsl,
     // "graphic/ibl/struct_ibl.wgsl": include_struct_ibl_wgsl,
     'graphic/ibl/ibl_fn.wgsl': include_ibl_fn_wgsl,
+    'defer/deferMaterialParams.wgsl': include_deferMaterialParams_wgsl,
+    'material/gltfPBR/st_gltfPbr_common.wgsl': st_gltfPbr_common_wgsl,
 };
 
 /**指定GBuffer struct
@@ -143,22 +211,28 @@ export const WGSL_Include: Record<string, string> = {
  *
  */
 export const WGSL_V_Gbuffers_struct: Record<T_SHR_RenderMode, string> = {
+    clusteredForward: WGSL_ClusteredForwardGBuffer,
+    clusteredForwardPicking: WGSL_ClusteredForwardPickingGBuffer,
     forward: tag_st_GBuffer_wgsl,
     defer: tag_st_GBuffer_wgsl,
     Msaa: tag_st_MSAA_GBuffer_wgsl,
     MsaaInfo: tag_st_MSAAinfo_GBuffer_wgsl,
     blend: tag_st_blend_GBuffer_wgsl,
+    transmission: tag_st_GBuffer_wgsl,
 };
 /**指定GBuffer output
  * 1、为fs的wgsl代码服务，提供选择性include GBufer output 结构体的定义
  * 2、在WGSL文件中的形式如：#tag gbuffers_output
  */
 export const WGSL_V_Gbuffers_output: Record<T_SHR_RenderMode, string> = {
+    clusteredForward: WGSL_ClusteredForwardOutput,
+    clusteredForwardPicking: `${WGSL_ClusteredForwardOutput}\n${WGSL_ClusteredForwardPickingOutput}`,
     forward: tag_gbuffer_output_wgsl,
     defer: tag_gbuffer_output_wgsl,
     Msaa: tag_MSAA_gbuffer_output_wgsl,
     MsaaInfo: tag_MSAAinfo_gbuffer_output_wgsl,
     blend: tag_blend_gbuffer_output_wgsl,
+    transmission: tag_gbuffer_output_wgsl,
 };
 /**replace代码 */
 export const WGSL_Replace: Record<string, string> = {
@@ -168,8 +242,10 @@ export const WGSL_Replace: Record<string, string> = {
  * 1、为WGSL_AliasShaderCode中的code部分的string赋值
  */
 export const WGSL_ShaderCode: Record<string, string> = {
+    'clusteredForward/buildLightTable.wgsl': WGSL_buildLightTable,
     'entity/mesh/main.vs.wgsl': meshMain_wgsl,
     'entity/shadowmap/main.vs.wgsl': shadowmapMain_wgsl,
+    'entity/shadowmap/mask.fs.wgsl': shadowmapMaskFS_wgsl,
     // "entity/line/main.vs.wgsl": lineMain_wgsl,
     'entity/morphTarget/morphTarget.vs.wgsl': meshMorphTargetMain_wgsl,
     'entity/mesh/oneColorCube.vs.wgsl': oneCubeColor_wgsl,
@@ -189,6 +265,8 @@ export const WGSL_ShaderCode: Record<string, string> = {
     'material/texture/cubeLocalTexture.fs.wgsl': cubePositionTextureFSWGSL,
     'material/phong/phongcolor.fs.wgsl': phongMaterialWGSL,
     'material/PBR/PBR.fs.wgsl': PBRMaterialWGSL,
+    'material/gltfPBR/gltfPBR.fs.wgsl': gltfPBRMaterialWGSL,
+    'material/gltfPBR/minimalClusteredPBR.fs.wgsl': minimalClusteredPBRMaterialWGSL,
 
     'material/volume/volumeTexture.fs.wgsl': volumeTextureFSWGSL,
     'material/volume/testRayMarchVolume.fs.wgsl': testRayMarchVolumeFSWGSL,
@@ -203,9 +281,9 @@ export const WGSL_ShaderCode: Record<string, string> = {
 /**alias shader代码 */
 export interface I_aliasShaderCode {
     /**shader类型 ,用途注释*/
-    type: 'vs' | 'fs' | 'quadVs' | 'quadFs' | 'vs+fs';
+    type: 'vs' | 'fs' | 'quadVs' | 'quadFs' | 'vs+fs' | 'compute';
     code: string;
-    renderMode?: Record<T_SHR_RenderMode, boolean>;
+    renderMode?: Partial<Record<T_SHR_RenderMode, boolean>>;
     // renderMode?: Record<string, boolean>
 }
 /**alias shader名称
@@ -213,6 +291,10 @@ export interface I_aliasShaderCode {
  * 2、material中的渲染模式部分 ，如：material.color.xxx 是在SHR中注册的别名
  */
 export const WGSL_AliasShaderCode: Record<string, I_aliasShaderCode> = {
+    'clusteredForward.buildLightTable': {
+        type: 'compute',
+        code: WGSL_ShaderCode['clusteredForward/buildLightTable.wgsl'],
+    },
     toneMapping: {
         type: 'vs+fs',
         code: WGSL_ShaderCode['toneMapping/toneMapping.fs.wgsl'],
@@ -246,6 +328,10 @@ export const WGSL_AliasShaderCode: Record<string, I_aliasShaderCode> = {
     'entity.shadowmap': {
         type: 'vs',
         code: WGSL_ShaderCode['entity/shadowmap/main.vs.wgsl'],
+    },
+    'entity.shadowmap.mask': {
+        type: 'fs',
+        code: WGSL_ShaderCode['entity/shadowmap/mask.fs.wgsl'],
     },
     'entity.sprite': {
         type: 'vs',
@@ -350,6 +436,8 @@ export const WGSL_AliasShaderCode: Record<string, I_aliasShaderCode> = {
         type: 'fs',
         code: WGSL_ShaderCode['material/texture/cubeSkyTexture.fs.wgsl'],
         renderMode: {
+            clusteredForward: true,
+            clusteredForwardPicking: true,
             forward: true,
             defer: false,
             Msaa: true,
@@ -377,6 +465,28 @@ export const WGSL_AliasShaderCode: Record<string, I_aliasShaderCode> = {
             Msaa: true,
             MsaaInfo: true,
             blend: true,
+        },
+    },
+    'material.gltfPbr': {
+        type: 'fs',
+        code: WGSL_ShaderCode['material/gltfPBR/gltfPBR.fs.wgsl'],
+        renderMode: {
+            clusteredForward: true,
+            clusteredForwardPicking: true,
+            forward: true,
+            defer: true,
+            Msaa: true,
+            MsaaInfo: true,
+            blend: true,
+            transmission: true,
+        },
+    },
+    'material.minimalClusteredPbr': {
+        type: 'fs',
+        code: WGSL_ShaderCode['material/gltfPBR/minimalClusteredPBR.fs.wgsl'],
+        renderMode: {
+            clusteredForward: true,
+            clusteredForwardPicking: true,
         },
     },
     'material.volumeTexture': {
@@ -425,6 +535,7 @@ export const WGSL_AliasShaderCode: Record<string, I_aliasShaderCode> = {
  *   所以，在ShaderRegister中，增加getShaderName()，以简化，并保障最终一致性，错误时会报错
  */
 export enum E_shaderRegisterAlianName {
+    'clusteredForward.buildLightTable' = 'clusteredForward.buildLightTable',
     toneMapping = 'toneMapping',
     defer = 'defer',
     'entity.mesh' = 'entity.mesh',
@@ -432,6 +543,7 @@ export enum E_shaderRegisterAlianName {
     'entity.points' = 'entity.points',
     'entity.wireframe' = 'entity.wireframe',
     'entity.shadowmap' = 'entity.shadowmap',
+    'entity.shadowmap.mask' = 'entity.shadowmap.mask',
     'entity.sprite' = 'entity.sprite',
     'entity.oneColorCube' = 'entity.oneColorCube',
     'entity.morphTarget' = 'entity.morphTarget',
@@ -470,6 +582,8 @@ export enum E_shaderRegisterAlianName {
     'material.cube.MsaaInfo' = 'material.cube.MsaaInfo',
 
     'material.cubeSky.forward' = 'material.cubeSky.forward',
+    'material.cubeSky.clusteredForward' = 'material.cubeSky.clusteredForward',
+    'material.cubeSky.clusteredForwardPicking' = 'material.cubeSky.clusteredForwardPicking',
     'material.cubeSky.Msaa' = 'material.cubeSky.Msaa',
     'material.cubeSky.MsaaInfo' = 'material.cubeSky.MsaaInfo',
 
@@ -483,6 +597,18 @@ export enum E_shaderRegisterAlianName {
     'material.pbr.Msaa' = 'material.pbr.Msaa',
     'material.pbr.MsaaInfo' = 'material.pbr.MsaaInfo',
     'material.pbr.blend' = 'material.pbr.blend',
+
+    'material.gltfPbr.forward' = 'material.gltfPbr.forward',
+    'material.gltfPbr.clusteredForward' = 'material.gltfPbr.clusteredForward',
+    'material.gltfPbr.clusteredForwardPicking' = 'material.gltfPbr.clusteredForwardPicking',
+    'material.gltfPbr.defer' = 'material.gltfPbr.defer',
+    'material.gltfPbr.Msaa' = 'material.gltfPbr.Msaa',
+    'material.gltfPbr.MsaaInfo' = 'material.gltfPbr.MsaaInfo',
+    'material.gltfPbr.blend' = 'material.gltfPbr.blend',
+    'material.gltfPbr.transmission' = 'material.gltfPbr.transmission',
+
+    'material.minimalClusteredPbr.clusteredForward' = 'material.minimalClusteredPbr.clusteredForward',
+    'material.minimalClusteredPbr.clusteredForwardPicking' = 'material.minimalClusteredPbr.clusteredForwardPicking',
 
     'material.volumeTexture.forward' = 'material.volumeTexture.forward',
     'material.volumeTexture.Msaa' = 'material.volumeTexture.Msaa',
@@ -503,6 +629,12 @@ export const WGSL_reflection_attributes: Record<string, string[]> = {
         ' let position = attributes.position; \n ',
     ],
     normal: [' let normal= vec3f(0.0,0.0,0.0); \n ', ' let normal = attributes.normal; \n '],
+    // S2-C5 · KHR_materials_anisotropy：顶点 TANGENT（glTF VEC4 → float32x4）。
+    // 缺席时给零向量，FS 用 xyz 长度判定回退到几何 TBN，既有资产零漂移。
+    tangent: [
+        ' let tangent = vec4f(0.0,0.0,0.0,0.0); \n ',
+        ' let tangent = attributes.tangent; \n ',
+    ],
     // glTF COLOR_0 允许 VEC3 / VEC4；用 .xyz swizzle 统一成 st_vertex_output.color 的 vec3f
     color: [' let color= vec3f(1.0,1.0,1.0); \n ', ' let color = attributes.color.xyz; \n '],
     uv: [' var uv= vec4f(0.0,0.0,0.0,0.0); \n ', ' var uv =vec4f(attributes.uv,0.0,0.0); \n '],

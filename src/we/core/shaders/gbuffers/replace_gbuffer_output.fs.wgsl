@@ -12,10 +12,19 @@
     // output.albedo = vec4f(albedo,emissiveRGB.r);
     // output.emissiveIntensity = vec4f(emissiveIntensity,emissiveRGB.g);
 
-    let r_m_ao_materialkind=encode_vec3f_and_u8_to_u32(vec3f(roughness, metallic, ao), materialKind);
-    let albedo_acceptlight=encode_vec3f_and_u8_to_u32(albedo, acceptlight);
-    let emissive_acceptshadow=encode_vec3f_and_u8_to_u32(emissiveRGB, acceptShadow);
-    let emissiveintensity_shadowkind=encode_vec3f_and_u8_to_u32(emissiveIntensity, shadowKind);
-    output.pbr = vec4u(r_m_ao_materialkind,albedo_acceptlight,emissive_acceptshadow,emissiveintensity_shadowkind);
+    // S5-5：基础 BRDF 输入改 16-bit unorm；材质开关/阴影/自发光强度移到材质表 extraFlags。
+    let pbrRoughMetal = packPbrRoughMetal(RMAO.x, RMAO.y);
+    let pbrAlbedoRG = packPbrAlbedoRG(albedo);
+    let pbrAlbedoBAo = packPbrAlbedoBAo(albedo, ao);
+    let pbrEmissiveKind = encode_vec3f_and_u8_to_u32(emissiveRGB, (lobeFlags << 2u) | materialKind);
+    output.pbr = vec4u(pbrRoughMetal, pbrAlbedoRG, pbrAlbedoBAo, pbrEmissiveKind);
+    // S5-4: 逐像素 lobe 派生量（采样后结果），固定槽语义见 encodeAndDecode.wgsl:packLobePixel0。
+    output.lobePixel0 = packLobePixel0(
+        deferSpecularA, deferSpecularColorTex,
+        deferCcFactor, deferCcRoughness, deferCcNormal,
+        deferSheenColor, deferSheenRoughness, deferAnisoDir,
+    );
+    // S5-5/D8：rgba32uint = r(NdotV f32) + g(strength u16 低/iridescenceFactor u16 高) + b/a(ta/ba oct u16×2)。
+    output.lobePixel1 = packAnisoLobe1(deferNdotV, deferAnisoStrength, deferAnisoTa, deferAnisoTb, deferIridescenceFactor);
 
 //end :part_replace.st_gbuffer.output.fs.wgsl

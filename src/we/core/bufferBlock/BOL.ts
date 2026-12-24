@@ -3,6 +3,7 @@ import { WeGenerateUUID } from '../math/baseFunction';
 import { I_UUID } from '../organization/root';
 import { Clock } from '../scene/clock';
 import { Scene } from '../scene/scene';
+import { gpuBufferStats } from '../profile/gpuBufferStats';
 import { E_BOLState, V_BolStrideSizeOfUpdate, E_BOLBufferType } from './base';
 import { BlockPointerCoordinator } from './BPC';
 import { Pointers } from './pointer';
@@ -65,6 +66,8 @@ export interface IV_BOL {
      * 2、staticVS 没有重建触发阈值。
      */
     rebuildPecent?: number;
+    /** 可选资源归属；glTF static BOL 指向拥有者模型，供 pointer / 释放链透传。 */
+    owner?: unknown;
 }
 /**
  * BOL偏移量和长度映射类
@@ -241,6 +244,10 @@ export class BlockOffsetLength implements I_UUID {
     }
 
     destroy(): boolean {
+        if (this.size.used > 0) {
+            gpuBufferStats.decBolUsed(this.type, this.size.used);
+        }
+        gpuBufferStats.decBol(this.type, this.inputValues.size);
         this.gpuBuffer.destroy();
         this.cpuBuffer = null!;
         this._isDestroy = true;
@@ -265,6 +272,7 @@ export class BlockOffsetLength implements I_UUID {
             this.inputValues.size,
             label,
         );
+        gpuBufferStats.incBol(this.type, this.inputValues.size);
         if (this.inputValues.data) {
             this.device.queue.writeBuffer(this.gpuBuffer, 0, this.inputValues.data.buffer);
         }
@@ -293,6 +301,10 @@ export class BlockOffsetLength implements I_UUID {
         //1、设置flagWriteAll为true，以及size重置
         this.flagWriteAll = true;
         let offset = 0; //当前偏移量
+        // 重置本块占用前先扣减统计，随后循环内的 updateSizeOfUsed('add') 会逐指针重新累加。
+        if (this.size.used > 0) {
+            gpuBufferStats.decBolUsed(this.type, this.size.used);
+        }
         this.size.used = 0;
         this.size.free = this.size.total;
         this.size.released = 0;
@@ -336,6 +348,7 @@ export class BlockOffsetLength implements I_UUID {
             this.lastOffset = offset;
         }
         this.state = E_BOLState.open;
+        gpuBufferStats.incRebuild(this.size.total);
         // this.rebuildTime = this.clock.now;
     }
     /** 生成更新偏移量和长度的映射表
@@ -425,12 +438,23 @@ export class BlockOffsetLength implements I_UUID {
 
             if (this.flagWriteAll === true) {
                 this.device.queue.writeBuffer(this.gpuBuffer, 0, this.cpuBuffer);
+                gpuBufferStats.addGpuUpload(this.cpuBuffer.byteLength);
                 this.flagWriteAll = false;
                 // console.log(this.type);
             } else {
                 this.generateUpdateOffsetAndLenght(clock);
                 for (const i of this.updateOffsetAndLenght) {
-                    this.device.queue.writeBuffer(this.gpuBuffer, i[0], this.cpuBuffer, i[0], i[1]);
+                    // i = [start, end]：writeBuffer 第 5 参数 size 与上传统计均应为区间长度(end-start)，
+                    // 而非区间终点 end（传 end 会导致多写数据 / 越界，见 S7-P 缺陷 B5/B6）。
+                    const byteLength = i[1] - i[0];
+                    this.device.queue.writeBuffer(
+                        this.gpuBuffer,
+                        i[0],
+                        this.cpuBuffer,
+                        i[0],
+                        byteLength,
+                    );
+                    gpuBufferStats.addGpuUpload(byteLength);
                     // console.log(this.type,i[0],i[1]);
                 }
             }
@@ -517,14 +541,15 @@ export class BlockOffsetLength implements I_UUID {
                 this.size.released = 0;
                 this.size.lastFree = this.size.total;
             }
+            gpuBufferStats.decBolUsed(this.type, byteSize);
         } else {
-            this.size.used += byteSize;
-            this.size.free -= byteSize;
             if (offset == undefined) {
                 throw new Error('offset or byteLength is undefined');
-                return;
             }
+            this.size.used += byteSize;
+            this.size.free -= byteSize;
             this.size.lastFree = this.size.total - (offset + byteSize);
+            gpuBufferStats.incBolUsed(this.type, byteSize);
         }
     }
     checkRebuild(): boolean {

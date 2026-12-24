@@ -207,6 +207,18 @@ describe('DrawCommandGenerator.initPipeLine 缓存 key — P0-1 维度补全', (
         expect(pipelines.size).toBe(2);
     });
 
+    it('Clustered Forward 按有序附件布局缓存，同一布局复用 pipeline', () => {
+        const { pipelines, generator } = makeGenerator();
+        const vertex = { vs: { module: {}, entryPoint: 'vs' }, name: 'vs-md5' };
+        for (const enablePicking of [false, true, false, true]) {
+            const targets = [{ format: 'rgba16float' }];
+            if (enablePicking) targets.push({ format: 'r32uint' });
+            const fragment = { fs: { module: {}, entryPoint: 'fs', targets }, name: 'fs-md5' };
+            generator.initPipeLine(makeValue(), vertex, fragment, []);
+        }
+        expect(pipelines.size).toBe(2);
+    });
+
     it('仅 vertex.buffers 不同 → 不复用，应创建两个 pipeline', () => {
         const { pipelines, generator } = makeGenerator();
         const vertexA = {

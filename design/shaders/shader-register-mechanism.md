@@ -33,7 +33,7 @@ WE3D 的着色器不是直接提交 WGSL 字符串，而是经过「注册 + 预
 
 ## 3. `#` 指令总览
 
-`#` 必须顶格（处理时先 `trimStart()` 判断前缀）。
+`#` 指令**允许前导缩进**：处理时先 `trimStart()` 再判断前缀（源码 `shaderRegister.ts:140`），§4.5 示例中的缩进写法有效。（2026-12-02 勘误：旧表述「必须顶格」与源码及本文示例不符。）
 
 | 指令 | 作用 | 处理位置 |
 | --- | --- | --- |
@@ -91,7 +91,7 @@ reflection(vsCode, refName, locations) {
 }
 ```
 
-调用位置：`DrawCommandGenerator.ts`（约 1594 行，`NDC !== true` 时）：
+调用位置：`DrawCommandGenerator.ts:508-515`（`NDC !== true` 时；NDC 模式直接用原始 VS code，不反射）：
 
 ```ts
 shadercode = this.scene.shaderRegister.reflection(
@@ -103,7 +103,7 @@ shadercode = this.scene.shaderRegister.reflection(
 
 #### 4.3.1 `#reflection location`
 
-将 `st_location` 中的 `#reflection location` 替换为 DCG 生成的 `@location(...)` 声明列表（`locations.join('\n')`）。找不到仅打印日志不抛错。
+将 `st_location` 中的 `#reflection location` 替换为 DCG 生成的 `@location(...)` 声明列表（`locations.join('\n')`）。**找不到时抛错**（`src/we/core/SHR/shaderRegister.ts:354-361`，`throw new Error("'#reflection location' not found")`）。（2026-12-02 勘误：旧表述「仅打印日志不抛错」与源码不符。）
 
 ```wgsl
 struct st_location {
@@ -159,7 +159,7 @@ uv1:      ['', ' uv[2]= attributes.uv1[0]; uv[3]= attributes.uv1[1]; '],
 #weEnd
 ```
 
-渲染模式类型：`T_SHR_RenderMode = 'forward' | 'defer' | 'Msaa' | 'MsaaInfo' | 'blend'`。
+`T_SHR_RenderMode` 包含 `forward`、`defer`、`Msaa`、`MsaaInfo`、`blend`、`transmission`、`clusteredForward` 和 `clusteredForwardPicking`。Clustered Forward 以相机的拾取开关选择 gltfPbr 对应别名。
 
 ### 4.6 `#tag`（GBuffer 注入）
 
@@ -174,6 +174,8 @@ uv1:      ['', ' uv[2]= attributes.uv1[0]; uv[3]= attributes.uv1[1]; '],
 - 否则 `getTag(tagName)`。
 
 不同渲染模式有独立 struct / output 文件（`st_gbuffer / st_MSAA_gbuffer / st_MSAAinfo_gbuffer / st_blend_gbuffer` 等）。
+
+Clustered Forward 的两个结构文件分别对应颜色布局与拾取布局。`WGSL_V_Gbuffers_output` 为拾取模式拼接共用的深度、颜色赋值以及 ID 赋值。`#includeFile` 提供公共片元变量，`getAliasShaderName()` 在取别名时填充用户代码的 `#replace`。 [S3 GBuffer 适配表](../design/WE3D-开发路线图-20261118/s3-clustered-forward/S3-步骤1-独立模式与最小附件.md#32-clustered-forward-gbuffer-适配表)
 
 ---
 
@@ -211,7 +213,7 @@ constructor() {
 
 ### 5.4 `formatShaderOfRenderMode()`（核心）
 
-按 `\r\n` 切分逐行处理，维护 `weStart` / `weStartRenderMode` 状态：
+按 `/\r?\n/` 切分逐行处理（LF/CRLF 双兼容，源码 `shaderRegister.ts:332-334`；2026-11-30 更新），维护 `weStart` / `weStartRenderMode` 状态：
 
 1. `#includeFile`：按当前状态决定是否输出。
 2. `#reflection`：此处不处理（反射在 `reflection()` 阶段单独做）。
@@ -295,11 +297,11 @@ WGSL_ShaderCode / WGSL_Include ─┘
 
 ## 8. 实现细节 / 注意事项
 
-1. `splitByLine()` 用 `code.split('\r\n')` 切行，WGSL 源文件需保证 CRLF 行尾（`\n` 单换行会整段视为一行，导致 `#` 指令无法逐行识别）。
+1. `splitByLine()` 现用 `code.split(/\r?\n/)`（`shaderRegister.ts:332-334`，2026-11-05 提交 `95a75d3` 由 `code.split('\r\n')` 修复），LF/CRLF 均可正确逐行识别；输出统一 `join('\n')`（LF 归一）。仓库 `.gitattributes` 已 `* text=auto eol=lf`（提交 `940d142`），WGSL 源文件按 LF 即可，无需强制 CRLF。
 2. `#includeFile` 的路径两侧需带引号（`"` 或 `'`），解析时会去除。
-3. `#reflection location` / `#reflection attributes` 找不到时只打印日志不抛错（静默返回原代码），便于非反射路径复用。
-4. `#replace` 注入发生在编译前；若用户未提供，占位符行会被替换为空串（即删除占位符）。
-5. 别名有三处需手动保持一致：`E_shaderRegisterAlianName`、`WGSL_AliasShaderCode`、`ShaderRegister._aliasShaderCode`；`getShaderName()` 用于兜底校验。
+3. `#reflection location` / `#reflection attributes` **找不到时抛错**（`shaderRegister.ts:354-361` / `:364-380`）；只有 `#reflection morphTarget`（`:382-407`）找不到时静默返回原代码。该反射阶段由 DCG 在 VS 路径调用，缺失指令属于契约错误。（2026-12-02 勘误：旧表述「只打印日志不抛错」与源码不符。）
+4. `#replace` 注入发生在编译前；若用户未提供，占位符行会被**整行替换为空串**（保留空行，不是删除该行；源码 `shaderRegister.ts:263-290`）。（2026-12-02 勘误）
+5. 别名**两处**需手动保持一致（同 §6.1）：`E_shaderRegisterAlianName`、`WGSL_AliasShaderCode`；`ShaderRegister._aliasShaderCode` 由后者在 `initShaderCodeAlias()` 中自动生成，无需手动同步，`getShaderName()` 提供运行时兜底校验。（2026-12-02 勘误：旧表述「三处需手动保持一致」与 §6.1 及源码不符。）
 6. `#tag` 仅存在于 FS 路径；`renderMode` 存在时 `#tag gbuffers[_output]` 按 renderMode 选择，否则走通用 `getTag()`。
 7. `#renderMode` 匹配是「包含」关系：`#renderMode forward Msaa blend` 在 `Msaa` 模式下同样命中。
 8. `_replace` / `_override` / `_reflection` 目前为预留 Map，`WGSL_Replace` 中仅有测试占位项。

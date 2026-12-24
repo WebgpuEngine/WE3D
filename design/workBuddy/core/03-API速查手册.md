@@ -563,7 +563,7 @@ I_uniformArrayBufferEntry { label, binding, type?: "uniform"|"storage", usage?, 
 ### `ShaderRegister` — `SHR/shaderRegister.ts:14`
 
 `getShaderName()` :64 · `getInclude/addInclude()` :248 · `getReplace/addReplace()` :266 · `addShaderCode/getShaderCode()` :300 · `addAliasShaderName/getAliasShaderName(name, userCode?, userFn?)` :307 · `reflection()` :350 · `formatShaderOfRenderMode()` :139
-⚠️ `splitByLine` 硬编码 `\r\n` :336
+`splitByLine` :332-334 = `code.split(/\r?\n/)`（LF/CRLF 兼容，2026-11-05 修复；旧记「硬编码 `\r\n`」已过时）
 
 ### `E_GBufferNames` — `gbuffers/base.ts:20-37`
 `depth` · `color` · `id` · `normal` · `worldPosition` · `RMAO` · `albedo` · `emissiveIntensity` · `pbr`

@@ -1,0 +1,1021 @@
+{
+  "adapter": "amd / rdna-2",
+  "raw": [
+    {
+      "round": 1,
+      "mode": "A",
+      "scene": "littleTokyo · forwardRender",
+      "samples": [
+        {
+          "frame": 180,
+          "sampleCount": 60,
+          "cpuFrameMS": 1.4917,
+          "drawcalls": 74,
+          "visibleInstances": 0,
+          "culledInstances": 0,
+          "sortedCommands": 0,
+          "pipelineSwitches": 66,
+          "gpuTotalMS": 7.7336,
+          "copyResidualMS": 9.55,
+          "cpuPhases": {
+            "clock": 0.005,
+            "beforeUpdate": 0.0233,
+            "pickup": 0,
+            "update": 0.9783,
+            "afterUpdate": 0.0017,
+            "beforeRender": 0,
+            "render": 0.2883,
+            "afterRender": 0.085,
+            "gbufferVisualize": 0,
+            "toSurface": 0.035,
+            "cleanup": 0.005
+          },
+          "gpuPhases": {
+            "geometry": 7.6439,
+            "transparent": 0.057,
+            "post": 0.0326
+          }
+        },
+        {
+          "frame": 240,
+          "sampleCount": 60,
+          "cpuFrameMS": 1.45,
+          "drawcalls": 74,
+          "visibleInstances": 0,
+          "culledInstances": 0,
+          "sortedCommands": 0,
+          "pipelineSwitches": 66,
+          "gpuTotalMS": 7.7906,
+          "copyResidualMS": 8.9,
+          "cpuPhases": {
+            "clock": 0.0033,
+            "beforeUpdate": 0.0183,
+            "pickup": 0.0017,
+            "update": 0.95,
+            "afterUpdate": 0.0017,
+            "beforeRender": 0.0017,
+            "render": 0.2767,
+            "afterRender": 0.0983,
+            "gbufferVisualize": 0.0017,
+            "toSurface": 0.0267,
+            "cleanup": 0.0017
+          },
+          "gpuPhases": {
+            "geometry": 7.701,
+            "transparent": 0.0569,
+            "post": 0.0327
+          }
+        },
+        {
+          "frame": 300,
+          "sampleCount": 60,
+          "cpuFrameMS": 1.4483,
+          "drawcalls": 74,
+          "visibleInstances": 0,
+          "culledInstances": 0,
+          "sortedCommands": 0,
+          "pipelineSwitches": 66,
+          "gpuTotalMS": 7.8562,
+          "copyResidualMS": 9,
+          "cpuPhases": {
+            "clock": 0.0067,
+            "beforeUpdate": 0.0167,
+            "pickup": 0.0017,
+            "update": 0.9417,
+            "afterUpdate": 0.005,
+            "beforeRender": 0.0017,
+            "render": 0.29,
+            "afterRender": 0.0833,
+            "gbufferVisualize": 0,
+            "toSurface": 0.0333,
+            "cleanup": 0.005
+          },
+          "gpuPhases": {
+            "geometry": 7.7658,
+            "transparent": 0.0578,
+            "post": 0.0327
+          }
+        },
+        {
+          "frame": 360,
+          "sampleCount": 60,
+          "cpuFrameMS": 1.39,
+          "drawcalls": 74,
+          "visibleInstances": 0,
+          "culledInstances": 0,
+          "sortedCommands": 0,
+          "pipelineSwitches": 66,
+          "gpuTotalMS": 7.8321,
+          "copyResidualMS": 9.1,
+          "cpuPhases": {
+            "clock": 0.005,
+            "beforeUpdate": 0.0117,
+            "pickup": 0.0033,
+            "update": 0.885,
+            "afterUpdate": 0.005,
+            "beforeRender": 0,
+            "render": 0.285,
+            "afterRender": 0.095,
+            "gbufferVisualize": 0.0017,
+            "toSurface": 0.0433,
+            "cleanup": 0.0033
+          },
+          "gpuPhases": {
+            "geometry": 7.7424,
+            "transparent": 0.057,
+            "post": 0.0326
+          }
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "mode": "B",
+      "scene": "littleTokyo · forwardRender",
+      "samples": [
+        {
+          "frame": 480,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.61,
+          "drawcalls": 73.76666666666667,
+          "visibleInstances": 65.76666666666667,
+          "culledInstances": 0.23333333333333334,
+          "sortedCommands": 0,
+          "pipelineSwitches": 65.76666666666667,
+          "gpuTotalMS": 7.6825,
+          "copyResidualMS": 9.1,
+          "cpuPhases": {
+            "clock": 0.0083,
+            "beforeUpdate": 0.0417,
+            "pickup": 0.0017,
+            "update": 1.8433,
+            "afterUpdate": 0.0033,
+            "beforeRender": 0,
+            "render": 0.4283,
+            "afterRender": 0.1117,
+            "gbufferVisualize": 0,
+            "toSurface": 0.06,
+            "cleanup": 0.005
+          },
+          "gpuPhases": {
+            "geometry": 7.5932,
+            "transparent": 0.0571,
+            "post": 0.0321
+          }
+        },
+        {
+          "frame": 540,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.6583,
+          "drawcalls": 73.7,
+          "visibleInstances": 65.7,
+          "culledInstances": 0.3,
+          "sortedCommands": 0,
+          "pipelineSwitches": 65.7,
+          "gpuTotalMS": 7.6605,
+          "copyResidualMS": 9.6,
+          "cpuPhases": {
+            "clock": 0.0067,
+            "beforeUpdate": 0.0333,
+            "pickup": 0.0083,
+            "update": 1.935,
+            "afterUpdate": 0.0033,
+            "beforeRender": 0,
+            "render": 0.3683,
+            "afterRender": 0.1333,
+            "gbufferVisualize": 0.0017,
+            "toSurface": 0.065,
+            "cleanup": 0.01
+          },
+          "gpuPhases": {
+            "geometry": 7.571,
+            "transparent": 0.0571,
+            "post": 0.0324
+          }
+        },
+        {
+          "frame": 600,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.5433,
+          "drawcalls": 73.76666666666667,
+          "visibleInstances": 65.76666666666667,
+          "culledInstances": 0.23333333333333334,
+          "sortedCommands": 0,
+          "pipelineSwitches": 65.76666666666667,
+          "gpuTotalMS": 7.7095,
+          "copyResidualMS": 9.5,
+          "cpuPhases": {
+            "clock": 0.015,
+            "beforeUpdate": 0.0233,
+            "pickup": 0.0083,
+            "update": 1.8917,
+            "afterUpdate": 0,
+            "beforeRender": 0.0017,
+            "render": 0.36,
+            "afterRender": 0.1267,
+            "gbufferVisualize": 0,
+            "toSurface": 0.045,
+            "cleanup": 0
+          },
+          "gpuPhases": {
+            "geometry": 7.6125,
+            "transparent": 0.0646,
+            "post": 0.0324
+          }
+        },
+        {
+          "frame": 660,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.3633,
+          "drawcalls": 73.76666666666667,
+          "visibleInstances": 65.76666666666667,
+          "culledInstances": 0.23333333333333334,
+          "sortedCommands": 0,
+          "pipelineSwitches": 65.76666666666667,
+          "gpuTotalMS": 7.6914,
+          "copyResidualMS": 9.8,
+          "cpuPhases": {
+            "clock": 0.0017,
+            "beforeUpdate": 0.0467,
+            "pickup": 0.0033,
+            "update": 1.6867,
+            "afterUpdate": 0.0017,
+            "beforeRender": 0,
+            "render": 0.3317,
+            "afterRender": 0.1317,
+            "gbufferVisualize": 0.0017,
+            "toSurface": 0.0483,
+            "cleanup": 0.0017
+          },
+          "gpuPhases": {
+            "geometry": 7.601,
+            "transparent": 0.0578,
+            "post": 0.0326
+          }
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "mode": "C",
+      "scene": "littleTokyo · forwardRender",
+      "samples": [
+        {
+          "frame": 780,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.385,
+          "drawcalls": 74,
+          "visibleInstances": 0,
+          "culledInstances": 0,
+          "sortedCommands": 60,
+          "pipelineSwitches": 66,
+          "gpuTotalMS": 7.7328,
+          "copyResidualMS": 9.65,
+          "cpuPhases": {
+            "clock": 0.0083,
+            "beforeUpdate": 0.0267,
+            "pickup": 0.0017,
+            "update": 1.655,
+            "afterUpdate": 0.0017,
+            "beforeRender": 0.0017,
+            "render": 0.375,
+            "afterRender": 0.1483,
+            "gbufferVisualize": 0,
+            "toSurface": 0.055,
+            "cleanup": 0.0033
+          },
+          "gpuPhases": {
+            "geometry": 7.6435,
+            "transparent": 0.0566,
+            "post": 0.0326
+          }
+        },
+        {
+          "frame": 840,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.365,
+          "drawcalls": 74,
+          "visibleInstances": 0,
+          "culledInstances": 0,
+          "sortedCommands": 60,
+          "pipelineSwitches": 66,
+          "gpuTotalMS": 7.8222,
+          "copyResidualMS": 9.7,
+          "cpuPhases": {
+            "clock": 0.0017,
+            "beforeUpdate": 0.025,
+            "pickup": 0.0017,
+            "update": 1.715,
+            "afterUpdate": 0.0017,
+            "beforeRender": 0.0017,
+            "render": 0.3567,
+            "afterRender": 0.1283,
+            "gbufferVisualize": 0.0017,
+            "toSurface": 0.05,
+            "cleanup": 0.005
+          },
+          "gpuPhases": {
+            "geometry": 7.7324,
+            "transparent": 0.0572,
+            "post": 0.0326
+          }
+        },
+        {
+          "frame": 900,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.3417,
+          "drawcalls": 74,
+          "visibleInstances": 0,
+          "culledInstances": 0,
+          "sortedCommands": 60,
+          "pipelineSwitches": 66,
+          "gpuTotalMS": 7.8858,
+          "copyResidualMS": 9.75,
+          "cpuPhases": {
+            "clock": 0.0017,
+            "beforeUpdate": 0.015,
+            "pickup": 0,
+            "update": 1.715,
+            "afterUpdate": 0.0017,
+            "beforeRender": 0,
+            "render": 0.3283,
+            "afterRender": 0.1567,
+            "gbufferVisualize": 0,
+            "toSurface": 0.0517,
+            "cleanup": 0.0017
+          },
+          "gpuPhases": {
+            "geometry": 7.7952,
+            "transparent": 0.058,
+            "post": 0.0326
+          }
+        },
+        {
+          "frame": 960,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.4067,
+          "drawcalls": 74,
+          "visibleInstances": 0,
+          "culledInstances": 0,
+          "sortedCommands": 60,
+          "pipelineSwitches": 66,
+          "gpuTotalMS": 7.8595,
+          "copyResidualMS": 9.8,
+          "cpuPhases": {
+            "clock": 0.0033,
+            "beforeUpdate": 0.0267,
+            "pickup": 0.0033,
+            "update": 1.75,
+            "afterUpdate": 0.0033,
+            "beforeRender": 0.0033,
+            "render": 0.3717,
+            "afterRender": 0.1217,
+            "gbufferVisualize": 0.0033,
+            "toSurface": 0.0567,
+            "cleanup": 0.0017
+          },
+          "gpuPhases": {
+            "geometry": 7.7697,
+            "transparent": 0.0573,
+            "post": 0.0326
+          }
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "mode": "D",
+      "scene": "littleTokyo · forwardRender",
+      "samples": [
+        {
+          "frame": 1080,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.445,
+          "drawcalls": 73.76666666666667,
+          "visibleInstances": 65.76666666666667,
+          "culledInstances": 0.23333333333333334,
+          "sortedCommands": 59.766666666666666,
+          "pipelineSwitches": 65.76666666666667,
+          "gpuTotalMS": 7.7338,
+          "copyResidualMS": 9.8,
+          "cpuPhases": {
+            "clock": 0.0017,
+            "beforeUpdate": 0.0167,
+            "pickup": 0.0033,
+            "update": 1.7917,
+            "afterUpdate": 0,
+            "beforeRender": 0,
+            "render": 0.3567,
+            "afterRender": 0.1367,
+            "gbufferVisualize": 0.0017,
+            "toSurface": 0.0533,
+            "cleanup": 0.0017
+          },
+          "gpuPhases": {
+            "geometry": 7.6442,
+            "transparent": 0.057,
+            "post": 0.0326
+          }
+        },
+        {
+          "frame": 1140,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.455,
+          "drawcalls": 73.7,
+          "visibleInstances": 65.7,
+          "culledInstances": 0.3,
+          "sortedCommands": 59.7,
+          "pipelineSwitches": 65.7,
+          "gpuTotalMS": 7.6909,
+          "copyResidualMS": 9.75,
+          "cpuPhases": {
+            "clock": 0,
+            "beforeUpdate": 0.015,
+            "pickup": 0.0017,
+            "update": 1.8367,
+            "afterUpdate": 0,
+            "beforeRender": 0.0017,
+            "render": 0.34,
+            "afterRender": 0.1217,
+            "gbufferVisualize": 0,
+            "toSurface": 0.0533,
+            "cleanup": 0
+          },
+          "gpuPhases": {
+            "geometry": 7.6021,
+            "transparent": 0.0562,
+            "post": 0.0326
+          }
+        },
+        {
+          "frame": 1200,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.4933,
+          "drawcalls": 73.76666666666667,
+          "visibleInstances": 65.76666666666667,
+          "culledInstances": 0.23333333333333334,
+          "sortedCommands": 59.766666666666666,
+          "pipelineSwitches": 65.76666666666667,
+          "gpuTotalMS": 7.7017,
+          "copyResidualMS": 9.7,
+          "cpuPhases": {
+            "clock": 0.0017,
+            "beforeUpdate": 0.03,
+            "pickup": 0.0083,
+            "update": 1.8017,
+            "afterUpdate": 0.0017,
+            "beforeRender": 0,
+            "render": 0.37,
+            "afterRender": 0.1183,
+            "gbufferVisualize": 0.0017,
+            "toSurface": 0.0567,
+            "cleanup": 0.005
+          },
+          "gpuPhases": {
+            "geometry": 7.6115,
+            "transparent": 0.0576,
+            "post": 0.0326
+          }
+        },
+        {
+          "frame": 1260,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.325,
+          "drawcalls": 73.8,
+          "visibleInstances": 65.8,
+          "culledInstances": 0.2,
+          "sortedCommands": 59.8,
+          "pipelineSwitches": 65.8,
+          "gpuTotalMS": 7.6981,
+          "copyResidualMS": 9.75,
+          "cpuPhases": {
+            "clock": 0.0067,
+            "beforeUpdate": 0.0067,
+            "pickup": 0.0067,
+            "update": 1.6917,
+            "afterUpdate": 0,
+            "beforeRender": 0,
+            "render": 0.35,
+            "afterRender": 0.1333,
+            "gbufferVisualize": 0,
+            "toSurface": 0.0417,
+            "cleanup": 0.0017
+          },
+          "gpuPhases": {
+            "geometry": 7.6077,
+            "transparent": 0.0578,
+            "post": 0.0326
+          }
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "mode": "D",
+      "scene": "littleTokyo · forwardRender",
+      "samples": [
+        {
+          "frame": 1380,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.4117,
+          "drawcalls": 73.76666666666667,
+          "visibleInstances": 65.76666666666667,
+          "culledInstances": 0.23333333333333334,
+          "sortedCommands": 59.766666666666666,
+          "pipelineSwitches": 65.76666666666667,
+          "gpuTotalMS": 7.7455,
+          "copyResidualMS": 9.8,
+          "cpuPhases": {
+            "clock": 0.005,
+            "beforeUpdate": 0.0283,
+            "pickup": 0.005,
+            "update": 1.7483,
+            "afterUpdate": 0.0017,
+            "beforeRender": 0.0033,
+            "render": 0.3533,
+            "afterRender": 0.135,
+            "gbufferVisualize": 0,
+            "toSurface": 0.0533,
+            "cleanup": 0.0017
+          },
+          "gpuPhases": {
+            "geometry": 7.6566,
+            "transparent": 0.0563,
+            "post": 0.0326
+          }
+        },
+        {
+          "frame": 1440,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.425,
+          "drawcalls": 73.7,
+          "visibleInstances": 65.7,
+          "culledInstances": 0.3,
+          "sortedCommands": 59.7,
+          "pipelineSwitches": 65.7,
+          "gpuTotalMS": 7.7367,
+          "copyResidualMS": 9.8,
+          "cpuPhases": {
+            "clock": 0.0017,
+            "beforeUpdate": 0.0267,
+            "pickup": 0.0067,
+            "update": 1.745,
+            "afterUpdate": 0,
+            "beforeRender": 0,
+            "render": 0.3483,
+            "afterRender": 0.1367,
+            "gbufferVisualize": 0,
+            "toSurface": 0.0567,
+            "cleanup": 0
+          },
+          "gpuPhases": {
+            "geometry": 7.6477,
+            "transparent": 0.0567,
+            "post": 0.0324
+          }
+        },
+        {
+          "frame": 1500,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.3717,
+          "drawcalls": 73.7,
+          "visibleInstances": 65.7,
+          "culledInstances": 0.3,
+          "sortedCommands": 59.7,
+          "pipelineSwitches": 65.7,
+          "gpuTotalMS": 7.8679,
+          "copyResidualMS": 9.8,
+          "cpuPhases": {
+            "clock": 0.0033,
+            "beforeUpdate": 0.02,
+            "pickup": 0.005,
+            "update": 1.715,
+            "afterUpdate": 0.0033,
+            "beforeRender": 0,
+            "render": 0.335,
+            "afterRender": 0.1233,
+            "gbufferVisualize": 0,
+            "toSurface": 0.0617,
+            "cleanup": 0.0017
+          },
+          "gpuPhases": {
+            "geometry": 7.7769,
+            "transparent": 0.0584,
+            "post": 0.0326
+          }
+        },
+        {
+          "frame": 1560,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.39,
+          "drawcalls": 73.76666666666667,
+          "visibleInstances": 65.76666666666667,
+          "culledInstances": 0.23333333333333334,
+          "sortedCommands": 59.766666666666666,
+          "pipelineSwitches": 65.76666666666667,
+          "gpuTotalMS": 7.8847,
+          "copyResidualMS": 9.8,
+          "cpuPhases": {
+            "clock": 0.0017,
+            "beforeUpdate": 0.0167,
+            "pickup": 0.0017,
+            "update": 1.7467,
+            "afterUpdate": 0,
+            "beforeRender": 0.0017,
+            "render": 0.3517,
+            "afterRender": 0.1383,
+            "gbufferVisualize": 0,
+            "toSurface": 0.06,
+            "cleanup": 0.0017
+          },
+          "gpuPhases": {
+            "geometry": 7.7933,
+            "transparent": 0.0588,
+            "post": 0.0326
+          }
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "mode": "C",
+      "scene": "littleTokyo · forwardRender",
+      "samples": [
+        {
+          "frame": 1680,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.3617,
+          "drawcalls": 74,
+          "visibleInstances": 0,
+          "culledInstances": 0,
+          "sortedCommands": 60,
+          "pipelineSwitches": 66,
+          "gpuTotalMS": 7.7518,
+          "copyResidualMS": 9.8,
+          "cpuPhases": {
+            "clock": 0.0067,
+            "beforeUpdate": 0.025,
+            "pickup": 0.0017,
+            "update": 1.6783,
+            "afterUpdate": 0.0017,
+            "beforeRender": 0,
+            "render": 0.3483,
+            "afterRender": 0.13,
+            "gbufferVisualize": 0,
+            "toSurface": 0.0483,
+            "cleanup": 0.0017
+          },
+          "gpuPhases": {
+            "geometry": 7.6612,
+            "transparent": 0.058,
+            "post": 0.0326
+          }
+        },
+        {
+          "frame": 1740,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.365,
+          "drawcalls": 74,
+          "visibleInstances": 0,
+          "culledInstances": 0,
+          "sortedCommands": 60,
+          "pipelineSwitches": 66,
+          "gpuTotalMS": 7.6856,
+          "copyResidualMS": 9.75,
+          "cpuPhases": {
+            "clock": 0.0033,
+            "beforeUpdate": 0.0317,
+            "pickup": 0.0017,
+            "update": 1.7183,
+            "afterUpdate": 0.0017,
+            "beforeRender": 0,
+            "render": 0.3433,
+            "afterRender": 0.1167,
+            "gbufferVisualize": 0.0017,
+            "toSurface": 0.0517,
+            "cleanup": 0.005
+          },
+          "gpuPhases": {
+            "geometry": 7.5961,
+            "transparent": 0.0569,
+            "post": 0.0326
+          }
+        },
+        {
+          "frame": 1800,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.4417,
+          "drawcalls": 74,
+          "visibleInstances": 0,
+          "culledInstances": 0,
+          "sortedCommands": 60,
+          "pipelineSwitches": 66,
+          "gpuTotalMS": 7.6859,
+          "copyResidualMS": 9.8,
+          "cpuPhases": {
+            "clock": 0.0067,
+            "beforeUpdate": 0.02,
+            "pickup": 0.0033,
+            "update": 1.795,
+            "afterUpdate": 0,
+            "beforeRender": 0,
+            "render": 0.345,
+            "afterRender": 0.1383,
+            "gbufferVisualize": 0.0033,
+            "toSurface": 0.0517,
+            "cleanup": 0
+          },
+          "gpuPhases": {
+            "geometry": 7.5963,
+            "transparent": 0.057,
+            "post": 0.0326
+          }
+        },
+        {
+          "frame": 1860,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.3917,
+          "drawcalls": 74,
+          "visibleInstances": 0,
+          "culledInstances": 0,
+          "sortedCommands": 60,
+          "pipelineSwitches": 66,
+          "gpuTotalMS": 7.7047,
+          "copyResidualMS": 9.8,
+          "cpuPhases": {
+            "clock": 0.0017,
+            "beforeUpdate": 0.0233,
+            "pickup": 0.005,
+            "update": 1.6733,
+            "afterUpdate": 0.0017,
+            "beforeRender": 0,
+            "render": 0.37,
+            "afterRender": 0.14,
+            "gbufferVisualize": 0,
+            "toSurface": 0.0467,
+            "cleanup": 0.0033
+          },
+          "gpuPhases": {
+            "geometry": 7.6141,
+            "transparent": 0.0581,
+            "post": 0.0325
+          }
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "mode": "B",
+      "scene": "littleTokyo · forwardRender",
+      "samples": [
+        {
+          "frame": 1980,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.3867,
+          "drawcalls": 73.76666666666667,
+          "visibleInstances": 65.76666666666667,
+          "culledInstances": 0.23333333333333334,
+          "sortedCommands": 0,
+          "pipelineSwitches": 65.76666666666667,
+          "gpuTotalMS": 7.7405,
+          "copyResidualMS": 9.8,
+          "cpuPhases": {
+            "clock": 0.0033,
+            "beforeUpdate": 0.0217,
+            "pickup": 0.005,
+            "update": 1.765,
+            "afterUpdate": 0,
+            "beforeRender": 0,
+            "render": 0.3167,
+            "afterRender": 0.1283,
+            "gbufferVisualize": 0,
+            "toSurface": 0.055,
+            "cleanup": 0.0033
+          },
+          "gpuPhases": {
+            "geometry": 7.6515,
+            "transparent": 0.0564,
+            "post": 0.0326
+          }
+        },
+        {
+          "frame": 2040,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.4133,
+          "drawcalls": 73.7,
+          "visibleInstances": 65.7,
+          "culledInstances": 0.3,
+          "sortedCommands": 0,
+          "pipelineSwitches": 65.7,
+          "gpuTotalMS": 7.79,
+          "copyResidualMS": 9.8,
+          "cpuPhases": {
+            "clock": 0,
+            "beforeUpdate": 0.0183,
+            "pickup": 0.0083,
+            "update": 1.745,
+            "afterUpdate": 0.0017,
+            "beforeRender": 0,
+            "render": 0.335,
+            "afterRender": 0.155,
+            "gbufferVisualize": 0.005,
+            "toSurface": 0.0483,
+            "cleanup": 0.0033
+          },
+          "gpuPhases": {
+            "geometry": 7.7009,
+            "transparent": 0.0565,
+            "post": 0.0327
+          }
+        },
+        {
+          "frame": 2100,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.4183,
+          "drawcalls": 73.7,
+          "visibleInstances": 65.7,
+          "culledInstances": 0.3,
+          "sortedCommands": 0,
+          "pipelineSwitches": 65.7,
+          "gpuTotalMS": 7.8529,
+          "copyResidualMS": 9.8,
+          "cpuPhases": {
+            "clock": 0.0017,
+            "beforeUpdate": 0.0317,
+            "pickup": 0,
+            "update": 1.7967,
+            "afterUpdate": 0,
+            "beforeRender": 0,
+            "render": 0.3317,
+            "afterRender": 0.1333,
+            "gbufferVisualize": 0.0017,
+            "toSurface": 0.0533,
+            "cleanup": 0
+          },
+          "gpuPhases": {
+            "geometry": 7.7607,
+            "transparent": 0.0595,
+            "post": 0.0326
+          }
+        },
+        {
+          "frame": 2160,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.4367,
+          "drawcalls": 73.76666666666667,
+          "visibleInstances": 65.76666666666667,
+          "culledInstances": 0.23333333333333334,
+          "sortedCommands": 0,
+          "pipelineSwitches": 65.76666666666667,
+          "gpuTotalMS": 7.828,
+          "copyResidualMS": 9.8,
+          "cpuPhases": {
+            "clock": 0.0067,
+            "beforeUpdate": 0.0233,
+            "pickup": 0,
+            "update": 1.7783,
+            "afterUpdate": 0.0017,
+            "beforeRender": 0.0017,
+            "render": 0.3583,
+            "afterRender": 0.1233,
+            "gbufferVisualize": 0.0033,
+            "toSurface": 0.055,
+            "cleanup": 0.0017
+          },
+          "gpuPhases": {
+            "geometry": 7.7389,
+            "transparent": 0.0565,
+            "post": 0.0326
+          }
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "mode": "A",
+      "scene": "littleTokyo · forwardRender",
+      "samples": [
+        {
+          "frame": 2280,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.5233,
+          "drawcalls": 74,
+          "visibleInstances": 0,
+          "culledInstances": 0,
+          "sortedCommands": 0,
+          "pipelineSwitches": 66,
+          "gpuTotalMS": 7.7357,
+          "copyResidualMS": 9.8,
+          "cpuPhases": {
+            "clock": 0.005,
+            "beforeUpdate": 0.04,
+            "pickup": 0.0067,
+            "update": 1.7283,
+            "afterUpdate": 0,
+            "beforeRender": 0,
+            "render": 0.3367,
+            "afterRender": 0.1567,
+            "gbufferVisualize": 0.0033,
+            "toSurface": 0.0483,
+            "cleanup": 0
+          },
+          "gpuPhases": {
+            "geometry": 7.6455,
+            "transparent": 0.0576,
+            "post": 0.0326
+          }
+        },
+        {
+          "frame": 2340,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.4067,
+          "drawcalls": 74,
+          "visibleInstances": 0,
+          "culledInstances": 0,
+          "sortedCommands": 0,
+          "pipelineSwitches": 66,
+          "gpuTotalMS": 7.6758,
+          "copyResidualMS": 9.8,
+          "cpuPhases": {
+            "clock": 0.0033,
+            "beforeUpdate": 0.0233,
+            "pickup": 0,
+            "update": 1.7217,
+            "afterUpdate": 0.0017,
+            "beforeRender": 0,
+            "render": 0.3333,
+            "afterRender": 0.135,
+            "gbufferVisualize": 0,
+            "toSurface": 0.045,
+            "cleanup": 0
+          },
+          "gpuPhases": {
+            "geometry": 7.5858,
+            "transparent": 0.0574,
+            "post": 0.0326
+          }
+        },
+        {
+          "frame": 2400,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.3433,
+          "drawcalls": 74,
+          "visibleInstances": 0,
+          "culledInstances": 0,
+          "sortedCommands": 0,
+          "pipelineSwitches": 66,
+          "gpuTotalMS": 7.6637,
+          "copyResidualMS": 9.8,
+          "cpuPhases": {
+            "clock": 0.005,
+            "beforeUpdate": 0.0183,
+            "pickup": 0,
+            "update": 1.73,
+            "afterUpdate": 0,
+            "beforeRender": 0.0017,
+            "render": 0.3217,
+            "afterRender": 0.1433,
+            "gbufferVisualize": 0,
+            "toSurface": 0.035,
+            "cleanup": 0.0017
+          },
+          "gpuPhases": {
+            "geometry": 7.5748,
+            "transparent": 0.0565,
+            "post": 0.0324
+          }
+        },
+        {
+          "frame": 2460,
+          "sampleCount": 60,
+          "cpuFrameMS": 2.33,
+          "drawcalls": 74,
+          "visibleInstances": 0,
+          "culledInstances": 0,
+          "sortedCommands": 0,
+          "pipelineSwitches": 66,
+          "gpuTotalMS": 7.6796,
+          "copyResidualMS": 9.75,
+          "cpuPhases": {
+            "clock": 0.0067,
+            "beforeUpdate": 0.0583,
+            "pickup": 0.005,
+            "update": 1.6183,
+            "afterUpdate": 0.0033,
+            "beforeRender": 0,
+            "render": 0.3317,
+            "afterRender": 0.145,
+            "gbufferVisualize": 0.0017,
+            "toSurface": 0.06,
+            "cleanup": 0.0017
+          },
+          "gpuPhases": {
+            "geometry": 7.5895,
+            "transparent": 0.0577,
+            "post": 0.0324
+          }
+        }
+      ]
+    }
+  ]
+}

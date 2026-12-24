@@ -5,7 +5,11 @@ import { VertexColorMaterial } from '../../core/material/standard/vertexColorMat
 import { E_TextureChannel } from '../../core/texture/base';
 import { Texture } from '../../core/texture/texture';
 import { I_TextureForPBR, IV_PBRMaterial, PBRMaterial } from '../../core/material/PBR/PBRMaterial';
+import { GltfPBRMaterial } from '../../core/material/gltfPbr/GltfPBRMaterial';
+import { MinimalClusteredPBRMaterial } from '../../core/material/gltfPbr/minimalClusteredPBRMaterial';
+import { parseGltfMaterial } from './gltfMaterialParser';
 import type { GLTFModel } from './gltf';
+import type { I_GltfTextureRef } from './gltfMaterialTypes';
 
 /**
  * 第 3 期巨型文件拆分（C7）：GLTFModel 的材质初始化。
@@ -36,6 +40,142 @@ export async function initMaterials(scope: GLTFModel) {
     if (materials)
         for (const i in materials) {
             const perMaterialData = materials[i];
+            if (scope.materialMode === 'gltfPbr' || scope.materialMode === 'minimalClusteredPbr') {
+                // S2-B4/D5/C1：显式 gltfPbr 路径只走唯一语义消费点，纹理按 description 的 TextureRef 加载。
+                const materialIndex = Number(i);
+                const primitive = scope.DataLoader.getMeshes()
+                    ?.flatMap((mesh) => mesh.primitives ?? [])
+                    .find((item) => item.material === materialIndex);
+                const result = parseGltfMaterial({
+                    gltf: scope.DataLoader.gltfJSON(),
+                    materialIndex,
+                    primitive: { attributes: primitive?.attributes ?? {} },
+                });
+                const description = result.description;
+                const loadTexture = async (
+                    ref: { index: number } | null,
+                    format: GPUTextureFormat,
+                ): Promise<Texture | undefined> => {
+                    if (!ref) return undefined;
+                    const texture = await scope.getRes<Texture>(T_ModelResKind.texture, ref.index, {
+                        format,
+                    });
+                    return texture || undefined;
+                };
+                const anisotropyTexture =
+                    (
+                        description.extensions['KHR_materials_anisotropy'] as
+                            { anisotropyTexture?: { index: number } | null } | undefined
+                    )?.anisotropyTexture ?? null;
+                const specularBlock = description.extensions['KHR_materials_specular'] as
+                    | {
+                          specularTexture?: { index: number } | null;
+                          specularColorTexture?: { index: number } | null;
+                      }
+                    | undefined;
+                const transmissionBlock = description.extensions['KHR_materials_transmission'] as
+                    | { transmissionFactor?: number; transmissionTexture?: I_GltfTextureRef | null }
+                    | undefined;
+                const volumeBlock = description.extensions['KHR_materials_volume'] as
+                    | { thicknessFactor?: number; thicknessTexture?: I_GltfTextureRef | null }
+                    | undefined;
+                const volumeThickness = volumeBlock?.thicknessTexture;
+                const clearcoatBlock = description.extensions['KHR_materials_clearcoat'] as
+                    | {
+                          clearcoatTexture?: { index: number } | null;
+                          clearcoatRoughnessTexture?: { index: number } | null;
+                          clearcoatNormalTexture?: { index: number } | null;
+                      }
+                    | undefined;
+                const sheenBlock = description.extensions['KHR_materials_sheen'] as
+                    | {
+                          sheenColorTexture?: { index: number } | null;
+                          sheenRoughnessTexture?: { index: number } | null;
+                      }
+                    | undefined;
+                const iridescenceBlock = description.extensions['KHR_materials_iridescence'] as
+                    | {
+                          iridescenceTexture?: { index: number } | null;
+                          iridescenceThicknessTexture?: { index: number } | null;
+                      }
+                    | undefined;
+                const textures = {
+                    baseColor: await loadTexture(
+                        description.pbrMetallicRoughness.baseColorTexture,
+                        'rgba8unorm-srgb',
+                    ),
+                    metallicRoughness: await loadTexture(
+                        description.pbrMetallicRoughness.metallicRoughnessTexture,
+                        'rgba8unorm',
+                    ),
+                    normal: await loadTexture(description.normalTexture, 'rgba8unorm'),
+                    occlusion: await loadTexture(description.occlusionTexture, 'rgba8unorm'),
+                    emissive: await loadTexture(description.emissiveTexture, 'rgba8unorm-srgb'),
+                    anisotropy: await loadTexture(anisotropyTexture, 'rgba8unorm'),
+                    // P-01：A 通道线性，RGB 通道 sRGB→linear；同一 image 可按两种格式各加载一次。
+                    specular: await loadTexture(
+                        specularBlock?.specularTexture ?? null,
+                        'rgba8unorm',
+                    ),
+                    specularColor: await loadTexture(
+                        specularBlock?.specularColorTexture ?? null,
+                        'rgba8unorm-srgb',
+                    ),
+                    // P-06: Missing image uses the neutral transmission multiplier.
+                    transmission: await loadTexture(
+                        transmissionBlock?.transmissionTexture?.sourceStatus === 'ok'
+                            ? transmissionBlock.transmissionTexture
+                            : null,
+                        'rgba8unorm',
+                    ),
+                    // P-02：clearcoat 三张纹理均为线性空间（R / G / 切线空间 RGB）。
+                    clearcoat: await loadTexture(
+                        clearcoatBlock?.clearcoatTexture ?? null,
+                        'rgba8unorm',
+                    ),
+                    clearcoatRoughness: await loadTexture(
+                        clearcoatBlock?.clearcoatRoughnessTexture ?? null,
+                        'rgba8unorm',
+                    ),
+                    clearcoatNormal: await loadTexture(
+                        clearcoatBlock?.clearcoatNormalTexture ?? null,
+                        'rgba8unorm',
+                    ),
+                    // P-03：sheenColorTexture 为 sRGB RGB；sheenRoughnessTexture 的 A 通道线性。
+                    sheenColor: await loadTexture(
+                        sheenBlock?.sheenColorTexture ?? null,
+                        'rgba8unorm-srgb',
+                    ),
+                    sheenRoughness: await loadTexture(
+                        sheenBlock?.sheenRoughnessTexture ?? null,
+                        'rgba8unorm',
+                    ),
+                    // P-04：iridescenceTexture 的 R 通道与 thicknessTexture 的 G 通道均为线性。
+                    iridescence: await loadTexture(
+                        iridescenceBlock?.iridescenceTexture ?? null,
+                        'rgba8unorm',
+                    ),
+                    iridescenceThickness: await loadTexture(
+                        iridescenceBlock?.iridescenceThicknessTexture ?? null,
+                        'rgba8unorm',
+                    ),
+                    volumeThickness: await loadTexture(
+                        (transmissionBlock?.transmissionFactor ?? 0) > 0 &&
+                            (volumeBlock?.thicknessFactor ?? 0) > 0 &&
+                            volumeThickness?.sourceStatus === 'ok'
+                            ? volumeThickness
+                            : null,
+                        'rgba8unorm',
+                    ),
+                };
+                scope.modelRes.material.set(
+                    materialIndex,
+                    scope.materialMode === 'minimalClusteredPbr'
+                        ? new MinimalClusteredPBRMaterial({ description, textures })
+                        : new GltfPBRMaterial({ description, textures }),
+                );
+                continue;
+            }
             const normalTextureData = perMaterialData.normalTexture;
             let normalForPbr: I_TextureForPBR | undefined = undefined;
             if (normalTextureData != undefined) {

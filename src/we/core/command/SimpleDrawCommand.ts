@@ -9,6 +9,7 @@ import {
 import { BaseCommand } from './BaseCommand';
 import { I_VertexBufferEntry } from './BaseDrawCommand';
 import { createUniformBuffer, createVerticesBuffer } from './baseFunction';
+import { frameStats } from '../profile/frameStats';
 
 /**
  * 简单绘制命令的uniform组条目类型,只由uniform data 和GPUBindGroupEntry
@@ -363,12 +364,15 @@ export class SimpleDrawCommand extends BaseCommand {
         }
     }
 
-    doWithRPD(commandEncoder: GPUCommandEncoder) {
+    doWithRPD(commandEncoder: GPUCommandEncoder, passName?: string) {
         if (this.renderPassDescriptor !== undefined) {
-            let passEncoder: GPURenderPassEncoder;
-            if (typeof this.renderPassDescriptor === 'function')
-                passEncoder = commandEncoder.beginRenderPass(this.renderPassDescriptor());
-            else passEncoder = commandEncoder.beginRenderPass(this.renderPassDescriptor);
+            let rpd: GPURenderPassDescriptor;
+            if (typeof this.renderPassDescriptor === 'function') rpd = this.renderPassDescriptor();
+            else rpd = this.renderPassDescriptor;
+            if (passName) {
+                rpd = this.scene.perfHarness?.stampRenderPass(rpd, passName) ?? rpd;
+            }
+            const passEncoder: GPURenderPassEncoder = commandEncoder.beginRenderPass(rpd);
             this.doWithPipeline(passEncoder);
             passEncoder.end();
         }
@@ -397,6 +401,7 @@ export class SimpleDrawCommand extends BaseCommand {
         this.drawInstacnce(passEncoder, this.drawMode as I_drawMode | I_drawModeIndexed);
     }
     drawInstacnce(passEncoder: GPURenderPassEncoder, drawMode: I_drawMode | I_drawModeIndexed) {
+        frameStats.incDrawcall();
         if ('vertexCount' in drawMode) {
             const count = drawMode.vertexCount;
             let instanceCount = 1;
