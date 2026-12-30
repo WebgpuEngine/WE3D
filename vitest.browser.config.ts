@@ -20,12 +20,21 @@ const launchArgs = isCI
     : ['--enable-unsafe-webgpu'];
 
 export default defineConfig({
+    define: {
+        // 与 launchArgs 同源：云端 CI 走 SwiftShader，向浏览器测试注入同一开关，
+        // 供仅依赖真 GPU 的用例在 SwiftShader 下条件跳过（避免本机/CI 判定错位）。
+        __WE3D_CI_SWIFTSHADER__: JSON.stringify(isCI),
+    },
     test: {
         name: 'browser',
         include: ['src/**/*.browser.test.ts'],
         // Draco 等 WASM 解码测试在浏览器冷启动时（fetch + 编译 wasm + 解码）常超 15s 默认值，
         // 真实 device/WebGPU 测试也普遍更慢，统一放宽到 60s。
         testTimeout: 60_000,
+        // 云端 SwiftShader 下多文件并发创建/销毁 GPUDevice 会触发 Dawn
+        // "A valid external Instance reference no longer exists"；CI 下串行化文件执行规避该竞态，
+        // 本机真 GPU 保持并行。
+        fileParallelism: !isCI,
         browser: {
             enabled: true,
             provider: 'playwright',
