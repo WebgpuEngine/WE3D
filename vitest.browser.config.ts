@@ -31,9 +31,10 @@ export default defineConfig({
         // Draco 等 WASM 解码测试在浏览器冷启动时（fetch + 编译 wasm + 解码）常超 15s 默认值，
         // 真实 device/WebGPU 测试也普遍更慢，统一放宽到 60s。
         testTimeout: 60_000,
-        // 云端 SwiftShader 下多文件并发创建/销毁 GPUDevice 会触发 Dawn
-        // "A valid external Instance reference no longer exists"；CI 下串行化文件执行规避该竞态，
-        // 本机真 GPU 保持并行。
+        // 云端 SwiftShader 下真实 GPUDevice 反复创建/销毁会触发 Dawn
+        // "A valid external Instance reference no longer exists"（Linux 环境特有，串行化亦无法消除）；
+        // CI 下对这组依赖真 GPU 的测试用 __WE3D_CI_SWIFTSHADER__ 条件跳过，并串行化文件执行降低压力，
+        // 本机真 GPU 保持全部执行与并行。
         fileParallelism: !isCI,
         browser: {
             enabled: true,

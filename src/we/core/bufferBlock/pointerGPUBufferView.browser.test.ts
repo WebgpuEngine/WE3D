@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+
+// 由 vitest.browser.config.ts 的 define 注入：云端 CI（SwiftShader）为 true，本机真 GPU 为 false。
+declare const __WE3D_CI_SWIFTSHADER__: boolean;
 import {
     createDefaultGltfMaterialDescription,
     E_ToneMappingType,
@@ -119,81 +122,84 @@ function geometryPointers(scene: Scene): I_pointerStruct[] {
     );
 }
 
-describe('BOL pointer.gpuBufferView · 真实 WebGPU 绑定与渲染', () => {
-    it('几何体走 pointer 顶点/索引路径，gpuBufferView 真实绑定且渲染出预期像素', async () => {
-        await withScene(async (scene) => {
-            const camera = new PerspectiveCamera(V_camera);
-            await scene.add(camera);
-            await scene.add(makeEmissivePlane([0, 0, 1]));
+// Linux SwiftShader 下 withScene 的 device.queue.onSubmittedWorkDone() 稳定抛 Dawn
+// "A valid external Instance reference no longer exists"（真 GPU 正常），仅真 GPU 验证。
+describe.skipIf(__WE3D_CI_SWIFTSHADER__)(
+    'BOL pointer.gpuBufferView · 真实 WebGPU 绑定与渲染',
+    () => {
+        it('几何体走 pointer 顶点/索引路径，gpuBufferView 真实绑定且渲染出预期像素', async () => {
+            await withScene(async (scene) => {
+                const camera = new PerspectiveCamera(V_camera);
+                await scene.add(camera);
+                await scene.add(makeEmissivePlane([0, 0, 1]));
 
-            const color =
-                scene.cameraManager.GBufferManager.GBuffer[camera.UUID].clusteredForward!.GBuffer[
-                    E_GBufferNames.color
-                ];
-            await renderFrame(scene);
+                const color =
+                    scene.cameraManager.GBufferManager.GBuffer[camera.UUID].clusteredForward!
+                        .GBuffer[E_GBufferNames.color];
+                await renderFrame(scene);
 
-            // 几何体确实走了 pointer 路径（DC 顶点来自 BOL pointer，带 owner）
-            const vps = geometryPointers(scene);
-            expect(vps.length).toBeGreaterThan(0);
-            for (const p of vps) {
-                expect(isI_pointerStruct(p)).toBe(true);
-                expect(p.gpuBufferView.buffer).toBeInstanceOf(GPUBuffer);
-                expect(p.gpuBufferView.size).toBeGreaterThan(0);
-                expect(p.gpuBufferView.offset! % 4).toBe(0);
-            }
+                // 几何体确实走了 pointer 路径（DC 顶点来自 BOL pointer，带 owner）
+                const vps = geometryPointers(scene);
+                expect(vps.length).toBeGreaterThan(0);
+                for (const p of vps) {
+                    expect(isI_pointerStruct(p)).toBe(true);
+                    expect(p.gpuBufferView.buffer).toBeInstanceOf(GPUBuffer);
+                    expect(p.gpuBufferView.size).toBeGreaterThan(0);
+                    expect(p.gpuBufferView.offset! % 4).toBe(0);
+                }
 
-            // 真实渲染：中心像素为 emissive 蓝色
-            expect(await readPixel(scene.device, color, 300, 300)).toEqual([0, 0, 1, 1]);
-        });
-    });
-
-    it('block rebuild 改变 pointer.gpuBufferView.offset 后，DC 用它渲染仍得到相同像素', async () => {
-        await withScene(async (scene) => {
-            const camera = new PerspectiveCamera(V_camera);
-            await scene.add(camera);
-            await scene.add(makeEmissivePlane([0.125, 0.25, 0.5]));
-
-            // 在首次渲染（DC 创建几何体 pointer）之前，先放一个 head pointer 占住块首
-            // 这样几何体 pointer 会在 head 之后分配；释放 head + rebuild 后它们必然前移
-            const head = scene.BPC.pointers.createPointer({
-                name: 'head-for-rebuild',
-                byteSize: 64,
-                type: 'VS' as never,
-                viewType: 'f32',
+                // 真实渲染：中心像素为 emissive 蓝色
+                expect(await readPixel(scene.device, color, 300, 300)).toEqual([0, 0, 1, 1]);
             });
-            head.cpuBufferView.fill(0);
-
-            const color =
-                scene.cameraManager.GBufferManager.GBuffer[camera.UUID].clusteredForward!.GBuffer[
-                    E_GBufferNames.color
-                ];
-            await renderFrame(scene);
-            const beforePixel = await readPixel(scene.device, color, 300, 300);
-            expect(beforePixel).toEqual([0.125, 0.25, 0.5, 1]);
-
-            const vps = geometryPointers(scene);
-            expect(vps.length).toBeGreaterThan(0);
-            const offsetsBefore = vps.map((p) => ({
-                id: p.pointerID,
-                offset: p.gpuBufferView.offset,
-            }));
-            expect(offsetsBefore.some((o) => o.offset! > 0)).toBe(true);
-
-            // 释放块首 head 并 rebuild → 同块 pointer 紧排前移，gpuBufferView.offset 同步变换
-            const headBol = scene.BPC.BOLs.all.get(head.BolID)!;
-            scene.BPC.pointers.releasePointer(head.pointerID);
-            headBol.rebuild();
-
-            for (const p of geometryPointers(scene)) {
-                expect(p.gpuBufferView.offset).toBe(p.offset); // gpuBufferView 与 pointer 同步
-                expect(p.gpuBufferView.buffer).toBeInstanceOf(GPUBuffer);
-            }
-            // 注：offset 数值变换由 node 单测 pointerDC.test.ts 用同块 pointer 验证；
-            // browser 层聚焦「rebuild 后真实 WebGPU 绑定渲染仍正确」（几何体 pointer 可能在不同块，offset 未必变）。
-
-            // rebuild 后再次渲染，像素必须一致（DC 用变换后的 gpuBufferView 仍正确绑定）
-            await renderFrame(scene);
-            expect(await readPixel(scene.device, color, 300, 300)).toEqual(beforePixel);
         });
-    });
-});
+
+        it('block rebuild 改变 pointer.gpuBufferView.offset 后，DC 用它渲染仍得到相同像素', async () => {
+            await withScene(async (scene) => {
+                const camera = new PerspectiveCamera(V_camera);
+                await scene.add(camera);
+                await scene.add(makeEmissivePlane([0.125, 0.25, 0.5]));
+
+                // 在首次渲染（DC 创建几何体 pointer）之前，先放一个 head pointer 占住块首
+                // 这样几何体 pointer 会在 head 之后分配；释放 head + rebuild 后它们必然前移
+                const head = scene.BPC.pointers.createPointer({
+                    name: 'head-for-rebuild',
+                    byteSize: 64,
+                    type: 'VS' as never,
+                    viewType: 'f32',
+                });
+                head.cpuBufferView.fill(0);
+
+                const color =
+                    scene.cameraManager.GBufferManager.GBuffer[camera.UUID].clusteredForward!
+                        .GBuffer[E_GBufferNames.color];
+                await renderFrame(scene);
+                const beforePixel = await readPixel(scene.device, color, 300, 300);
+                expect(beforePixel).toEqual([0.125, 0.25, 0.5, 1]);
+
+                const vps = geometryPointers(scene);
+                expect(vps.length).toBeGreaterThan(0);
+                const offsetsBefore = vps.map((p) => ({
+                    id: p.pointerID,
+                    offset: p.gpuBufferView.offset,
+                }));
+                expect(offsetsBefore.some((o) => o.offset! > 0)).toBe(true);
+
+                // 释放块首 head 并 rebuild → 同块 pointer 紧排前移，gpuBufferView.offset 同步变换
+                const headBol = scene.BPC.BOLs.all.get(head.BolID)!;
+                scene.BPC.pointers.releasePointer(head.pointerID);
+                headBol.rebuild();
+
+                for (const p of geometryPointers(scene)) {
+                    expect(p.gpuBufferView.offset).toBe(p.offset); // gpuBufferView 与 pointer 同步
+                    expect(p.gpuBufferView.buffer).toBeInstanceOf(GPUBuffer);
+                }
+                // 注：offset 数值变换由 node 单测 pointerDC.test.ts 用同块 pointer 验证；
+                // browser 层聚焦「rebuild 后真实 WebGPU 绑定渲染仍正确」（几何体 pointer 可能在不同块，offset 未必变）。
+
+                // rebuild 后再次渲染，像素必须一致（DC 用变换后的 gpuBufferView 仍正确绑定）
+                await renderFrame(scene);
+                expect(await readPixel(scene.device, color, 300, 300)).toEqual(beforePixel);
+            });
+        });
+    },
+);

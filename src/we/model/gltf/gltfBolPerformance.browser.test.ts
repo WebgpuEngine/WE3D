@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+
+// 由 vitest.browser.config.ts 的 define 注入：云端 CI（SwiftShader）为 true，本机真 GPU 为 false。
+declare const __WE3D_CI_SWIFTSHADER__: boolean;
 import { createGLTFModel, GltfDataAtTransform, initScene, PerspectiveCamera } from '../../index';
 import { E_BOLBufferType } from '../../core/bufferBlock/base';
 import { frameStats } from '../../core/profile/frameStats';
@@ -97,7 +100,9 @@ async function measure(mode: T_Mode, iteration: number): Promise<void> {
     });
 }
 
-describe('S7 性能收益 · baseline vs static BOL', () => {
+// Linux SwiftShader 下 withScene 的 device.queue.onSubmittedWorkDone() 稳定抛 Dawn
+// "A valid external Instance reference no longer exists"（真 GPU 正常），仅真 GPU 验证。
+describe.skipIf(__WE3D_CI_SWIFTSHADER__)('S7 性能收益 · baseline vs static BOL', () => {
     it('真实 GPU 交替采样 5 轮并记录指标', async () => {
         for (let iteration = 1; iteration <= 5; iteration++) {
             await measure('baseline', iteration);

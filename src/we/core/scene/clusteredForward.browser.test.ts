@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+
+// 由 vitest.browser.config.ts 的 define 注入：云端 CI（SwiftShader）为 true，本机真 GPU 为 false。
+declare const __WE3D_CI_SWIFTSHADER__: boolean;
 import {
     createDefaultGltfMaterialDescription,
     createGLTFModel,
@@ -162,7 +165,9 @@ function makePlane(size: number, z: number, emissive: [number, number, number], 
     });
 }
 
-describe('S3 · Clustered Forward on WebGPU', () => {
+// Linux SwiftShader 下 withScene 的 device.queue.onSubmittedWorkDone() 稳定抛 Dawn
+// "A valid external Instance reference no longer exists"（真 GPU 正常），仅真 GPU 验证。
+describe.skipIf(__WE3D_CI_SWIFTSHADER__)('S3 · Clustered Forward on WebGPU', () => {
     it.each([false, true])(
         'loads opaque HDR and ID for transparent draws (reversed Z: %s)',
         async (reversedZ) => {
